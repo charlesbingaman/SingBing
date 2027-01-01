@@ -1,5 +1,4 @@
 import AppKit
-import IOKit.ps
 import QuartzCore
 
 /// One Metal layer and the clock that drives it. The clock only runs while something moves and can be seen.
@@ -7,6 +6,8 @@ import QuartzCore
     var input: LivingInput { didSet { wake() } }
     var subject: Painter.Subject { didSet { if subject != oldValue { prepare(); wake() } } }
     var isBehindText = false { didSet { if isBehindText != oldValue { wake() } } }
+    /// A small live picture beside the settings: 30 frames a second are enough.
+    var isMiniature = false { didSet { if isMiniature != oldValue { wake() } } }
     var levels: @MainActor () -> [Float]? = { nil }
     /// From the system's Reduce Motion.
     var isStill = false { didSet { if isStill != oldValue { wake() } } }
@@ -16,6 +17,8 @@ import QuartzCore
     private var painter: Painter?
     private var link: CAMetalDisplayLink?
     private var last: Double?
+    /// How bright the screen can be now, beside white. It changes in steps, the picture follows smoothly.
+    private(set) var headroom = 1.0
     private var watching: [any NSObjectProtocol] = []
     private var metal: CAMetalLayer { layer as! CAMetalLayer }
 
@@ -44,7 +47,7 @@ import QuartzCore
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    private var wantsHDR: Bool { subject != .field && input.hdr && !isBehindText && (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1 }
+    private var wantsHDR: Bool { subject != .field && input.hdr && !isBehindText && !isMiniature && !ProcessInfo.processInfo.isLowPowerModeEnabled && (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1 }
 
     private func prepare() {
         guard let painter else { return }
@@ -54,12 +57,13 @@ import QuartzCore
         if metal.pixelFormat != format { metal.pixelFormat = format }
         metal.colorspace = CGColorSpace(name: hdr ? CGColorSpace.extendedLinearSRGB : CGColorSpace.sRGB)
         metal.preferredDynamicRange = hdr ? .high : .standard
+        // Without this the system keeps the screen at white, whatever the line above asks for.
+        metal.contentsHeadroom = hdr ? CGFloat(Painter.brightest) : 0
         resize()
     }
 
     private func resize() {
-        // The field has no edges, so a pixel for every point is enough, a quarter of the work.
-        let scale = subject == .field ? 1 : window?.backingScaleFactor ?? 2
+        let scale = window?.backingScaleFactor ?? 2
         metal.contentsScale = scale
         let size = CGSize(width: max(1, (bounds.width * scale).rounded()), height: max(1, (bounds.height * scale).rounded()))
         if metal.drawableSize != size { metal.drawableSize = size }
@@ -112,22 +116,21 @@ import QuartzCore
         guard let link else { return }
         guard isSeen else { return rest() }
         if (metal.pixelFormat == Painter.bright) != wantsHDR { prepare() }
-        let saves = Self.savesPower
-        link.preferredFrameRateRange = subject == .field ? CAFrameRateRange(minimum: 20, maximum: 30, preferred: saves ? 24 : 30)
-            : saves ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60) : CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        // Full smoothness while it can be seen, also on battery. Only Low Power Mode asks for less.
+        let saves = ProcessInfo.processInfo.isLowPowerModeEnabled
+        link.preferredFrameRateRange = switch (subject == .field, saves) {
+        case _ where isMiniature: CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        case (true, true): CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        // The background is slow and soft, where 60 and 120 look the same.
+        case (true, false), (false, true): CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        case (false, false): CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        }
         if link.isPaused { last = nil }
         link.isPaused = false
     }
     private func rest() {
         link?.isPaused = true
         last = nil
-    }
-
-    private static var savesPower: Bool {
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return true }
-        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let source = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() else { return false }
-        return source as String == kIOPMBatteryPowerKey
     }
 }
 
@@ -140,9 +143,11 @@ extension Surface: @preconcurrency CAMetalDisplayLinkDelegate {
         last = now
         framesDrawn += 1
         let drawable = update.drawable, texture = drawable.texture, hdr = texture.pixelFormat == Painter.bright
-        let headroom = hdr ? Float(window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1) : 1
+        let possible = hdr ? max(1, window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1) : 1
+        // Up gently, down at once, so that nothing clips.
+        headroom = min(possible, headroom + (possible - headroom) * 0.03)
         painter.draw(subject, clockwork.frame, on: .init(size: [Float(texture.width), Float(texture.height)], scale: Float(metal.contentsScale),
-                                                         headroom: max(1, headroom), isBehindText: isBehindText, isLinear: hdr), into: texture, presenting: drawable)
+                                                         headroom: Float(max(1, headroom)), isBehindText: isBehindText, isLinear: hdr), into: texture, presenting: drawable)
         if clockwork.isSettled { rest() }
     }
 }

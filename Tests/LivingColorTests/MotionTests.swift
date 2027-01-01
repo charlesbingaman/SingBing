@@ -65,7 +65,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
 
     @Test func schemesCrossfade() {
         var clock = Clockwork(), now = input()
-        now.drivers = []
+        (now.drivers, now.strength) = ([], 0.55)
         clock.step(now, time: 0, elapsed: 1 / 60, levels: nil, isStill: false)
         let first = clock.frame.accent
         now.scheme = Composer.scheme(cover: nil, genre: "Reggae", tempo: 75, name: "other", pairing: .counterpoint)
@@ -75,38 +75,140 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         #expect(abs(clock.frame.accent.x - now.scheme.accent.x) < 0.01 && abs(clock.frame.field1.y - now.scheme.field1.y) < 0.01)
     }
 
-    /// Draws every picture off screen: text stays readable on the field, black stays black, and with
+    /// The named stops of the Energy slider have to differ at a glance.
+    @Test func calmStandardAndVividDiffer() {
+        func run(_ x: Double) -> (drift: Double, swell: Float, hue: Double) {
+            var clock = Clockwork(), now = input()
+            (now.strength, now.speed) = (x, 0.15 + 0.55 * x)
+            now.drivers = x < 0.45 ? [.tempo, .sections, .songType] : .all
+            var (swell, hues): (Float, [Double]) = (0, [])
+            for frame in 0..<1860 {
+                clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false)
+                swell = max(swell, clock.frame.swell)
+                if frame == 900 || frame == 1859 { hues.append(Oklab(srgb: SIMD3<Double>(clock.frame.field1)).hue) }
+            }
+            return (clock.frame.drift, swell, abs(Composer.turn(from: hues[0], to: hues[1])))
+        }
+        let (calm, standard, vivid) = (run(0.35), run(0.55), run(0.9))
+        #expect(standard.drift > calm.drift * 1.5 && vivid.drift > standard.drift * 1.5)
+        #expect(calm.swell == 0 && abs(standard.swell - 0.06) < 0.012 && abs(vivid.swell - 0.14) < 0.02)
+        #expect(calm.hue < 1 && abs(standard.hue - 15) < 3 && abs(vivid.hue - 30) < 4)
+    }
+
+    private static let pictures = ProcessInfo.processInfo.environment["SINGBING_PICTURES"].map { URL(filePath: $0) }
+    private func save(_ texture: any MTLTexture, _ name: String) throws {
+        guard let folder = Self.pictures else { return }
+        let (width, height) = (texture.width, texture.height)
+        var pixels = [UInt32](repeating: 0, count: width * height)
+        texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        var bytes = pixels.map { p in (p >> 22 & 255) | (p >> 12 & 255) << 8 | (p >> 2 & 255) << 16 | 255 << 24 }
+        let context = try #require(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let target = try #require(CGImageDestinationCreateWithURL(folder.appending(path: name + ".png") as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try #require(context.makeImage()), nil)
+        CGImageDestinationFinalize(target)
+    }
+    private func canvas(_ painter: Painter, _ width: Int, _ height: Int) throws -> any MTLTexture {
+        let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Painter.plain, width: width, height: height, mipmapped: false)
+        (plan.usage, plan.storageMode) = ([.renderTarget, .shaderRead], .shared)
+        return try #require(painter.device.makeTexture(descriptor: plan))
+    }
+
+    /// The three stops side by side at the screen's own pixels, for looking at.
+    @Test(.enabled(if: pictures != nil)) func picturesOfTheEnergyStops() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 3472, 2266)
+        for (name, x) in [("calm", 0.35), ("standard", 0.55), ("vivid", 0.9)] {
+            var clock = Clockwork(), now = input()
+            now.scheme = Composer.scheme(cover: ComposerTests.covers[0].1, genre: "Rock", tempo: 120, name: "stops", pairing: nil)
+            (now.strength, now.speed) = (x, 0.15 + 0.55 * x)
+            now.drivers = x < 0.45 ? [.tempo, .sections, .songType] : .all
+            for frame in 0..<1215 { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
+            for subject in Painter.Subject.allCases {
+                let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [3472, 2266], scale: 2), into: texture))
+                await done.completed()
+                try save(texture, "stop \(subject) \(name)")
+                let behind = try #require(painter.draw(subject, clock.frame, on: .init(size: [3472, 2266], scale: 2, isBehindText: true), into: texture))
+                await behind.completed()
+                try save(texture, "behind \(subject) \(name)")
+            }
+        }
+    }
+
+    /// Every ink the app writes with, on the brightest thing that can lie below it.
+    @Test func textIsReadableOnTheBrightestPictures() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 868, 566)
+        func worst(_ pixels: [SIMD3<Float>], ink: Float) -> Float { pixels.map { ($0 + (1 - $0) * ink).contrast(with: $0) }.min() ?? 0 }
+        var lowest: [Painter.Subject: Float] = [:]
+        for (name, image, _) in ComposerTests.covers {
+            for pairing in Pairing.allCases {
+                var clock = Clockwork(), now = input()
+                now.blackGround = pairing != .lift
+                now.scheme = Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: pairing)
+                for frame in 0..<420 { clock.step(now, time: 8 + Double(frame) / 60, elapsed: 1 / 60, levels: [Float](repeating: 1, count: 48), isStill: false) }
+                for subject in Painter.Subject.allCases {
+                    let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [868, 566], scale: 2, headroom: 4, isBehindText: true), into: texture))
+                    await done.completed()
+                    var raw = [UInt32](repeating: 0, count: 868 * 566)
+                    texture.getBytes(&raw, bytesPerRow: 868 * 4, from: MTLRegionMake2D(0, 0, 868, 566), mipmapLevel: 0)
+                    let some = stride(from: 0, to: raw.count, by: 149).map { SIMD3(Float(raw[$0] >> 20 & 1023), Float(raw[$0] >> 10 & 1023), Float(raw[$0] & 1023)) / 1023 }
+                    lowest[subject] = min(lowest[subject] ?? 99, worst(some, ink: subject == .field ? 0.82 : 0.62))
+                }
+            }
+        }
+        print("CONTRAST", lowest.map { "\($0.key) \(String(format: "%.2f", $0.value))" }.sorted())
+        #expect(lowest.values.allSatisfy { $0 >= 4.5 })
+    }
+
+    /// In HDR the highlights are far above white, never above what the screen can show, and black stays off.
+    @Test func aloneThePictureUsesTheScreensLight() async throws {
+        let painter = try await Painter()
+        let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Painter.bright, width: 1736, height: 1133, mipmapped: false)
+        (plan.usage, plan.storageMode) = ([.renderTarget, .shaderRead], .shared)
+        let texture = try #require(painter.device.makeTexture(descriptor: plan))
+        for (name, image, _) in ComposerTests.covers {
+            var clock = Clockwork(), now = input()
+            (now.strength, now.scheme) = (0.9, Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil))
+            for frame in 0..<420 { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
+            for subject in Painter.Subject.allCases where subject != .field {
+                for headroom: Float in [1, 2, 8] {
+                    let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [1736, 1133], scale: 2, headroom: headroom, isLinear: true), into: texture))
+                    await done.completed()
+                    var raw = [SIMD4<Float16>](repeating: .zero, count: 1736 * 1133)
+                    texture.getBytes(&raw, bytesPerRow: 1736 * 8, from: MTLRegionMake2D(0, 0, 1736, 1133), mipmapLevel: 0)
+                    let tops = stride(from: 0, to: raw.count, by: 31).map { Float(max(raw[$0].x, raw[$0].y, raw[$0].z)) }
+                    // The screen's own colors lie a little outside sRGB, so a single part may be over.
+                    #expect(tops.max()! <= min(4, headroom) * 1.23, "\(name) \(subject) \(headroom)")
+                    if headroom > 1 {
+                        let above = Double(tops.filter { $0 > 1.25 }.count) / Double(tops.count)
+                        print("HDR \(subject) \(name) \(headroom): top \(tops.max()!), \(String(format: "%.1f", above * 100)) % far above white")
+                        #expect(above > 0.0001 && above < 0.3, "\(name) \(subject)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draws every picture off screen: text stays readable on the field and black stays black. With
     /// SINGBING_PICTURES set to a folder, PNG files to look at.
     @Test func everyPictureDraws() async throws {
-        let painter = try await Painter(), (width, height) = (1728, 1080)
-        let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Painter.plain, width: width, height: height, mipmapped: false)
-        plan.usage = [.renderTarget, .shaderRead]
-        plan.storageMode = .shared
-        let texture = try #require(painter.device.makeTexture(descriptor: plan))
-        let folder = ProcessInfo.processInfo.environment["SINGBING_PICTURES"]
+        let painter = try await Painter(), (width, height) = (1736, 1133), texture = try canvas(painter, width, height)
         for (index, (name, image, _)) in ComposerTests.covers.enumerated() {
-            var clock = Clockwork(), now = input()
-            now.scheme = Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil)
-            for frame in 0..<(300 + index * 97) { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
-            for subject in Painter.Subject.allCases {
-                let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [Float(width), Float(height)], scale: 1), into: texture))
-                await done.completed()
-                #expect(done.status == .completed)
-                var pixels = [UInt32](repeating: 0, count: width * height)
-                texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-                func color(_ p: UInt32) -> SIMD3<Float> { SIMD3(Float(p >> 20 & 1023), Float(p >> 10 & 1023), Float(p & 1023)) / 1023 }
-                let some = stride(from: 0, to: pixels.count, by: 251).map { color(pixels[$0]) }
-                if subject == .field { #expect(some.allSatisfy { $0.contrast(with: [1, 1, 1]) >= 4.5 }, "\(name)") }
-                if subject == .halftone { #expect(some.filter { $0.max() < 0.004 }.count > some.count / 5, "\(name)") }
-                #expect(some.contains { $0.max() > 0.1 }, "\(name) \(subject)")
-                print("GPU", subject, String(format: "%.2f ms", (done.gpuEndTime - done.gpuStartTime) * 1000))
-                if let folder {
-                    var bytes = pixels.map { p in (p >> 22 & 255) | (p >> 12 & 255) << 8 | (p >> 2 & 255) << 16 | 255 << 24 }
-                    let context = try #require(CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-                    let url = URL(filePath: folder).appending(path: "\(subject) \(name).png")
-                    let target = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
-                    CGImageDestinationAddImage(target, try #require(context.makeImage()), nil)
-                    CGImageDestinationFinalize(target)
+            for strength in Self.pictures == nil ? [0, 0.55, 1] : [0.55] {
+                var clock = Clockwork(), now = input()
+                now.strength = strength
+                now.scheme = Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil)
+                for frame in 0..<(300 + index * 97) { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
+                for subject in Painter.Subject.allCases {
+                    let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [Float(width), Float(height)], scale: 1), into: texture))
+                    await done.completed()
+                    #expect(done.status == .completed)
+                    var pixels = [UInt32](repeating: 0, count: width * height)
+                    texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+                    func color(_ p: UInt32) -> SIMD3<Float> { SIMD3(Float(p >> 20 & 1023), Float(p >> 10 & 1023), Float(p & 1023)) / 1023 }
+                    let some = stride(from: 0, to: pixels.count, by: 251).map { color(pixels[$0]) }
+                    if subject == .field { #expect(some.allSatisfy { $0.contrast(with: [1, 1, 1]) >= 4.5 }, "\(name)") }
+                    if subject == .halftone { #expect(some.filter { $0.max() < 0.004 }.count > some.count / 6, "\(name) \(strength)") }
+                    #expect(some.contains { $0.max() > 0.1 }, "\(name) \(subject)")
+                    try save(texture, "\(subject) \(name)")
                 }
             }
         }

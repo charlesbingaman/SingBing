@@ -19,6 +19,14 @@ struct Clockwork {
         /// The whole field's brightness beside 1.
         var lift: Float = 0
         var kick: Float = 0, snare: Float = 0, loudness: Float = 0.5, bass: Float = 0, vocals: Float = 0
+        /// How much wider the shapes are now than at the start of the bar.
+        var swell: Float = 0
+        /// The chosen strength, 0 to 1.
+        var amount: Float = 0.55
+        /// The kind of music: 0 still water, 0.5 tide, 1 pulse. Calm music gets wide shapes, driving music tight ones.
+        var manner: Float = 0.5
+        /// Each section of the song arranges the picture anew. This glides from one arrangement to the next.
+        var scene: Float = 0
         /// Eight parts of the sound, low to high, 0 to 1.
         var bands = SIMD8<Float>(repeating: 0)
         var ground = SIMD3<Float>(), field1 = SIMD3<Float>(), field2 = SIMD3<Float>(), accent = SIMD3<Float>()
@@ -32,6 +40,7 @@ struct Clockwork {
     private var turn = 0.0
     private var from: [Oklab] = [], to: [Oklab] = [], fade = 1.0
     private var target: (scheme: Scheme, black: Bool)?
+    private var range: LoudnessRange?
 
     /// Seconds a change of scheme takes.
     static let crossfade = 1.4
@@ -43,17 +52,20 @@ struct Clockwork {
     mutating func step(_ input: LivingInput, time: Double, elapsed: Double, levels: [Float]?, isStill: Bool) {
         let elapsed = min(0.1, max(0, elapsed)), before = frame
         let moves = input.isPlaying && !isStill
-        let strength = Float(min(1, max(0, input.strength)) / 0.55), analysis = input.analysis
+        let chosen = Float(min(1, max(0, input.strength))), strength = chosen / 0.55, analysis = input.analysis
         let song = analysis.flatMap { moves ? Place($0, at: time) : nil }
 
         // Drift: one slow turn every eight bars at the standard speed.
         let tempo = input.drivers.contains(.tempo) ? min(190, max(50, analysis?.tempo ?? input.taggedTempo ?? 84)) : 84
         let manner = input.drivers.contains(.songType) ? Self.character(genre: input.genre, analysis: analysis) : .tide
         let pace = switch manner { case .stillWater: 0.6; case .tide: 1.0; case .pulse: 1.2 }
-        let wanted = moves ? 2 * .pi / (32 * 60 / tempo) * pace * min(1, max(0, input.speed)) / 0.45 : 0
+        let wanted = moves ? 2 * .pi / (32 * 60 / tempo) * pace * min(3.2, pow(min(1, max(0, input.speed)) / 0.45, 2)) : 0
         rate = Self.near(rate, wanted, elapsed, 0.6)
         if wanted == 0 && rate < 0.002 { rate = 0 }
         frame.drift += rate * elapsed
+
+        frame.amount = Self.near(frame.amount, chosen, elapsed, 0.15)
+        frame.manner = Self.near(frame.manner, manner == .stillWater ? 0 : manner == .tide ? 0.5 : 1, elapsed, 0.8)
 
         // Beats, only as far as they can be trusted.
         var power: Float = 0
@@ -72,13 +84,23 @@ struct Clockwork {
         let swell = Float(song?.bar.map { 0.5 - 0.5 * cos(2 * .pi * $0) } ?? 0)
         frame.lift = Self.near(frame.lift, swell * min(0.05, 0.035 * frame.beatPower), elapsed, 0.08)
 
-        let loud = input.drivers.contains(.loudness) ? song.flatMap { analysis?.loudness?.value(at: $0.time) } ?? 0.5 : 0.5
+        // The shapes themselves breathe with the bar: 6 percent at the standard strength, 14 when vivid.
+        let widest = max(0, 0.06 + (chosen - 0.55) * 0.2286) * min(1, analysis?.beatTrust ?? 0)
+        frame.swell = Self.near(frame.swell, power > 0 ? swell * widest : 0, elapsed, 0.08)
+
+        var loud: Float = 0.5
+        if input.drivers.contains(.loudness), let song, let curve = analysis?.loudness {
+            if range?.fits(curve) != true { range = LoudnessRange(curve) }
+            loud = range?.place(curve.value(at: song.time)) ?? 0.5
+        }
         frame.loudness = Self.near(frame.loudness, moves ? loud : 0.5, elapsed, 0.5)
         frame.bass = Self.near(frame.bass, plays ? song?.activity(.bass) ?? 0 : 0, elapsed, 0.3)
         frame.vocals = Self.near(frame.vocals, plays ? song?.activity(.vocals) ?? 0 : 0, elapsed, 0.3)
-        frame.bands = Self.bands(moves ? levels : nil, frame, before.bands, elapsed, moves: moves)
+        frame.bands = Self.bands(moves ? levels : nil, frame, before.bands, elapsed, moves: moves, apart: plays)
 
-        color(input, section: moves && input.drivers.contains(.sections) ? song?.section : nil, strength: Double(strength), elapsed: elapsed, isStill: isStill)
+        let section = moves && input.drivers.contains(.sections) ? song?.section : nil
+        if let section { frame.scene = Self.near(frame.scene, [0, 1.6, 0.6, 2.2][section % 4] * min(1.3, strength), elapsed, 1.6) }
+        color(input, section: section, strength: Double(chosen), elapsed: elapsed, isStill: isStill)
         isSettled = !moves && rate == 0 && fade >= 1 && Self.isClose(before, frame)
     }
 
@@ -94,13 +116,23 @@ struct Clockwork {
         }
         fade = min(1, fade + elapsed / Self.crossfade)
         // The sections have no names, so the scheme turns a little at each and comes back at every other one.
-        var wanted = section.map { [0, 13, 0, -11][$0 % 4] * min(1.3, strength) } ?? (isStill ? 0 : turn)
+        var wanted = section.map { [0, 1, 0, -0.9][$0 % 4] * Self.hueTurn(strength) } ?? (isStill ? 0 : turn)
         if section == nil && !input.drivers.contains(.sections) { wanted = 0 }
         turn = Self.near(turn, wanted, elapsed, 1.2)
         let colors = mixed.enumerated().map { index, color in
-            index == 1 || index == 2 ? Oklab(l: color.l, chroma: color.chroma, hue: color.hue + turn).srgb : color.srgb
+            // Lightness stays, so text on top stays readable however strong the colors are.
+            switch index {
+            case 0: color.srgb
+            case 3: Oklab(l: color.l, chroma: color.chroma * (0.45 + Double(frame.amount)), hue: color.hue + turn * 0.4).srgb
+            default: Oklab(l: color.l, chroma: color.chroma * (0.3 + 1.273 * Double(frame.amount)), hue: color.hue + turn).srgb
+            }
         }
         (frame.ground, frame.field1, frame.field2, frame.accent) = (colors[0], colors[1], colors[2], colors[3])
+    }
+
+    /// Degrees from one section to the next: none when calm, 15 as standard, 30 when vivid.
+    private static func hueTurn(_ strength: Double) -> Double {
+        strength < 0.55 ? max(0, strength - 0.35) * 75 : 15 + (strength - 0.55) * 43
     }
 
     private var mixed: [Oklab] {
@@ -111,7 +143,7 @@ struct Clockwork {
 
     // MARK: Sound
 
-    private static func bands(_ levels: [Float]?, _ frame: Frame, _ before: SIMD8<Float>, _ elapsed: Double, moves: Bool) -> SIMD8<Float> {
+    private static func bands(_ levels: [Float]?, _ frame: Frame, _ before: SIMD8<Float>, _ elapsed: Double, moves: Bool, apart: Bool) -> SIMD8<Float> {
         var wanted = SIMD8<Float>(repeating: 0)
         if let levels, levels.count >= 8 {
             for band in 0..<8 {
@@ -130,6 +162,9 @@ struct Clockwork {
             wanted[3] = max(wanted[3], frame.vocals * 0.6)
             wanted[5] = max(wanted[5], frame.snare)
         }
+        // Without the instruments the whole picture moves as one.
+        if !apart { wanted = SIMD8(repeating: wanted.sum() / 8) }
+        wanted = simd_min(wanted * (0.45 + frame.amount), SIMD8(repeating: 1))
         var result = before
         for band in 0..<8 { result[band] = pulse(before[band], wanted[band], elapsed) }
         return result
@@ -158,10 +193,25 @@ struct Clockwork {
     private static func isClose(_ one: Frame, _ two: Frame) -> Bool {
         let small: Float = 0.0005
         return abs(one.beatPower - two.beatPower) < small && abs(one.kick - two.kick) < small && abs(one.snare - two.snare) < small
-            && abs(one.lift - two.lift) < small && abs(one.loudness - two.loudness) < small && abs(one.bass - two.bass) < small
-            && abs(one.vocals - two.vocals) < small && simd_reduce_max(simd_abs(one.bands - two.bands)) < small
-            && one.field1 == two.field1 && one.accent == two.accent && one.ground == two.ground && one.field2 == two.field2
+            && abs(one.lift - two.lift) < small && abs(one.swell - two.swell) < small && abs(one.loudness - two.loudness) < small && abs(one.bass - two.bass) < small
+            && abs(one.vocals - two.vocals) < small && abs(one.amount - two.amount) < small && abs(one.manner - two.manner) < small && simd_reduce_max(simd_abs(one.bands - two.bands)) < small
+            && [(one.ground, two.ground), (one.field1, two.field1), (one.field2, two.field2), (one.accent, two.accent)].allSatisfy { simd_reduce_max(simd_abs($0 - $1)) < small }
     }
+}
+
+/// Most songs are loud from start to end. Measured against its own quiet and loud places, each one has both.
+private struct LoudnessRange {
+    private let low, high: Float
+    private let count: Int, first: Float, last: Float
+
+    init(_ curve: SongAnalysis.Curve) {
+        let sorted = curve.values.sorted()
+        (count, first, last) = (sorted.count, curve.values.first ?? 0, curve.values.last ?? 0)
+        (low, high) = sorted.isEmpty ? (0, 1) : (sorted[sorted.count / 10], sorted[sorted.count * 95 / 100])
+    }
+    func fits(_ curve: SongAnalysis.Curve) -> Bool { count == curve.values.count && first == curve.values.first ?? 0 && last == curve.values.last ?? 0 }
+    /// A song that hardly changes stays near the middle.
+    func place(_ value: Float) -> Float { min(1, max(0, 0.5 + (value - (low + high) / 2) / max(0.15, high - low))) }
 }
 
 /// The place in the song's beats, bars and sections.

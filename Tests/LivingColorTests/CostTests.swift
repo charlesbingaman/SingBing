@@ -10,7 +10,7 @@ import Testing
     @Test func graphicsTimeAtFullSize() async throws {
         let painter = try await Painter()
         for subject in Painter.Subject.allCases {
-            let scale = subject == .field ? 1 : 2, (width, height) = (1728 * scale, 1117 * scale)
+            let scale = 2, (width, height) = (3472, 2266)
             let plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Painter.plain, width: width, height: height, mipmapped: false)
             (plan.usage, plan.storageMode) = (.renderTarget, .private)
             let texture = try #require(painter.device.makeTexture(descriptor: plan))
