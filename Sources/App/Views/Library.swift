@@ -388,7 +388,7 @@ private struct AlbumPage: View {
                             Actions(songs: songs, source: source)
                         }.frame(minHeight: app.windowSize.width < 1300 ? 130 : 190)
                     }
-                    TwoColumns(songs: songs) { app.play(songs, from: source, at: $0) }
+                    TwoColumns(songs: songs) { app.play(songs, from: source, at: $0) }.picks(songs) { app.play(songs, from: source, at: $0) }
                 }
                 .padding(DS.Space.l).glassPanel()
                 if !more.isEmpty {
@@ -396,7 +396,7 @@ private struct AlbumPage: View {
                     AlbumGrid(all: Array(more.prefix(18)))
                 }
             }.padding(.bottom, DS.Space.l)
-        }.scrollIndicators(.automatic)
+        }.scrollIndicators(.automatic).followsPicks()
     }
 }
 
@@ -433,7 +433,7 @@ private struct Group_: View {
                 Text("Songs").labelStyle().padding(.top, 10)
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, track in SongRow(track: track, style: .cover) { app.play(songs, from: source, at: i) } }
             }.padding(.bottom, DS.Space.l)
-        }
+        }.picks(songs) { app.play(songs, from: source, at: $0) }.followsPicks()
     }
 }
 
@@ -446,11 +446,33 @@ private struct Songs: View {
             LazyVStack(spacing: 2) {
                 ForEach(Array(all.enumerated()), id: \.element.id) { i, track in SongRow(track: track, style: .wide) { app.play(all, from: source, at: i) } }
             }.padding(.bottom, DS.Space.l)
-        }
+        }.picks(all) { app.play(all, from: source, at: $0) }.followsPicks()
     }
 }
 
 // MARK: Songs
+
+extension View {
+    /// Lets the keyboard and the mouse select in this list of songs.
+    func picks(_ songs: [Track], start: @escaping (Int) -> Void) -> some View { modifier(Picking(songs: songs, start: start)) }
+    /// Scrolls along with the arrow keys.
+    func followsPicks() -> some View { modifier(PickFollower()) }
+}
+private struct Picking: ViewModifier {
+    let songs: [Track]
+    let start: (Int) -> Void
+    @Environment(AppModel.self) private var app
+    func body(content: Content) -> some View {
+        content.onAppear { app.picks.offer(songs, start: start) }.onDisappear { app.picks.withdraw(songs) }
+            .onChange(of: songs) { _, new in app.picks.offer(new, start: start) }
+    }
+}
+private struct PickFollower: ViewModifier {
+    @Environment(AppModel.self) private var app
+    func body(content: Content) -> some View {
+        ScrollViewReader { reader in content.onChange(of: app.picks.cursor) { _, id in if let id { reader.scrollTo(id) } } }
+    }
+}
 
 /// A song in any list. A click plays it and the rest of the list follows.
 struct SongRow: View {
@@ -464,8 +486,12 @@ struct SongRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        let isNow = app.player.queue.current?.track == track.id
-        Button(action: play) {
+        let isNow = app.player.queue.current?.track == track.id, isPicked = app.picks.ids.contains(track.id)
+        Button {
+            // With Command or Shift a click only selects.
+            let keys = NSEvent.modifierFlags
+            if keys.contains(.shift) { app.picks.extend(to: track.id) } else if keys.contains(.command) { app.picks.toggle(track.id) } else { app.picks.clear(); play() }
+        } label: {
             HStack(spacing: 14) {
                 if style == .numbered {
                     Group {
@@ -486,19 +512,21 @@ struct SongRow: View {
             }
             .padding(.horizontal, 10)
             .frame(height: (style == .numbered ? 50 : 62) + (app.settings.choices.largeRows ? 10 : 0))
-            .background(RoundedRectangle(DS.Radius.row).fill(isNow ? DS.Ink.fill : .clear))
+            .background(RoundedRectangle(DS.Radius.row).fill(isPicked ? DS.Ink.fillStrong : isNow ? DS.Ink.fill : .clear))
+            .overlay { if isPicked { RoundedRectangle(DS.Radius.row).strokeBorder(scheme.accentColor.opacity(0.7), lineWidth: 1.5) } }
         }
-        .buttonStyle(PressStyle(depth: 0.99))
+        .buttonStyle(PressStyle(depth: 0.99)).accessibilityAddTraits(isPicked ? .isSelected : [])
         .disabled(track.access == .unsupported)
         .onHover { isHovered = $0 }
-        .draggable(SongDrag.write([track.id])) { Text(track.title).font(DS.Font.row).padding(12).background(DS.Ink.solid, in: RoundedRectangle(DS.Radius.row)) }
+        .draggable(SongDrag.write(app.picks.meant(by: track).map(\.id))) { SongDrag.preview(app.picks.meant(by: track)) }
         .contextMenu {
+            let meant = app.picks.meant(by: track)
             Button("Play") { play() }
-            Button("Add to Up Next") { app.playNext([track]) }
-            Button("Add to Queue") { app.playLast([track]) }
-            Button("Play After This Album") { app.change { $0.playAfterAlbum([track], position: $1) } }
+            Button(meant.count == 1 ? "Add to Up Next" : "Add \(meant.count) Songs to Up Next") { app.playNext(meant) }
+            Button(meant.count == 1 ? "Add to Queue" : "Add \(meant.count) Songs to Queue") { app.playLast(meant) }
+            Button("Play After This Album") { app.change { $0.playAfterAlbum(meant, position: $1) } }
             Divider()
-            SongPlaces(track: track)
+            if meant.count > 1 { Button("Add \(meant.count) Songs to Playlist…") { app.pickPlaylist(for: meant.map(\.id)) } } else { SongPlaces(track: track) }
             if let remove { Divider(); Button("Remove from Playlist", action: remove) }
         }
         .accessibilityLabel("\(track.title), \(track.artist)")

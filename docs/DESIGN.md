@@ -86,7 +86,7 @@ Three ellipses far larger than the page (95 × 140%, 90 × 150%, 95 × 115% of t
 | Bar swell | whole field dims by `amp` and returns once per bar, sine |
 | `amp` | Calm 0, Standard 0.03 to 0.10 by song pace, Vivid 0.14, all × beat trust |
 | Beat trust under 0.35, or a protected song | no beat response at all. Drift only, and field hues turn ±8° with position in the song |
-| Sections | at each section start turn field hues 15° over 2 s. Sections have no names: the bar shows unnamed marks only |
+| Sections | at each section start turn field hues 15° over 2 s. The progress bar shows no section marks |
 | Press | scale 0.96, 90 ms ease-out, release 180 ms spring |
 | Hover | `fill-1` in 120 ms |
 | Panels and cards | spring, response 0.35, damping 0.85 |
@@ -112,7 +112,7 @@ Solid piece, 152 pt tall at top or bottom, 180 pt wide at left or right, radius 
 
 1. **Cover button**, 93 × 93, radius 26. Opens Now Playing.
 2. **Transport**, Outline: previous 86 × 80 Quiet, pause 128 × 80 Ring with radius 26, next 86 × 80 Quiet. Symbols 36 pt with rounded corners.
-3. **Progress**, fills the rest. Song title (`control`, bold) and artist (`ink-2`) above. Rounded bars 3 pt wide with 3 pt gaps, heights from the loudness curve between 30% and 100% of 64 pt. Played bars accent, the rest `wave-rest`. Playhead 8 pt wide, white, accent glow. Unnamed section marks: 1 pt ticks 10 pt tall above the bars in `ink-3`. Elapsed and remaining in `time` at the ends. Tap to jump, drag to scrub, drag away for fine control, two-finger swipe moves 10 s. No analysis: all bars 34% tall and no marks.
+3. **Progress**, fills the rest. Song title (`control`, bold) and artist (`ink-2`) above. Rounded bars 3 pt wide with 3 pt gaps, heights from the loudness curve between 30% and 100% of 64 pt. Played bars accent, the rest `wave-rest`. Playhead 8 pt wide, white, accent glow. No section marks. Elapsed and remaining in `time` at the ends. Tap to jump, drag to scrub, drag away for fine control, two-finger swipe moves 10 s. No analysis: all bars 34% tall.
 4. **Mode icons**, in one row: Shuffle, Repeat, Stop after. The symbol alone, 23 pt semibold, in a 50 × 60 pt touch area, in the same white as previous and next. On: accent with a soft glow and a 5 pt lamp under it. Repeat one has a 1 in the symbol. Shuffle by albums or spaced, and stopping after the album, show that word in place of the lamp. Name and state in the tooltip and for VoiceOver. Lamp switches stay in panels only.
 5. **Volume**: `label` VOLUME and the number in `level`, ten lamps 9 pt wide stacked upward (lit in accent), then the roller 172 × 96, radius 26: horizontal ridges 3 pt light (#4a4c55) and 5 pt dark (#17181c), darkened toward top and bottom edges. Swipe up or down, scroll over it, or drag. 1 pt of travel is 0.5%. A flick coasts with friction, tick every 5%. Tap mutes.
 
@@ -175,3 +175,28 @@ The mark is the Outline ring holding five progress bars: the app's primary contr
 | Clear space | half the ring height on every side |
 | Wordmark | "SingBing" in the system font, condensed, heavy, tracking −1%, set flush left to the right of the mark. Never outlined, never on a gradient of its own |
 | Do not | rotate the mark, recolor the bars individually, or place it on a photo without the ground |
+
+## What makes it feel finished
+
+Every new control and page is checked against this list, in the real window, by comparing it at rest, under the pointer, pressed and afterwards.
+
+| Area | The rule |
+|---|---|
+| **Pointer** | Everything that can be clicked lightens under the pointer within 120 ms. What can't be clicked doesn't. |
+| **Press** | The press shows at once and for at least a moment, so a quick click is seen too. |
+| **Result** | A click whose effect is elsewhere says what it did: "Added" in the button, or one short notice at the bottom. |
+| **State** | On, selected, playing and disabled each look different, and never by color alone. |
+| **Mouse** | Right click opens a menu on every song, album and playlist. Command and Shift select several. What is dragged shows its name or count, and the target lights up. |
+| **Keyboard** | Arrow keys move through lists, Return plays, Space pauses, Escape goes one step back, Command+A selects all. Focus is a white ring. |
+| **Undo** | Command+Z takes back every change to the queue, playlists and the look. What can't be undone asks first. |
+| **Waiting** | Anything longer than about half a second shows that it is working. Nothing blocks the music. |
+| **Nothing there** | An empty page says why and offers the next step. |
+| **Errors** | One notice in plain words with what to do. Never one after the other. |
+| **Motion** | Panels and pages move with springs and can be interrupted. Reduce Motion replaces movement with a fade. |
+| **Memory** | The window, the page, the queue, the song and its position are back at the next start. |
+| **Reading** | Text stays readable over every visualizer at the strongest energy, and with Increase Contrast. |
+| **VoiceOver** | Every control has a name, and its state is spoken. |
+| **Mac** | Every action is in the menu bar with its key. Tooltips name the key too. |
+| **Window** | The color runs to the window's edge. Only the gap between the page and the strip shows through. In full screen the black frame stays. |
+
+Starting something new replaces the queue. "Bring back" beside Clear, or Command+Z, returns the old one while the new song plays on.

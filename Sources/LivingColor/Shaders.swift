@@ -114,6 +114,9 @@ enum Shaders {
         return p + 0.07 * float2(sin(p.y * 6.3 - t * 1.1 + 1), cos(p.x * 5.2 + t * 0.8 + 2));
     }
 
+    // Quiet places go out altogether, bright ones stay as they are.
+    static float quiet(float a, float cut) { return max(0.0, a - cut * (1 - smoothstep(0.1, 0.75, a))); }
+
     // One dot of a print: sharp at the edge, a little lighter in the middle. y is how much of the pixel it covers.
     static float2 spot(float away, float r) { return float2(1.12 - 0.30 * (away * away) / max(r * r, 1.0), smoothstep(r + 0.6, r - 0.6, away)); }
 
@@ -132,7 +135,7 @@ enum Shaders {
             float d = length((v - two) * float2(aspect, 1));
             int part = 4 + int(hash(floor(corner / (cell * 5))) * 3.99);
             float a = (0.5 + 0.5 * sin(d * 12 * tight + t * 2.6)) * (0.16 + 0.30 * u.low.w) + 0.55 * band(u, part) * (0.5 + 0.5 * sin(v.y * 22 - t * 5));
-            a = smoothstep(0.04, 1.0, a * swing);
+            a = smoothstep(0.04, 1.0, quiet(a * swing, 0.20));
             float r = cell * 0.25 * sqrt(a);
             float2 s = spot(length(pixel - corner), r);
             color = mix(color, bright(u.field2.rgb) * (0.35 + 0.75 * a) * s.x, s.y * step(0.6, r));
@@ -154,7 +157,7 @@ enum Shaders {
             }
             a += ring * power * 0.95;
             a += 0.22 * u.sound.y * (0.5 + 0.5 * sin(e * 14 + t));
-            a = clamp(a * swing, 0.0, 1.25);
+            a = clamp(quiet(a * swing, 0.24), 0.0, 1.25);
             float r = cell * 0.48 * sqrt(min(a, 1.0));
             float3 ink = mix(bright(u.field1.rgb), u.accent.rgb, smoothstep(0.38, 0.85, a));
             ink = mix(ink, float3(1), 0.18 * smoothstep(1.05, 1.25, a));
@@ -163,7 +166,7 @@ enum Shaders {
             float2 s = spot(away, r);
             // The brightest dots burn in the middle: much light from few pixels.
             ink *= 1 + (u.sound.w - 1) * smoothstep(0.55, 1.1, a) * exp(-3.0 * away * away / max(r * r, 1.0)) * (0.7 + 0.3 * u.sound.x);
-            color = mix(color, ink * s.x, s.y * smoothstep(0.03, 0.08, r / cell));
+            color = mix(color, ink * s.x, s.y * smoothstep(0.02, 0.10, r / cell));
         }
         return finish(color, pixel, u);
     }
@@ -197,20 +200,19 @@ enum Shaders {
     }
 
     fragment float4 ribbons(Corner in [[stage_in]], constant Uniforms &u [[buffer(0)]], texture2d<float> form [[texture(0)]], texture2d<float> light [[texture(1)]]) {
-        float y = in.position.y / u.screen.y, pixel = 1 / u.screen.y;
+        float y = in.position.y / u.screen.y, pixel = 1 / u.screen.y, point = pixel * u.screen.z;
         float parts[8] = { max(u.low.x, u.sound.x), u.low.z, max(u.high.x, u.sound.y), u.low.y, u.high.z, u.low.w, u.high.y, u.high.w };
         float3 color = u.ground.rgb, inks[3] = { bright(u.field1.rgb), u.accent.rgb, bright(u.field2.rgb) };
         for (int i = 0; i < 8; i++) {
             uint2 place = uint2(uint(in.position.x), i);
             float4 f = form.read(place);
-            float off = (y - f.x) * f.y, near_ = off * off / (f.z * f.z * 3.2 + 1e-6);
-            // Too far away for its glow to be seen.
-            if (near_ > 7 && abs(off) > f.w + 3 * pixel) { continue; }
+            float off = (y - f.x) * f.y, past = (abs(off) - f.w) / point;
+            // The light stays at the edge, within a few points. Beyond it the pixels are off.
+            if (past > 6) { continue; }
             float4 l = light.read(place);
             float half_ = f.w, across = off / half_, power = l.z;
             float3 next = inks[(i + 1) % 3], glow = mix(inks[i % 3], next, floor(l.w) / 255);
-            float halo = exp(-near_) * smoothstep(7.0, 5.0, near_);
-            color += glow * halo * 0.11 * power;
+            color += glow * 0.16 * power * exp(-max(past, 0.0) * 0.7) * smoothstep(6.0, 3.0, past) * step(0.0, past);
             if (abs(off) > half_ + 4 * pixel) { continue; }
             float3 hue = mix(mix(glow, next, 0.7) * 0.6, glow, fract(l.w) / 0.999);
             float aa = pixel / half_, inside = smoothstep(1 + aa, 1 - aa, abs(across));
@@ -256,16 +258,18 @@ enum Shaders {
             float wide = reach[i] * tight, g = swing * hills[i].z * exp(-dot(d, d) / (2 * wide * wide));
             f += g;
             slope -= d / (wide * wide) * g;
-            if (i == 0 || i == 2) { warm += max(g, 0.0); } else { cool += max(g, 0.0); }
+            // The color lies on the hills only. The land between them is black.
+            float lie = max(0.0, g - 0.16) * 1.15;
+            if (i == 0 || i == 2) { warm += lie; } else { cool += lie; }
         }
         // Relief: a low lamp that wanders around the land.
-        float height = smoothstep(-0.2, 1.3, f);
+        float height = smoothstep(-0.2, 1.3, f), high = smoothstep(0.25, 0.9, f);
         float3 normal = normalize(float3(-slope * 0.22, 1)), lamp = normalize(float3(cos(t * 0.13 + 4), sin(t * 0.13 + 4), 0.9));
         float lit = max(0.0, dot(normal, lamp));
         float3 color = u.ground.rgb + (u.field1.rgb * warm + u.field2.rgb * cool) * (0.12 + 0.75 * lit * lit);
-        color += u.accent.rgb * 0.10 * amount * pow(lit, 8) * height;
+        color += u.accent.rgb * 0.10 * amount * pow(lit, 8) * high;
         // A glint where the lamp meets the slope.
-        color += u.accent.rgb * 0.30 * (u.sound.w - 1) * amount * pow(lit, 60) * height;
+        color += u.accent.rgb * 0.30 * (u.sound.w - 1) * amount * pow(lit, 60) * high;
 
         float n = (f + 0.42 - 0.05 * sin(t * 0.9)) / 0.082, level = round(n), steep = length(slope) / 0.082 / u.screen.y;
         float away = abs(n - level) / max(steep, 1e-5);

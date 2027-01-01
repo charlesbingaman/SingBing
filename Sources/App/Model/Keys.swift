@@ -21,12 +21,27 @@ import Commands
         if KeyPress(event) == KeyPress("f", .command), !AppCommand.allCases.contains(where: { app.key(of: $0) == KeyPress("f", .command) }) { app.perform(.commandSearch); return true }
         // The menu's own item for this has another key, so this one is answered here, also while somebody types.
         if let press = KeyPress(event), press == app.key(of: .fullScreen), !press.yieldsToTyping { app.perform(.fullScreen); return true }
+        if !isTyping, app.panel == nil, app.page != .nowPlaying, !(window.firstResponder is NSTableView), pick(event, app.picks) { return true }
         guard !isTyping, app.panel == nil || app.panel == .appearance || app.panel == .shortcuts, let press = KeyPress(event), press.yieldsToTyping else { return false }
         // Space and Return belong to the button the keyboard is on.
         if ButtonFocus.count > 0, event.keyCode == 49 || event.keyCode == 36 { return false }
         guard let command = AppCommand.allCases.first(where: { app.key(of: $0) == press }), app.commandContext.isAvailable(command) else { return false }
         app.perform(command)
         return true
+    }
+}
+
+extension Keys {
+    /// Arrow keys, Return, Escape and Command+A in a list of songs. The queue and the playlists are lists of the Mac and have their own.
+    private static func pick(_ event: NSEvent, _ picks: Picks) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch event.keyCode {
+        case 125 where flags.subtracting(.shift).isEmpty: return picks.step(1, extends: flags == .shift)
+        case 126 where flags.subtracting(.shift).isEmpty: return picks.step(-1, extends: flags == .shift)
+        case 36 where flags.isEmpty && ButtonFocus.count == 0: return picks.play()
+        case 0 where flags == .command: return picks.selectAll()
+        default: return false
+        }
     }
 }
 
@@ -38,6 +53,7 @@ extension AppModel {
     func escape() -> Bool {
         if panel != nil { panel = nil; return true }
         if visualizerIsFull { visualizerIsFull = false; return true }
+        if !picks.ids.isEmpty { picks.clear(); return true }
         return false
     }
 }

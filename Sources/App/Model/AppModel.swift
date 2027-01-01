@@ -31,6 +31,7 @@ import UniformTypeIdentifiers
     let lookups: Lookups
     let browser: Browser
     let levels: Levels
+    let picks = Picks()
     private(set) var now: NowModel!
     @ObservationIgnored private let filler: InfoFiller
     @ObservationIgnored private var system: SystemControls?

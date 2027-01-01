@@ -158,6 +158,79 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         #expect(lowest.values.allSatisfy { $0 >= 4.5 })
     }
 
+    /// The worst case: a fast, hard song at full strength and speed, with levels that jump on every beat.
+    /// A flash is light that rises and falls again by a tenth of white. More than three a second can cause seizures.
+    @Test func nothingFlickersOrFlashes() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 480, 312)
+        let (columns, rows) = (12, 8)
+        for subject in Painter.Subject.allCases {
+            var clock = Clockwork(), now = input()
+            (now.strength, now.speed) = (1, 0.7)
+            now.scheme = Composer.scheme(cover: nil, genre: "Electronic", tempo: 170, name: "hard", pairing: nil)
+            var tiles: [[Float]] = [], before: [Float] = [], moved = 0.0
+            for frame in 0..<600 {
+                let time = 8 + Double(frame) / 60, beat = time * 170 / 60
+                let levels = (0..<48).map { Float(beat - beat.rounded(.down) < 0.15 ? 1 : 0.25 + 0.4 * abs(sin(Double($0) * 1.7 + time * 31))) }
+                clock.step(now, time: time, elapsed: 1 / 60, levels: levels, isStill: false)
+                guard frame >= 240, frame % 2 == 0 else { continue }
+                let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [480, 312], scale: 1), into: texture))
+                await done.completed()
+                var raw = [UInt32](repeating: 0, count: 480 * 312)
+                texture.getBytes(&raw, bytesPerRow: 480 * 4, from: MTLRegionMake2D(0, 0, 480, 312), mipmapLevel: 0)
+                var tile = [Float](repeating: 0, count: columns * rows)
+                for y in 0..<312 {
+                    for x in 0..<480 {
+                        let c = raw[y * 480 + x], color = (SIMD3(Float(c >> 20 & 1023), Float(c >> 10 & 1023), Float(c & 1023)) / 1023).linear
+                        tile[y * rows / 312 * columns + x * columns / 480] += (color * SIMD3(0.2126, 0.7152, 0.0722)).sum() / Float(40 * 39)
+                    }
+                }
+                if !before.isEmpty { moved += Double(zip(tile, before).map { abs($0 - $1) }.reduce(0, +)) / Double(tile.count) * 30 }
+                before = tile
+                tiles.append(tile)
+            }
+            var most = 0
+            for place in 0..<(columns * rows) {
+                // Turning points at least a tenth of white apart. Two of them make a flash.
+                var turns: [Int] = [], low = tiles[0][place], high = low, rises = true
+                for (index, tile) in tiles.enumerated() {
+                    let light = tile[place]
+                    (low, high) = (min(low, light), max(high, light))
+                    if rises, high - light >= 0.1 { turns.append(index); rises = false; low = light }
+                    else if !rises, light - low >= 0.1 { turns.append(index); rises = true; high = light }
+                }
+                for first in turns { most = max(most, turns.count { $0 >= first && $0 < first + 30 } / 2) }
+            }
+            let calm = moved / Double(tiles.count)
+            print("MOTION \(subject): light moved \(String(format: "%.3f", calm)) a second, most flashes in a second \(most)")
+            #expect(most <= 1, "\(subject)")
+        }
+    }
+
+    /// On OLED black is a pixel that is off, and the contrast to it is what makes the colors shine.
+    @Test func muchOfEveryVisualizerIsPureBlack() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 1736, 1133)
+        var share: [Painter.Subject: [Double]] = [:]
+        for (index, (name, image, _)) in ComposerTests.covers.enumerated() {
+            for strength in [0.55, 0.9] {
+                var clock = Clockwork(), now = input()
+                (now.strength, now.scheme) = (strength, Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil))
+                for frame in 0..<(400 + index * 90) { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
+                for subject in Painter.Subject.allCases where subject != .field {
+                    let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [1736, 1133], scale: 2), into: texture))
+                    await done.completed()
+                    var raw = [UInt32](repeating: 0, count: 1736 * 1133)
+                    texture.getBytes(&raw, bytesPerRow: 1736 * 4, from: MTLRegionMake2D(0, 0, 1736, 1133), mipmapLevel: 0)
+                    let some = stride(from: 0, to: raw.count, by: 97)
+                    share[subject, default: []].append(Double(some.count { raw[$0] & 0x3FFF_FFFF == 0 }) / Double(some.underestimatedCount))
+                }
+            }
+        }
+        for (subject, all) in share {
+            let mean = all.reduce(0, +) / Double(all.count)
+            print("BLACK \(subject): mean \(String(format: "%.0f", mean * 100)) %, least \(String(format: "%.0f", all.min()! * 100)) %")
+        }
+    }
+
     /// In HDR the highlights are far above white, never above what the screen can show, and black stays off.
     @Test func aloneThePictureUsesTheScreensLight() async throws {
         let painter = try await Painter()

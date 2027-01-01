@@ -99,4 +99,21 @@ import Testing
         #expect(!Likeness.isNear(one, other))
         #expect(abs(Likeness.distance([0, 0, 0], [1, 1, 1]) - 100) < 0.5)
     }
+
+    @Test func selectingSongs() {
+        let songs = (1...6).map { Track(path: "\($0).m4a", title: "\($0)") }, picks = Picks()
+        var played: Int?
+        picks.offer(songs) { played = $0 }
+        picks.toggle(songs[1].id)
+        picks.extend(to: songs[3].id)
+        #expect(picks.chosen.map(\.title) == ["2", "3", "4"])
+        #expect(picks.meant(by: songs[2]).count == 3 && picks.meant(by: songs[5]).count == 1)
+        #expect(picks.step(1, extends: true) && picks.chosen.count == 4)
+        #expect(picks.step(1, extends: false) && picks.chosen.map(\.title) == ["6"])
+        #expect(picks.step(1, extends: false) && picks.chosen.map(\.title) == ["6"], "It stops at the end")
+        #expect(picks.play() && played == 5)
+        #expect(picks.selectAll() && picks.chosen.count == 6)
+        picks.offer(Array(songs.prefix(2))) { _ in }
+        #expect(picks.ids.isEmpty && !picks.play())
+    }
 }
