@@ -47,5 +47,7 @@ extension TrackIndex {
 }
 
 extension Track {
+    /// Whether SingBing can play it itself. macOS plays Apple Music downloads only in Apple's Music app.
+    var canPlay: Bool { access == .open }
     var needsReview: Bool { artist.isEmpty && albumArtist.isEmpty || album.isEmpty || access == .unsupported }
 }

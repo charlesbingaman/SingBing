@@ -495,7 +495,7 @@ struct SongRow: View {
             HStack(spacing: 14) {
                 if style == .numbered {
                     Group {
-                        if isHovered { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else if isNow { bars } else { Text(track.number.map(String.init) ?? "·") }
+                        if isHovered, track.canPlay { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else if isNow { bars } else { Text(track.number.map(String.init) ?? "·") }
                     }.font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 28, alignment: .leading)
                 } else {
                     CoverArt(cover: track.cover, name: track.coverName, size: .row).frame(width: DS.Size.thumb).overlay { if isNow { RoundedRectangle(DS.Radius.thumb).fill(.black.opacity(0.5)).overlay(bars) } }
@@ -506,10 +506,11 @@ struct SongRow: View {
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if style == .wide, app.windowSize.width > 1300 { Text(track.album).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
                 if track.access == .protected {
-                    Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize()
+                    Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize().help("Only Apple's Music app can play this song")
                 } else if track.access == .unsupported { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).help("The Mac can't play this format") }
                 Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }
+            .opacity(track.canPlay ? 1 : 0.5)
             .padding(.horizontal, 10)
             .frame(height: (style == .numbered ? 50 : 62) + (app.settings.choices.largeRows ? 10 : 0))
             .background(RoundedRectangle(DS.Radius.row).fill(isPicked ? DS.Ink.fillStrong : isNow ? DS.Ink.fill : .clear))
@@ -524,12 +525,12 @@ struct SongRow: View {
             Button("Play") { play() }
             Button(meant.count == 1 ? "Add to Up Next" : "Add \(meant.count) Songs to Up Next") { app.playNext(meant) }
             Button(meant.count == 1 ? "Add to Queue" : "Add \(meant.count) Songs to Queue") { app.playLast(meant) }
-            Button("Play After This Album") { app.change { $0.playAfterAlbum(meant, position: $1) } }
+            Button("Play After This Album") { app.queue(meant, "play after this album") { $0.playAfterAlbum($1, position: $2) } }
             Divider()
             if meant.count > 1 { Button("Add \(meant.count) Songs to Playlist…") { app.pickPlaylist(for: meant.map(\.id)) } } else { SongPlaces(track: track) }
             if let remove { Divider(); Button("Remove from Playlist", action: remove) }
         }
-        .accessibilityLabel("\(track.title), \(track.artist)")
+        .accessibilityLabel("\(track.title), \(track.artist)").accessibilityHint(track.access == .protected ? "Only Apple's Music app can play this song" : "")
     }
     private var bars: some View {
         HStack(alignment: .bottom, spacing: 3) { ForEach([10.0, 17, 12], id: \.self) { Capsule().fill(scheme.accentColor).frame(width: 3.5, height: $0) } }

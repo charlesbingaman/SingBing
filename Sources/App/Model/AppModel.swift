@@ -64,7 +64,7 @@ import UniformTypeIdentifiers
         library = try Library(storage: storage)
         covers = Covers(library.covers)
         let index = index
-        player = Player(source: folder, storage: storage, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        player = Player(source: folder, storage: storage, protected: nil, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
@@ -219,11 +219,14 @@ import UniformTypeIdentifiers
     // MARK: Queue, with one undo for it and the playlists
 
     func play(_ tracks: [Track], from source: QueueSource, at start: Int? = nil) {
-        guard !tracks.isEmpty else { return }
+        if let start, tracks.indices.contains(start), !tracks[start].canPlay { return sayWhyNot([tracks[start]]) }
+        let some = playable(tracks)
+        guard !some.isEmpty else { return }
         note(.queue)
-        player.play(tracks, from: source, startingAt: start)
+        player.play(some, from: source, startingAt: start.map { tracks.prefix($0).count { $0.canPlay } })
     }
-    func shuffle(_ tracks: [Track], from source: QueueSource) {
+    func shuffle(_ all: [Track], from source: QueueSource) {
+        let tracks = playable(all)
         guard !tracks.isEmpty else { return }
         note(.queue)
         player.edit(playing: true) { queue, place in
@@ -231,8 +234,27 @@ import UniformTypeIdentifiers
             queue.setShuffle(.songs, position: place)
         }
     }
-    func playNext(_ tracks: [Track]) { change { $0.playNext(tracks, position: $1) }; say(tracks.count == 1 ? "Added to Up Next: \(tracks[0].title)" : "Added \(tracks.count) songs to Up Next") }
-    func playLast(_ tracks: [Track]) { change { $0.playLast(tracks, position: $1) }; say(tracks.count == 1 ? "Added to Queue: \(tracks[0].title)" : "Added \(tracks.count) songs to Queue") }
+    func playNext(_ tracks: [Track]) { queue(tracks, "Up Next") { $0.playNext($1, position: $2) } }
+    func playLast(_ tracks: [Track]) { queue(tracks, "Queue") { $0.playLast($1, position: $2) } }
+    /// - Returns: whether anything was added, for a drop.
+    @discardableResult
+    func queue(_ tracks: [Track], _ place: String, _ body: (inout PlayQueue, [Track], Double) -> Void) -> Bool {
+        let some = playable(tracks), left = tracks.count { $0.access == .protected }
+        guard !some.isEmpty else { return false }
+        change { body(&$0, some, $1) }
+        say((some.count == 1 ? "Added to \(place): \(some[0].title)" : "Added \(some.count) songs to \(place)") + without(left))
+        return true
+    }
+    /// The songs that SingBing can play itself. Says why if there are none.
+    private func playable(_ tracks: [Track]) -> [Track] {
+        let some = tracks.filter(\.canPlay)
+        if some.isEmpty, !tracks.isEmpty { sayWhyNot(tracks) }
+        return some
+    }
+    private func sayWhyNot(_ tracks: [Track]) {
+        guard tracks.contains(where: { $0.access == .protected }) else { return say("The Mac can't play this kind of file.") }
+        say(tracks.count == 1 ? "\(tracks[0].title) is an Apple Music download. Only Apple's Music app can play it." : "These are Apple Music downloads. Only Apple's Music app can play them.")
+    }
     func change(playing: Bool = false, _ body: (inout PlayQueue, Double) -> Void) { note(.queue); player.edit(playing: playing, body) }
 
     private func note(_ step: Undoable) { undos.append(step); redos = []; if undos.count > 100 { undos.removeFirst() } }
@@ -287,7 +309,7 @@ import UniformTypeIdentifiers
     /// The person's own files among these, for a playlist. Says so if there are none.
     private func own(_ songs: [TrackID]) -> [TrackID]? {
         let some = songs.filter { index[$0]?.access != .protected }
-        if some.isEmpty, !songs.isEmpty { say("Your playlists are for songs you own. \(songs.count == 1 ? "This is an Apple Music download" : "These are Apple Music downloads"), so add \(songs.count == 1 ? "it" : "them") to the queue instead.") }
+        if some.isEmpty, !songs.isEmpty { say("Your playlists are for songs you own. \(songs.count == 1 ? "This is an Apple Music download" : "These are Apple Music downloads").") }
         return some.isEmpty ? nil : some
     }
     private func without(_ left: Int) -> String { left == 0 ? "" : left == 1 ? ". 1 Apple Music download was left out" : ". \(left) Apple Music downloads were left out" }

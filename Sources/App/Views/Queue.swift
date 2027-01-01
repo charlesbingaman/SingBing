@@ -120,9 +120,7 @@ struct QueueList: View {
     @discardableResult private func drop(_ words: [String], _ at: Int, _ rows: [Row]) -> Bool {
         let songs = words.flatMap(SongDrag.read).compactMap { app.index[$0] }, place = place(at, rows)
         guard !songs.isEmpty else { return false }
-        app.change { $0.insert(songs, in: place.lane, before: place.before, position: $1) }
-        app.say(songs.count == 1 ? "Added to the queue: \(songs[0].title)" : "Added \(songs.count) songs to the queue")
-        return true
+        return app.queue(songs, "the queue") { $0.insert($1, in: place.lane, before: place.before, position: $2) }
     }
 
     // MARK: Parts

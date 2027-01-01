@@ -151,7 +151,7 @@ private struct PlaylistRow: View {
     @State private var clicks = 0
 
     var body: some View {
-        let isNow = app.player.queue.current?.track == track.id, canPlay = track.access != .unsupported
+        let isNow = app.player.queue.current?.track == track.id, canPlay = track.canPlay
         HStack(spacing: 14) {
             Group {
                 if isHovered, canPlay { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else { Text(number.formatted()).foregroundStyle(isNow ? scheme.accentColor : DS.Ink.tertiary) }
@@ -163,7 +163,7 @@ private struct PlaylistRow: View {
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             // What it is sorted by can be seen.
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: 220, alignment: .trailing) }
-            if track.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).help("Apple Music download") }
+            if track.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).help("Only Apple's Music app can play this song") }
             else if !canPlay { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).help("The Mac can't play this format") }
             if isHovered, isMovable { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).help("Drag to another place") }
             else { Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
@@ -171,13 +171,13 @@ private struct PlaylistRow: View {
         .padding(.horizontal, 10).frame(height: app.settings.choices.largeRows ? 72 : 62)
         .background(RoundedRectangle(DS.Radius.row).fill(isDown ? DS.Ink.fillPressed : isSelected ? DS.Ink.fillStrong : isHovered ? DS.Ink.hover : isNow ? DS.Ink.fill : .clear))
         .overlay { if isSelected { RoundedRectangle(DS.Radius.row).strokeBorder(scheme.accentColor.opacity(0.7), lineWidth: 1.5) } }
-        .opacity(canPlay ? 1 : 0.4)
+        .opacity(canPlay ? 1 : 0.5)
         .animation(DS.Motion.hover, value: isHovered)
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         // With Command or Shift a click only selects.
         .simultaneousGesture(TapGesture().onEnded {
-            guard canPlay, NSEvent.modifierFlags.isDisjoint(with: [.command, .shift, .control]) else { return }
+            guard track.access != .unsupported, NSEvent.modifierFlags.isDisjoint(with: [.command, .shift, .control]) else { return }
             isDown = true
             clicks += 1
             play()
@@ -189,7 +189,7 @@ private struct PlaylistRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(track.title), \(track.artist)")
-        .accessibilityAddTraits(.isButton).accessibilityAction(.default) { if canPlay { play() } }
+        .accessibilityAddTraits(.isButton).accessibilityAction(.default) { play() }
     }
     private var detail: String? {
         switch sort {

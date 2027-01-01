@@ -168,13 +168,21 @@ import Testing
         try await Self.until("the notice to leave") { app.notice == nil }
         try await draw(app, "playlist-apple-sorted", big)
         if let (songs, source) = await app.songs(in: .playlist(first)) { app.play(songs, from: source) }
-        #expect(([app.player.queue.current].compactMap { $0 } + app.player.queue.rest).map(\.track) == (try await app.library.entries(of: first).map(\.track.id)), "Queued in the order that is shown")
+        #expect(([app.player.queue.current].compactMap { $0 } + app.player.queue.rest).map(\.track) == (try await app.library.entries(of: first).map(\.track).filter(\.canPlay).map(\.id)), "Queued in the order that is shown")
         // The same file once more updates the lists instead of doubling them.
         #expect(await app.importPlaylists([lists[1], lists[0]]) != nil)
         #expect(try await app.library.playlists().count == 2)
 
         // The person's own hold only their own songs.
         let apple = all.filter { $0.access == .protected }.map(\.id)
+        // Only Apple's Music app can play the downloads: they are left out, and alone they change nothing.
+        let downloads = all.filter { $0.access == .protected }, owned = Array(all.filter { $0.access == .open }.prefix(2))
+        app.play([downloads[0], owned[0], downloads[1], owned[1]], from: QueueSource(kind: .songs, name: "Mixed"), at: 3)
+        #expect(app.player.queue.current?.track == owned[1].id && app.player.queue.history.count + app.player.queue.rest.count <= 1)
+        app.play(downloads, from: QueueSource(kind: .songs, name: "Locked"))
+        #expect(app.player.queue.current?.track == owned[1].id && app.notice?.contains("Apple Music") == true)
+        app.playNext(downloads)
+        #expect(app.player.queue.upNext.isEmpty)
         #expect(apple.count == 2 && !app.startPlaylist(with: apple) && app.panel == nil)
         #expect(app.notice?.contains("songs you own") == true)
         app.pickPlaylist(for: apple); #expect(app.panel == nil)
