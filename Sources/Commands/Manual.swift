@@ -77,7 +77,7 @@ public enum Manual {
         Topic(id: "strip", title: "Where the controls are", paragraphs: [
             "The control strip can sit on any edge of the window. At the left or right it stands upright.",
             "In full screen the space between the parts is black, or frosted glass in the colors of the music. In a window it is frosted glass that lets through what is behind SingBing. You can change both in the Appearance panel.",
-        ], commands: [.stripBottom, .stripTop, .stripLeft, .stripRight]),
+        ], commands: [.stripBottom, .stripTop, .stripLeft, .stripRight, .fullScreen]),
         Topic(id: "window", title: "The small player", paragraphs: [
             "The mini player keeps the song and its controls in a small window while you do something else.",
         ], commands: [.miniPlayer]),

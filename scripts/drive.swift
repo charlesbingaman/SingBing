@@ -187,14 +187,114 @@ key(44, [.maskCommand, .maskAlternate]); picture("help", after: 1.5); check("Hel
 app.activate(); wait(0.5)
 let main = (value(root, "AXWindows") as? [AXUIElement])?.first { frame($0).width > 700 }
 func isFull() -> Bool { main.flatMap { value($0, "AXFullScreen") as? Bool } == true }
-key(3, [.maskCommand, .maskControl]); wait(3)
-print("Control+Command+F fills the screen:", isFull())
-if let main, !isFull() { AXUIElementSetAttributeValue(main, "AXFullScreen" as CFString, kCFBooleanTrue) }
+key(3, [.maskCommand, .maskControl])
 picture("full screen", after: 3)
-check("It fills the screen", isFull())
+check("Control+Command+F fills the screen", isFull())
 key(digits[3], .maskCommand); picture("full screen now playing", after: 2)
-if let main { AXUIElementSetAttributeValue(main, "AXFullScreen" as CFString, kCFBooleanFalse) }
-wait(3)
+key(3, [.maskCommand, .maskControl]); wait(3)
+check("Control+Command+F goes back to the window", !isFull())
+
+// MARK: Every other shortcut, each by what it does
+
+let (cmd, shift, option, control): (CGEventFlags, CGEventFlags, CGEventFlags, CGEventFlags) = (.maskCommand, .maskShift, .maskAlternate, .maskControl)
+func holds(_ seconds: Double = 3, _ condition: () -> Bool) -> Bool {
+    let end = Date(timeIntervalSinceNow: seconds)
+    repeat { if condition() { return true }; wait(0.2) } while Date() < end
+    return false
+}
+/// Presses the key and waits for its effect.
+func press(_ name: String, _ code: CGKeyCode, _ flags: CGEventFlags = [], _ effect: () -> Bool) {
+    key(code, flags)
+    let works = holds { effect() }
+    check("Key: \(name)", works)
+    if !works { picture("failed " + name) }
+}
+/// The menu items whose title says this, and whether they have a check mark.
+func menuItem(_ title: String) -> AXUIElement? {
+    var hit: AXUIElement?
+    guard let bar = value(root, "AXMenuBar") else { return nil }
+    _ = walk(bar as! AXUIElement) { if value($0, "AXRole") as? String == "AXMenuItem", value($0, "AXTitle") as? String == title { hit = $0; return true }; return false }
+    return hit
+}
+func isMarked(_ title: String) -> Bool { (menuItem(title).flatMap { value($0, "AXMenuItemMarkChar") } as? String)?.isEmpty == false }
+func seconds() -> (at: Double, of: Double) {
+    let numbers = says("Progress").split(separator: " ").compactMap { Double($0) }
+    return numbers.count == 2 ? (numbers[0], numbers[1]) : (-1, -1)
+}
+func percent() -> Int { says("Volume").split(separator: " ").first.flatMap { Int($0) } ?? -1 }
+func center(_ name: String) -> CGPoint { find(name).map { let b = frame($0); return CGPoint(x: b.midX, y: b.midY) } ?? .zero }
+func has(_ text: String) -> Bool { find(text, whole: false) != nil }
+func isInField() -> Bool { (value(root, "AXFocusedUIElement") as! AXUIElement?).flatMap { value($0, "AXRole") as? String } == "AXTextField" }
+if let bar = value(root, "AXMenuBar") {
+    _ = walk(bar as! AXUIElement) { if let title = value($0, "AXTitle") as? String, let char = value($0, "AXMenuItemCmdChar") as? String, !char.isEmpty { print("MENU", title, "|", char, value($0, "AXMenuItemCmdModifiers") ?? 0) }; return false }
+}
+
+let empty = "Songs you add play here first."
+press("Command+1", digits[1], cmd) { has("Recently added") }
+click("Albums"); click("Brass Weather, Dolores Vane"); click("Heatwave on Vine, Dolores Vane"); wait(1)
+if !has("Up Next") && !has(empty) { key(12); wait(0.5) }
+click("Play next", role: "AXButton")
+check("Play next fills Up Next", holds { !has(empty) })
+press("Command+Z", 6, cmd) { has(empty) }
+press("Shift+Command+Z", 6, [cmd, shift]) { !has(empty) }
+press("Shift+Command+Delete", 51, [cmd, shift]) { has(empty) }
+press("Q hides the queue", 12) { !has(empty) }
+press("Q shows the queue", 12) { has(empty) }
+press("Command+Right", right, cmd) { seconds().of == 40 }
+press("Command+Left", left, cmd) { if seconds().of == 40 { key(left, cmd) }; return seconds().of == 59 }
+key(space); wait(0.5)
+var at = seconds().at
+press("Right", right) { abs(seconds().at - at - 10) <= 1 }
+at = seconds().at
+press("Left", left) { abs(at - seconds().at - 10) <= 1 }
+key(space)
+press("Option+Command+R", 15, [cmd, option]) { seconds().of == 62 }
+var loud = percent()
+press("Command+Up", up, cmd) { percent() > loud }
+loud = percent()
+press("Command+Down", down, cmd) { percent() < loud }
+press("Option+Command+Down", down, [cmd, option]) { says("Volume") == "Muted" }
+press("Option+Command+Down again", down, [cmd, option]) { says("Volume") != "Muted" }
+press("Shift+Command+S", 1, [cmd, shift]) { says("Shuffle") == "Songs" }
+click("Shuffle")
+press("Option+Command+S", 1, [cmd, option]) { says("Stop after") == "This song" }
+press("Option+Shift+Command+S", 1, [cmd, option, shift]) { says("Stop after").lowercased().contains("album") }
+press("Option+Shift+Command+S again", 1, [cmd, option, shift]) { says("Stop after") == "Off" }
+press("Command+2", digits[2], cmd) { isMarked("Playlists") }
+press("Command+3", digits[3], cmd) { has("Add to favorites") }
+press("F", 3) { has("Remove from favorites") }
+press("F again", 3) { has("Add to favorites") }
+press("Option+Command+2", digits[2], [cmd, option]) { isMarked("Stage Layout") }
+press("Option+Command+3", digits[3], [cmd, option]) { isMarked("Party Layout") }
+press("Option+Command+1", digits[1], [cmd, option]) { isMarked("Reading Layout") }
+for (n, name) in [(1, "Halftone Visualizer"), (2, "Ribbons Visualizer"), (3, "Contour Visualizer"), (0, "Visualizer Off")] { press("Control+Command+\(n)", digits[n], [cmd, control]) { isMarked(name) } }
+press("Shift+Command+F", 3, [cmd, shift]) { find("Appearance") == nil }
+press("Shift+Command+F again", 3, [cmd, shift]) { find("Appearance") != nil }
+key(digits[0], [cmd, control])
+picture("before another pairing"); key(35, [cmd, option]); picture("after Option+Command+P", after: 2)
+press("Shift+Command+P", 35, [cmd, shift]) { has("Add to Playlist") }
+key(escape)
+press("Command+L", 37, cmd) { has("Play last") }
+press("Shift+Command+L", 37, [cmd, shift]) { isMarked("Library") && has("Artists") && find("Loose songs, Dolores Vane") != nil }
+picture("artist")
+if let window = main.map(frame) {
+    press("Control+Command+Left", left, [cmd, control]) { center("Volume").x < window.midX }
+    press("Control+Command+Up", up, [cmd, control]) { center("Progress").y < window.midY }
+    press("Control+Command+Right", right, [cmd, control]) { center("Volume").x > window.midX && center("Progress").x > window.midX }
+    press("Control+Command+Down", down, [cmd, control]) { center("Progress").y > window.midY }
+}
+press("Option+Command+A", 0, [cmd, option]) { has("Control strip, in a window") }
+press("Option+Command+A again", 0, [cmd, option]) { !has("Control strip, in a window") }
+press("Command+/", 44, cmd) { has("Space and single letters work") }
+press("Command+/ again", 44, cmd) { !has("Space and single letters work") }
+press("Command+N", 45, cmd) { isInField() }
+key(escape)
+press("Command+F", 3, cmd) { isInField() }
+key(escape)
+press("Command+R", 15, cmd) { has("The library is up to date.") }
+let before = windows().count
+press("Command+O", 31, cmd) { windows().count > before || has("Cancel") }
+picture("choose folder"); key(escape); wait(1)
 
 if let window = (value(root, "AXWindows") as? [AXUIElement])?.first(where: { frame($0).width > 700 }) {
     var size = CGSize(width: 1080, height: 700)

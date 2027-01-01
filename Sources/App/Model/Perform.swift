@@ -39,6 +39,7 @@ extension AppModel {
         if now.isFavorite { c.active.insert(.favorite) }
         if player.sleepsAt != nil { c.active.insert(.sleep30) }
         if visualizerIsFull { c.active.insert(.fullScreenVisualizer) }
+        if isFullScreen { c.active.insert(.fullScreen) }
         if isMini { c.active.insert(.miniPlayer) }
         return c
     }
@@ -72,6 +73,7 @@ extension AppModel {
         case .fullScreenVisualizer:
             if settings.choices.visualizer == nil { settings.choices.visualizer = .halftone }
             withAnimation(DS.Motion.move) { visualizerIsFull.toggle() }
+        case .fullScreen: NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.toggleFullScreen(nil)
         case .presetCalm: settings.choices.use(.calm)
         case .presetStandard: settings.choices.use(.standard)
         case .presetVivid: settings.choices.use(.vivid)

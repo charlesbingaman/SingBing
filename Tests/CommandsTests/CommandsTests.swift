@@ -80,7 +80,7 @@ private func first(_ text: String) -> TypedCommand? { search.results(for: text).
 @Suite struct Finding {
     @Test(arguments: [
         (">setings", AppCommand.settings), (">shufle songs", .shuffleSongs), (">songs shuffle", .shuffleSongs), (">visualiser halftone", .visualizerHalftone),
-        (">viz rib", .visualizerRibbons), (">left strip", .stripLeft), (">louder", .volumeUp), (">preferences", .settings), (">fullscreen", .fullScreenVisualizer),
+        (">viz rib", .visualizerRibbons), (">left strip", .stripLeft), (">louder", .volumeUp), (">preferences", .settings), (">fullscreen", .fullScreen), (">fullscreen viz", .fullScreenVisualizer),
         (">loop", .repeatAll), (">paly", .playPause), (">keys", .allShortcuts), (">vivid", .presetVivid), (">clear queue", .clearUpNext),
     ]) func findsCommands(text: String, wanted: AppCommand) {
         let found = search.results(for: text).prefix(3).map(\.action)

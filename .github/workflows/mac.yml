@@ -41,7 +41,7 @@ jobs:
           set -o pipefail
           system_profiler SPAudioDataType SPDisplaysDataType
           swiftc scripts/drive.swift -o "$RUNNER_TEMP/drive"
-          screencapture -v -V 150 pictures.mov >/dev/null 2>&1 &
+          screencapture -v -V 240 pictures.mov >/dev/null 2>&1 &
           "$RUNNER_TEMP/drive" dist/SingBing.app pictures 2>&1 | tee result.txt
       - name: Keep what went wrong
         if: always()

@@ -12,7 +12,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case commandSearch, undoQueue, redoQueue, clearUpNext
     case showLibrary, showPlaylists, showNowPlaying, toggleQueue, toggleAppearance
     case layoutReading, layoutStage, layoutParty
-    case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, fullScreenVisualizer
+    case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, fullScreenVisualizer, fullScreen
     case presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
     case stripBottom, stripTop, stripLeft, stripRight
     case playPause, next, previous, back10, forward10, playAlbumAgain
@@ -65,6 +65,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .visualizerRibbons: Info("Ribbons Visualizer", .view, .init("2", [.command, .control]), "waves bands viz effects animation", "Draws the music as flowing ribbons.")
         case .visualizerContour: Info("Contour Visualizer", .view, .init("3", [.command, .control]), "lines map viz effects animation", "Draws the music as drifting contour lines, like a map.")
         case .fullScreenVisualizer: Info("Full-Screen Visualizer", .view, .init("f", [.command, .shift]), "fullscreen whole big viz effects animation", "Fills the whole screen with the visualizer, or ends that.")
+        case .fullScreen: Info("Enter Full Screen", .view, .init("f", [.command, .control]), "fullscreen whole big window maximize", "Gives SingBing the whole screen, or goes back to the window.")
         case .presetCalm: Info("Calm Colors", .view, nil, "preset quiet slow soft relaxed appearance motion", "Sets the colors to soft tones and slow movement.")
         case .presetStandard: Info("Standard Colors", .view, nil, "preset default normal reset appearance motion", "Sets the colors and their movement back to the normal mix.")
         case .presetVivid: Info("Vivid Colors", .view, nil, "preset bright strong bold lively appearance motion", "Sets the colors to strong tones that follow the music closely.")
@@ -149,6 +150,7 @@ public struct CommandContext: Hashable, Sendable {
         case .mute where isActive(command): "Unmute"
         case .favorite where isActive(command): "Remove from Favorites"
         case .fullScreenVisualizer where isActive(command): "End Full-Screen Visualizer"
+        case .fullScreen where isActive(command): "Exit Full Screen"
         case .miniPlayer where isActive(command): "Close Mini Player"
         default: command.title
         }
