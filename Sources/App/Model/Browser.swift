@@ -52,6 +52,7 @@ enum BrowserContent: Equatable {
     init(_ library: Library, origin: TrackOrigin = .all) { (self.library, self.origin) = (library, origin) }
 
     var place: Place { path.last ?? .section(.albums) }
+    var openPlaylist: PlaylistID? { if case .playlist(let id) = place { id } else { nil } }
     var section: LibrarySection? { path.lazy.compactMap { if case .section(let s) = $0 { s } else { nil } }.first }
 
     func open(_ new: Place) {

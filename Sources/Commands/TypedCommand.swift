@@ -30,6 +30,7 @@ extension TypedCommand {
             if low[1] == "next" { return rest(2).map { [.playNext($0), .play(rest(1)!)] } ?? [] }
             return [.play(rest(1)!)]
         case "queue": return [.queue(rest(1)!)]
+        case "add" where low.count > 4 && low.suffix(3) == ["to", "up", "next"]: return [.playNext(rest(1, to: words.count - 3)!)]
         case "add" where low.count > 3 && low.suffix(2) == ["to", "queue"]: return [.queue(rest(1, to: words.count - 2)!)]
         case "shuffle": return [.shuffle(rest(1)!)]
         case "output": return rest(low[1] == "to" ? 2 : 1).map { [.output($0)] } ?? []

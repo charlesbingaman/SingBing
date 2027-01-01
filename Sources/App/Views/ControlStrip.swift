@@ -7,16 +7,20 @@ import SwiftUI
 /// The strip, on every page and at any edge. One set of parts, laid out flat or upright.
 struct ControlStrip: View {
     let edge: Edge
+    /// With space around it, in full screen.
+    var isFramed = false
     /// Room for the window's three buttons when the strip lies under them.
     var lights = false
     @Environment(AppModel.self) private var app
+    @State private var coverIsHovered = false
 
     var body: some View {
         Group { if edge.isUpright { upright } else { flat } }
             .background {
-                RoundedRectangle(DS.Radius.piece)
+                let shape = PieceShape(inner: isFramed ? nil : edge.opposite)
+                shape
                     .fill(LinearGradient(colors: [DS.Ink.stripTop, DS.Ink.stripBottom], startPoint: .top, endPoint: .bottom))
-                    .overlay(RoundedRectangle(DS.Radius.piece).strokeBorder(DS.Ink.stripEdge, lineWidth: 1))
+                    .overlay(shape.strokeBorder(DS.Ink.stripEdge, lineWidth: 1))
                     // The empty parts move it to another edge.
                     .gesture(DragGesture(minimumDistance: 30, coordinateSpace: .named("window")).onEnded { drag in app.dropStrip(at: drag.location) })
             }
@@ -69,7 +73,9 @@ struct ControlStrip: View {
                 RoundedRectangle(DS.Radius.key).fill(DS.Ink.hover).aspectRatio(1, contentMode: .fit)
             }
         }
-        .buttonStyle(PressStyle()).accessibilityLabel("Now Playing").help("Now Playing")
+        .overlay { RoundedRectangle(DS.Radius.key).strokeBorder(.white.opacity(coverIsHovered ? 0.7 : 0), lineWidth: 2).allowsHitTesting(false) }
+        .onHover { coverIsHovered = $0 }.animation(DS.Motion.hover, value: coverIsHovered)
+        .buttonStyle(PressStyle(shape: AnyShape(RoundedRectangle(DS.Radius.key)))).accessibilityLabel("Now Playing").help("Now Playing")
     }
 
     @ViewBuilder private func keys(_ isTight: Bool) -> some View {
@@ -127,7 +133,7 @@ struct SongBar: View {
     @Environment(\.scheme) private var scheme
     var body: some View {
         let player = app.player, analysis = app.now.analysis
-        WaveBar(wave: analysis?.waveform ?? [], sections: analysis?.sections.map(\.start) ?? [], seconds: player.queue.current?.seconds ?? 0,
+        WaveBar(wave: analysis?.waveform ?? [], seconds: player.queue.current?.seconds ?? 0,
                 clock: player.clock, scrubbing: player.scrubbing, accent: scheme.accentColor, isUpright: isUpright,
                 scrub: { player.scrub(to: $0) }, endScrub: { player.endScrub() }, skip: { player.seek(to: player.position + $0) })
     }

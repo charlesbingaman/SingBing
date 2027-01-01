@@ -22,7 +22,8 @@ struct RootView: View {
                 page(edge)
                 if edge == .bottom || edge == .right { strip(edge) }
             }
-            .padding(gap)
+            // In a window the color runs to the edge. The black frame belongs to full screen.
+            .padding(app.isFullScreen ? gap : 0)
             .animation(isStill ? nil : DS.Motion.move, value: edge)
             overlays
         }
@@ -48,7 +49,7 @@ struct RootView: View {
     }
 
     private func strip(_ edge: Edge) -> some View {
-        ControlStrip(edge: edge, lights: !app.isFullScreen && (edge == .top || edge == .left))
+        ControlStrip(edge: edge, isFramed: app.isFullScreen, lights: !app.isFullScreen && (edge == .top || edge == .left))
     }
 
     private func page(_ edge: Edge) -> some View {
@@ -69,8 +70,9 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(DS.Radius.piece))
-        .overlay(alignment: .top) { NoticeView().padding(.top, DS.Size.topBar + DS.Space.l + 12) }
+        .clipShape(PieceShape(inner: app.isFullScreen ? nil : edge))
+        // At the bottom, where it covers neither the way back nor a page's title.
+        .overlay(alignment: .bottom) { NoticeView().padding(.bottom, DS.Space.l) }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if app.visualizerIsFull { app.perform(.fullScreenVisualizer) } }
     }
@@ -109,7 +111,7 @@ private struct PageGround: View {
         let isStage = app.page == .nowPlaying && choices.layout == .stage
         // The party layout has the visualizer in a card of its own.
         let isCard = app.page == .nowPlaying && choices.layout == .party
-        if app.visualizerIsFull || isStage || (choices.visualizer != nil && choices.visualizerPlace == .behind && !isCard) {
+        if app.visualizerIsFull || (choices.visualizer != nil && (isStage || (choices.visualizerPlace == .behind && !isCard))) {
             Visualizer(input, style: choices.visualizer ?? .halftone, isBehindText: !app.visualizerIsFull) { [levels = app.levels] in levels.now() }
         } else { LivingBackground(input) }
     }
@@ -206,7 +208,7 @@ private struct NoticeView: View {
     private func line(_ text: String, _ symbol: String?, _ color: Color) -> some View {
         ViewThatFits(in: .horizontal) { words(text, symbol, color).fixedSize(); words(text, symbol, color) }
             .frame(maxWidth: 720)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
     }
     private func words(_ text: String, _ symbol: String?, _ color: Color) -> some View {
         HStack(spacing: 10) {
@@ -231,10 +233,13 @@ private struct TopBar: View {
                 PillButton(symbol: "magnifyingglass") { app.perform(.commandSearch) }.accessibilityLabel("Search").help("Search and commands (⌘K)")
                 Spacer(minLength: 0)
                 PillButton(title: "Queue", symbol: "list.bullet", isOn: app.queueIsShown) { app.perform(.toggleQueue) }.help("Show or hide the queue (Q)")
-                if let source = app.player.queue.source, app.windowSize.width > 1250 {
+                if app.page == .nowPlaying, app.windowSize.width > 1250 {
+                    SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.move) { app.settings.choices.layout = new } }
+                        .accessibilityLabel("Layout")
+                } else if let source = app.player.queue.source, app.windowSize.width > 1250 {
                     PillButton(title: "Playing from \(source.name)") { app.openSource() }.frame(maxWidth: 340).fixedSize(horizontal: true, vertical: false)
                 }
-                PillButton(title: "Appearance", symbol: "circle.lefthalf.filled", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }
+                PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").help("Appearance (\(app.key(of: .toggleAppearance)?.symbol ?? ""))")
             }
         }
         .frame(height: DS.Size.topBar)

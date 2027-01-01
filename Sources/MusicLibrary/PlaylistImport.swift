@@ -7,6 +7,8 @@ public struct PlaylistMatch: Sendable {
     /// In the order of the list.
     public let found: [TrackID]
     public let missing: [PlaylistFile.Song]
+    /// Apple Music downloads in the list of another player. It becomes one of the person's own, and those hold only their own files.
+    public let leftOut: [PlaylistFile.Song]
 }
 
 extension Library {
@@ -16,13 +18,14 @@ extension Library {
         let known = try KnownSongs(db)
         var answers: [PlaylistFile.Song: TrackID?] = [:]
         return lists.map { list in
-            var found: [TrackID] = [], missing: [PlaylistFile.Song] = []
+            var found: [TrackID] = [], missing: [PlaylistFile.Song] = [], leftOut: [PlaylistFile.Song] = []
             for song in list.songs {
                 let answer: TrackID?
                 if let before = answers[song] { answer = before } else { answer = known.find(song); answers[song] = .some(answer) }
-                if let answer { found.append(answer) } else { missing.append(song) }
+                guard let answer else { missing.append(song); continue }
+                if list.key == nil, known.protected.contains(answer) { leftOut.append(song) } else { found.append(answer) }
             }
-            return PlaylistMatch(list: list, found: found, missing: missing)
+            return PlaylistMatch(list: list, found: found, missing: missing, leftOut: leftOut)
         }
     }
 }
@@ -31,6 +34,7 @@ private struct KnownSongs {
     private struct Song { var id: TrackID, artists: Set<String>, album: String, seconds: Double, isProtected: Bool }
     private var songs: [Song] = []
     private var byPath: [String: TrackID] = [:]
+    private(set) var protected = Set<TrackID>()
     private var byTitle: [String: [Int]] = [:]
 
     init(_ db: Database) throws {
@@ -46,6 +50,7 @@ private struct KnownSongs {
         for (title, song) in all {
             for key in Self.titles(title) { byTitle[key, default: []].append(songs.count) }
             songs.append(song)
+            if song.isProtected { protected.insert(song.id) }
         }
     }
 

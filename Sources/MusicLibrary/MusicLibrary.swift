@@ -107,5 +107,9 @@ public enum LibraryError: Error, Equatable {
     case noFolder
     case insideMusic
     case noPlaylist
+    /// It came from the Music app, and is only shown here.
+    case readOnlyPlaylist
+    /// None of the songs is a file of the person's own.
+    case onlyAppleMusic
     case database(String)
 }

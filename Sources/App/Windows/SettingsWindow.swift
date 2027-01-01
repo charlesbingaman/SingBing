@@ -19,7 +19,7 @@ struct SettingsWindow: View {
         var symbol: String {
             switch self {
             case .general: "gearshape"; case .library: "music.note.house"; case .playback: "play.circle"; case .queue: "list.bullet"
-            case .appearance: "paintpalette"; case .touch: "hand.tap"; case .shortcuts: "command"; case .lookups: "globe"; case .advanced: "wrench.and.screwdriver"
+            case .appearance: "paintbrush.pointed.fill"; case .touch: "hand.tap"; case .shortcuts: "command"; case .lookups: "globe"; case .advanced: "wrench.and.screwdriver"
             }
         }
     }
@@ -284,79 +284,64 @@ private struct QueuePane: View {
 
 // MARK: Appearance
 
+/// The same choices as in the Appearance panel, in the same order.
 private struct AppearancePane: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var choices: Choices
 
-    /// Nil once something was changed by hand.
-    private var preset: Binding<Preset?> {
-        Binding {
-            var copy = choices
-            copy.use(choices.preset)
-            return copy == choices ? choices.preset : nil
-        } set: { if let new = $0 { choices.use(new) } }
-    }
-
     var body: some View {
         SwiftUI.Section {
-            Picker("Preset", selection: preset) {
-                Text("Calm").tag(Preset?.some(.calm))
-                Text("Standard").tag(Preset?.some(.standard))
-                Text("Vivid").tag(Preset?.some(.vivid))
-                Text("Still").tag(Preset?.some(.still))
-                if preset.wrappedValue == nil { Text("My own").tag(Preset?.none) }
+            Picker("Visualizer", selection: $choices.visualizer) {
+                Text("Off").tag(VisualizerStyle?.none)
+                ForEach(VisualizerStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(VisualizerStyle?.some($0)) }
+            }.pickerStyle(.segmented)
+            if let album = app.now.track?.albumID.value {
+                Picker("Colors for this album", selection: Binding { choices.albumPairings[album] } set: { choices.albumPairings[album] = $0 }) { pairings }
             }
-            .pickerStyle(.segmented)
+            PartSlider(title: "Energy", value: $choices.energy, range: 0...1) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
         } footer: { if reduceMotion { Text("Reduce Motion is on in System Settings, so the colors stand still whatever is chosen here.") } }
-        SwiftUI.Section("Color") {
-            Picker("Pairing", selection: $choices.pairing) {
-                Text("Fitting the cover").tag(Pairing?.none)
-                Divider()
-                ForEach(Pairing.allCases, id: \.self) { Text($0.rawValue.capitalized + ": " + Self.words($0)).tag(Pairing?.some($0)) }
-            }
-            PartSlider(title: "Strength", value: $choices.strength, range: 0...1) { $0.formatted(.percent.precision(.fractionLength(0))) }
-            Toggle("Tinted ground instead of pure black", isOn: $choices.tintedGround)
-            Toggle("Brighter highlights on screens that can show them", isOn: $choices.highlights)
-            Picker("Glass", selection: $choices.glass) {
-                Text("Clear").tag(GlassStyle.clear)
+        SwiftUI.Section("Layout") {
+            Picker("Now Playing", selection: $choices.layout) { ForEach(CardLayout.allCases, id: \.self) { Text($0.title).tag($0) } }
+            edge("Control strip in a window", $choices.edge)
+            edge("Control strip in full screen", $choices.fullScreenEdge)
+            gap("Space between in a window", $choices.windowGap)
+            gap("Space between in full screen", $choices.fullScreenGap)
+            PartSlider(title: "Width", value: $choices.gapWidth, range: 8...24) { "\(Int($0)) pt" }
+        }
+        SwiftUI.Section("Color and glass") {
+            Picker("Colors for all music", selection: $choices.pairing) { pairings }
+            Picker("Surfaces", selection: $choices.glass) {
+                Text("Clear glass").tag(GlassStyle.clear)
                 Text("Frosted").tag(GlassStyle.frosted)
                 Text("Solid").tag(GlassStyle.solid)
             }
+            Toggle("Tinted background", isOn: $choices.tintedGround)
+            Toggle("Brighter highlights on screens that can show them", isOn: $choices.highlights)
+            if !choices.albumPairings.isEmpty { Button("Forget the colors chosen for \(choices.albumPairings.count) albums") { choices.albumPairings = [:] } }
         }
-        SwiftUI.Section("Movement follows") {
+        SwiftUI.Section("What moves the colors") {
             driver("Tempo", .tempo)
             driver("Beat", .beat)
-            driver("Sections of the song", .sections)
+            driver("Sections", .sections)
             driver("Loudness", .loudness)
             driver("Instruments", .instruments)
-            driver("Kind of music", .songType)
-            PartSlider(title: "Speed", value: $choices.speed, range: 0...1) { $0.formatted(.percent.precision(.fractionLength(0))) }
-        }
-        SwiftUI.Section("Visualizer") {
-            Picker("Style", selection: $choices.visualizer) {
-                Text("Off").tag(VisualizerStyle?.none)
-                ForEach(VisualizerStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(VisualizerStyle?.some($0)) }
-            }
-            Picker("Place", selection: $choices.visualizerPlace) {
+            driver("Song type", .songType)
+            Picker("Visualizer place", selection: $choices.visualizerPlace) {
                 Text("Behind everything").tag(VisualizerPlace.behind)
                 Text("On the stage").tag(VisualizerPlace.stage)
             }
-            .disabled(choices.visualizer == nil)
         }
-        SwiftUI.Section("Control strip") {
-            edge("In a window", $choices.edge)
-            edge("In full screen", $choices.fullScreenEdge)
-        }
-        SwiftUI.Section("Space between elements") {
-            gap("In a window", $choices.windowGap)
-            gap("In full screen", $choices.fullScreenGap)
-            PartSlider(title: "Width", value: $choices.gapWidth, range: 8...24) { "\(Int($0)) pt" }
-        }
-        DefaultsRow(isDefault: sameAsNew(choices, reset)) { reset(&choices) }
+        DefaultsRow(isDefault: !choices.hasOwnLook) { app.resetLook() }
     }
 
+    @ViewBuilder private var pairings: some View {
+        Text("Auto").tag(Pairing?.none)
+        Divider()
+        ForEach(Pairing.allCases, id: \.self) { Text("\($0.rawValue.capitalized): \(AppearancePanel.words($0))").tag(Pairing?.some($0)) }
+    }
     private func driver(_ title: String, _ one: LivingInput.Drivers) -> some View {
-        Toggle(title, isOn: Binding { choices.drivers.contains(one) } set: { if $0 { choices.drivers.insert(one) } else { choices.drivers.remove(one) } })
+        Toggle(title, isOn: Binding { choices.drivers.contains(one) } set: { choices.set(one, $0) })
     }
     private func edge(_ title: String, _ value: Binding<Edge>) -> some View {
         Picker(title, selection: value) {
@@ -368,30 +353,10 @@ private struct AppearancePane: View {
     }
     private func gap(_ title: String, _ value: Binding<GapStyle>) -> some View {
         Picker(title, selection: value) {
-            Text("Pure black").tag(GapStyle.black)
-            Text("Frosted in the song's colors").tag(GapStyle.scheme)
-            Text("Frosted over what is behind").tag(GapStyle.desktop)
+            Text("Black").tag(GapStyle.black)
+            Text("Song colors").tag(GapStyle.scheme)
+            Text("Behind the app").tag(GapStyle.desktop)
         }
-    }
-
-    static func words(_ pairing: Pairing) -> String {
-        switch pairing {
-        case .echo: "the cover's own colors and a neighbor"
-        case .counterpoint: "one deep color and its opposite"
-        case .ember: "graphite and one vivid accent"
-        case .lift: "dull colors turned into jewels"
-        case .mediate: "one loud color, the others calmed"
-        case .shade: "a faint tint, deepened"
-        case .anchor: "the two largest colors"
-        case .invent: "from the genre, tempo and name"
-        }
-    }
-
-    private func reset(_ c: inout Choices) {
-        let new = Choices()
-        (c.preset, c.pairing, c.tintedGround, c.drivers, c.strength, c.speed) = (new.preset, new.pairing, new.tintedGround, new.drivers, new.strength, new.speed)
-        (c.visualizer, c.visualizerPlace, c.highlights, c.glass) = (new.visualizer, new.visualizerPlace, new.highlights, new.glass)
-        (c.edge, c.fullScreenEdge, c.fullScreenGap, c.windowGap, c.gapWidth) = (new.edge, new.fullScreenEdge, new.fullScreenGap, new.windowGap, new.gapWidth)
     }
 }
 

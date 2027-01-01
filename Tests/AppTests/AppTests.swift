@@ -68,11 +68,11 @@ import Testing
         app.play(Array(all.prefix(10)), from: QueueSource(kind: .songs, name: "Songs"))
         app.playNext([all[20]])
         app.playLast([all[21]])
-        #expect(app.player.queue.upNext.map(\.track) == [all[20].id, all[21].id])
+        #expect(app.player.queue.upNext.map(\.track) == [all[20].id] && app.player.queue.rest.last?.track == all[21].id)
         app.perform(.undoQueue)
-        #expect(app.player.queue.upNext.map(\.track) == [all[20].id])
+        #expect(app.player.queue.upNext.map(\.track) == [all[20].id] && app.player.queue.rest.last?.track == all[9].id)
         app.perform(.redoQueue)
-        #expect(app.player.queue.upNext.count == 2)
+        #expect(app.player.queue.rest.last?.track == all[21].id)
         app.perform(.clearUpNext)
         #expect(app.player.queue.upNext.isEmpty)
         app.perform(.shuffleSongs); #expect(app.player.queue.shuffle == .songs)
@@ -158,6 +158,43 @@ import Testing
         // A playlist keeps all its songs, whatever the library shows.
         try await Self.until("its songs") { if case .playlist(_, let entries) = app.browser.content { entries.map(\.track.id) == lists[0].found } else { false } }
         try await draw(app, "import-playlist", big)
+
+        // A list of Apple Music can be sorted, queued and played, and nothing else.
+        let theirs = try #require(app.browser.playlists.first { $0.id == first })
+        #expect(theirs.isAppleMusic && !app.add([all[40].id], to: theirs))
+        #expect(app.notice?.contains("can't be changed here") == true)
+        app.sort(theirs, by: .title, descending: false)
+        try await Self.until("its songs by name") { if case .playlist(let p, let e) = app.browser.content { p.sort == .title && e.map(\.track.title) == e.map(\.track.title).sorted() } else { false } }
+        try await Self.until("the notice to leave") { app.notice == nil }
+        try await draw(app, "playlist-apple-sorted", big)
+        if let (songs, source) = await app.songs(in: .playlist(first)) { app.play(songs, from: source) }
+        #expect(([app.player.queue.current].compactMap { $0 } + app.player.queue.rest).map(\.track) == (try await app.library.entries(of: first).map(\.track.id)), "Queued in the order that is shown")
+        // The same file once more updates the lists instead of doubling them.
+        #expect(await app.importPlaylists([lists[1], lists[0]]) != nil)
+        #expect(try await app.library.playlists().count == 2)
+
+        // The person's own hold only their own songs.
+        let apple = all.filter { $0.access == .protected }.map(\.id)
+        #expect(apple.count == 2 && !app.startPlaylist(with: apple) && app.panel == nil)
+        #expect(app.notice?.contains("songs you own") == true)
+        app.pickPlaylist(for: apple); #expect(app.panel == nil)
+        let mine = all.filter { $0.access == .open }.prefix(6).map(\.id)
+        #expect(app.startPlaylist(with: mine + apple) && app.panel == .newPlaylist(mine))
+        app.panel = nil
+        app.createPlaylist(named: "My Own", with: mine)
+        try await Self.until("the new list") { if case .playlist(let p, let e) = app.browser.content { p.name == "My Own" && e.count == 6 } else { false } }
+        let own = try #require(app.browser.playlists.first { $0.name == "My Own" })
+        #expect(!app.add(apple, to: own) && app.add([all[50].id] + apple, to: own))
+        #expect(app.notice?.contains("left out") == true)
+        try await Self.until("seven songs") { if case .playlist(_, let e) = app.browser.content { e.count == 7 } else { false } }
+        try await Self.until("the notice to leave") { app.notice == nil }
+        try await draw(app, "playlist-own", big); try await draw(app, "playlist-own-small", CGSize(width: 1080, height: 700))
+        // Without any list, the page says how to begin.
+        for list in app.browser.playlists { app.delete(list) }
+        try await Self.until("no lists") { app.browser.playlists.isEmpty }
+        app.browser.open(.section(.albums))
+        app.perform(.showPlaylists)
+        try await draw(app, "playlists-none", big)
     }
 
     @Test func typedCommands() async throws {

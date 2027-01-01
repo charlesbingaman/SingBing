@@ -61,9 +61,11 @@ import Shared
     @ObservationIgnored private var gainIsWaiting = false
     @ObservationIgnored private var seekIsWaiting: Double?
     @ObservationIgnored private var failures = 0
+    /// Where the song that is heard began.
+    @ObservationIgnored private var begun = 0.0
     /// Until then nothing is saved, or the empty queue would replace the kept one.
     @ObservationIgnored private var isRestored = false
-    nonisolated static let file = "playback/state", mostFailures = 20
+    nonisolated static let file = "playback/state", mostFailures = 5
 
     /// - Parameters:
     ///   - track: finds a song in the library.
@@ -144,8 +146,9 @@ import Shared
         if position > 3 || queue.history.isEmpty { seek(to: 0) } else { edit { queue, _ in queue.previous() } }
     }
 
-    public func undo() { travel { $0.undo(at: $1) } }
-    public func redo() { travel { $0.redo(at: $1) } }
+    /// Only what is to come changes. The sound goes on without a break.
+    public func undo() { travel { $0.undo() } }
+    public func redo() { travel { $0.redo() } }
 
     /// Any other change to the queue, with the place in the song, which undo needs. If it puts another song
     /// in front, that one is heard.
@@ -161,8 +164,9 @@ import Shared
         save()
     }
 
-    private func travel(_ step: (inout PlayQueue, Double) -> PlayQueue.Return?) {
-        if let back = step(&queue, position) { settle(at: back.position) } else { lineUp() }
+    private func travel(_ step: (inout PlayQueue) -> Void) {
+        step(&queue)
+        lineUp()
         save()
     }
 
@@ -324,7 +328,10 @@ import Shared
         if track.access == .unsupported { throw SourceError.unsupported }
         let isProtected = track.access == .protected
         if isProtected, protected == nil { throw SourceError.protected }
-        return (Sound(item: item.id, url: try source.address(of: track), gain: isProtected ? 1 : gain(track)), isProtected)
+        let url = try source.address(of: track)
+        // A lossless Apple Music package. Its key is only for Apple's Music app, and opening it makes macOS want to write beside it.
+        if url.pathExtension.lowercased() == "movpkg" { throw SourceError.protected }
+        return (Sound(item: item.id, url: url, gain: isProtected ? 1 : gain(track)), isProtected)
     }
 
     /// Only ever down: turning a song up could push its peaks over the limit, and a wrong tag can't make it
@@ -341,6 +348,7 @@ import Shared
             loaded = (item.id, isProtected)
             seekIsWaiting = nil
             clock = SongClock(item: item.id, seconds: seconds, isRunning: true)
+            begun = seconds
             send { await $0.start(sound, at: seconds, playing: true) }
             lineUp()
         } catch { skip(item, error) }
@@ -375,7 +383,8 @@ import Shared
         switch event {
         case .clock(let new):
             guard new.item == queue.current?.id, seekIsWaiting == nil, new.isRunning == isPlaying else { return }
-            if new.isRunning { failures = 0 }
+            // A refused song also says for a moment that it runs.
+            if new.isRunning, abs(new.seconds - begun) > 1 { failures = 0 }
             clock = new
         case .movedOn(let old, let new):
             guard let item = queue.current, item.id == old, loaded?.item == old else { return }
@@ -384,6 +393,7 @@ import Shared
             if case .play(let next) = step, next.id == new {
                 loaded?.item = new
                 clock = SongClock(item: new, isRunning: isPlaying)
+                begun = 0
                 scrubbing = nil
                 lineUp()
             } else { follow(step) }

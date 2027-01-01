@@ -11,6 +11,7 @@ struct VolumeRoller: View {
     let roll: (Double) -> Void
     let mute: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var isHovered = false
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
@@ -28,11 +29,14 @@ struct VolumeRoller: View {
         .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0), .init(color: .clear, location: 0.32), .init(color: .white.opacity(0.14), location: 0.5),
                                         .init(color: .clear, location: 0.68), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom))
         .clipShape(RoundedRectangle(DS.Radius.key))
-        .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(.white.opacity(contrast == .increased ? 0.7 : 0.22), lineWidth: 1.3))
+        .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(.white.opacity(contrast == .increased ? 0.9 : isHovered ? 0.6 : 0.22), lineWidth: isHovered ? 2 : 1.3))
+        .brightness(isHovered ? 0.06 : 0)
         .overlay(RollerTouch(roll: { roll($0 * travel) }, tap: mute))
         .opacity(volume.isMuted ? 0.55 : 1)
         .accessibilityElement().accessibilityLabel("Volume").accessibilityValue(volume.isMuted ? "Muted" : "\(volume.percent) percent")
         .accessibilityAdjustableAction { roll($0 == .increment ? 0.05 : -0.05) }
+        .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
+        .pointerStyle(.rowResize)
         .help("Swipe up or down. Click to mute.")
     }
 }

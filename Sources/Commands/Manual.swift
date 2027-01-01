@@ -35,7 +35,7 @@ public enum Manual {
         ], commands: [.chooseFolder, .rescan, .settings]),
         Topic(id: "search", title: "Search and commands", paragraphs: [
             "One field finds music and controls the app. Type a name to look through your library, or type what you want to happen. Small typing mistakes and a different word order are fine.",
-            "You can add a number or a name: “volume 40”, “sleep in 20 min”, “skip to 1:30”, “play” with a song or album, “play next” or “queue” with a song, “shuffle” with an artist, “go to” with an album, and “output” with a speaker.",
+            "You can add a number or a name: “volume 40”, “sleep in 20 min”, “skip to 1:30”, “play” with a song or album, “play next” or “queue” with a song, “add” with a song and “to up next” or “to queue”, “shuffle” with an artist, “go to” with an album, and “output” with a speaker.",
             "Begin with > to see only commands. An empty field shows what is useful at the moment.",
         ], commands: [.commandSearch]),
         Topic(id: "pages", title: "Pages", paragraphs: [
@@ -54,7 +54,7 @@ public enum Manual {
             "The volume is a roller. Swipe up or down on it, scroll with the pointer over it, or grab it and drag. This is SingBing's own volume, so other apps keep theirs.",
         ], commands: [.volumeUp, .volumeDown, .mute]),
         Topic(id: "queue", title: "The queue", paragraphs: [
-            "Playing a song in an album queues the rest of that album. Songs you add yourself go into Up Next and play first. After them the album goes on where it was.",
+            "Playing a song in an album queues the rest of that album. Add to Up Next puts songs right after the playing one, and then the album goes on where it was. Add to Queue puts them at the very end.",
             "Drag songs to change their order. Every change to the queue can be undone.",
         ], commands: [.toggleQueue, .clearUpNext, .undoQueue, .redoQueue]),
         Topic(id: "order", title: "Shuffle and repeat", paragraphs: [
@@ -65,13 +65,14 @@ public enum Manual {
             "The music can stop after this song, after this album, or after a while. For another length of time, open the search field and type “sleep” with the minutes.",
         ], commands: [.stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff]),
         Topic(id: "lists", title: "Playlists and favorites", paragraphs: [
-            "Make as many playlists as you like. They live in SingBing and don't touch your music files. A song can be in several lists.",
+            "Make as many playlists as you like from songs you own. Use the plus button in the side menu, choose Add to Playlist on a song, or drag songs onto a playlist or onto the word Playlists. They live in SingBing and don't touch your music files. Apple Music downloads can't be in them, but they can go in the queue.",
+            "Every playlist can be sorted by name, artist, album, date added, release year or length, and SingBing remembers it. Its own order stays as it was: choose Playlist order to see it again, and to drag songs to another place. Playing a playlist queues it in the order you see.",
             "Mark songs you love as favorites to find them again quickly.",
         ], commands: [.newPlaylist, .addToPlaylist, .favorite]),
         Topic(id: "import", title: "Playlists from Apple Music", paragraphs: [
             "In the Music app, choose File, then Library, then Export Library, and save the file. It holds all your playlists and no music. Export Playlist, in the same menu, saves a single one: choose XML as its format. Then import that file here and pick the lists you want.",
-            "SingBing makes its own copies, so you can rename them, add and remove songs, and change their order. Nothing changes in Apple Music, and later changes there don't arrive here by themselves.",
-            "Only songs in your music folder can be in a playlist. Songs that were never downloaded to this Mac are left out, and SingBing lists them when the import is done. Playlists from other players work too, if they are saved as M3U or M3U8.",
+            "Apple Music playlists can be sorted, played and queued here, but not changed. Once they play, you can put the songs in any order in the queue. Later changes in Apple Music don't arrive by themselves: save a new file and import it again to update them.",
+            "Only songs in your music folder can be in a playlist. Songs that were never downloaded to this Mac are left out, and SingBing lists them when the import is done. Playlists from other players work too, if they are saved as M3U or M3U8. Those become your own, and you can edit them.",
         ], commands: [.importPlaylists]),
         Topic(id: "layouts", title: "Now Playing layouts", paragraphs: [
             "There are three ways to arrange Now Playing. Reading shows the lyrics and credits beside the cover and the queue. Stage fills the page with the visualizer. Party has a large queue, the visualizer and a clock.",

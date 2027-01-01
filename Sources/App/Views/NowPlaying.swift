@@ -83,12 +83,17 @@ private struct Nothing: View {
 
 private struct LargeCover: View {
     @Environment(AppModel.self) private var app
+    @State private var isHovered = false
     var body: some View {
         if let track = app.player.current {
-            CoverArt(cover: track.cover, name: track.coverName, size: .large, radius: DS.Radius.cover)
-                .overlay(RoundedRectangle(DS.Radius.cover).strokeBorder(.white.opacity(0.1), lineWidth: 1))
-                .shadow(color: .black.opacity(0.6), radius: 30, y: 24)
-                .onTapGesture { app.perform(.goToAlbum) }
+            Button { app.perform(.goToAlbum) } label: {
+                CoverArt(cover: track.cover, name: track.coverName, size: .large, radius: DS.Radius.cover)
+                    .overlay(RoundedRectangle(DS.Radius.cover).strokeBorder(.white.opacity(isHovered ? 0.55 : 0.1), lineWidth: isHovered ? 2 : 1))
+                    .shadow(color: .black.opacity(0.6), radius: 30, y: 24)
+            }
+            .buttonStyle(PressStyle(depth: 0.985, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
+            .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
+            .help("Go to the album").accessibilityLabel("Go to the album")
                 .contextMenu { SongPlaces(track: track) }
         }
     }
@@ -102,11 +107,13 @@ private struct SongTitle: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(track.title).font(font).foregroundStyle(DS.Ink.primary).lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Button { app.perform(.goToArtist) } label: { Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle())
+                    Button { app.perform(.goToArtist) } label: { Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).help("Go to \(track.artist)")
                     Button { app.perform(.favorite) } label: {
                         Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
-                    }.buttonStyle(PressStyle()).accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
+                            .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: app.now.isFavorite)
+                    }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).sensoryFeedback(.levelChange, trigger: app.now.isFavorite)
+                        .help(app.now.isFavorite ? "Remove from favorites (F)" : "Add to favorites (F)").accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
                 }
             }
         }
@@ -210,8 +217,8 @@ private struct LyricsView: View {
                         Text(one.text.isEmpty ? "♪" : one.text)
                             .font(isNow ? DS.Font.lyricNow : lyrics?.isSynced == true ? DS.Font.lyric : DS.Font.by)
                             .foregroundStyle(isNow || lyrics?.isSynced != true ? DS.Ink.primary : DS.Ink.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            .onTapGesture { if let start = one.start { app.player.seek(to: start); app.player.play() } }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .modifier(LineTap(start: one.start))
                             .id(i)
                     }
                     Text("Lyrics: \(lyrics?.source ?? "")").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).padding(.top, 20)
@@ -233,6 +240,17 @@ private struct LyricsView: View {
                 line = app.now.line(at: app.player.position)
             }
         }
+    }
+}
+/// A line of timed lyrics leads to its place in the song, and shows it under the pointer.
+private struct LineTap: ViewModifier {
+    let start: Double?
+    @Environment(AppModel.self) private var app
+    func body(content: Content) -> some View {
+        if let start {
+            Button { app.player.seek(to: start); app.player.play() } label: { content.multilineTextAlignment(.leading) }
+                .buttonStyle(PressStyle(depth: 0.99, kind: .link)).help("Play from here")
+        } else { content }
     }
 }
 private struct Follow: Equatable { var clock: SongClock; var track: TrackID?; var isVisible: Bool; var lines: Int }
@@ -274,7 +292,7 @@ private struct CreditsCard: View {
                             Text(credit.name).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
                             Text(credit.role).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                         }.lineLimit(1)
-                    }.buttonStyle(PressStyle())
+                    }.buttonStyle(PressStyle(kind: .link)).help("Show everything by \(credit.name)")
                 }
             }
         }
@@ -286,7 +304,10 @@ private struct VisualizerCard: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
-        Visualizer(app.living(reduceMotion: isStill), style: app.settings.choices.visualizer ?? .halftone) { [levels = app.levels] in levels.now() }
+        let input = app.living(reduceMotion: isStill)
+        Group {
+            if let style = app.settings.choices.visualizer { Visualizer(input, style: style) { [levels = app.levels] in levels.now() } } else { LivingBackground(input) }
+        }
             .clipShape(RoundedRectangle(DS.Radius.panel)).overlay(RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.edge, lineWidth: 1))
             .onTapGesture(count: 2) { app.perform(.fullScreenVisualizer) }
     }

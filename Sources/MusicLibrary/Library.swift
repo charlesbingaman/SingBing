@@ -402,6 +402,13 @@ public actor Library {
         try db.rows("SELECT \(Self.trackColumns) FROM \(Self.trackTables) WHERE t.copy_of = (SELECT id FROM files WHERE uuid = ?) ORDER BY t.id", [Value(id.value)], Self.track)
     }
 
+    /// Copies that are not shown, each with the song that is shown for it. For queues that were saved when it was the other way round.
+    public func shownForCopies() throws -> [TrackID: TrackID] {
+        Dictionary(try db.rows("SELECT c.uuid, f.uuid FROM tracks t JOIN files c ON c.id = t.id JOIN files f ON f.id = t.copy_of") {
+            (TrackID(UUID(uuidString: $0.string(0)) ?? UUID()), TrackID(UUID(uuidString: $0.string(1)) ?? UUID()))
+        }) { first, _ in first }
+    }
+
     public func details(of id: TrackID) throws -> TrackDetails? {
         try db.rows("SELECT coalesce(l.plays, 0), l.last, coalesce(l.favorite, 0), t.recording, t.release FROM \(Self.trackTables) WHERE f.uuid = ?", [Value(id.value)]) {
             TrackDetails(plays: $0.int(0), lastPlayed: $0.dateOrNil(1), isFavorite: $0.bool(2), recordingMBID: $0.stringOrNil(3), releaseMBID: $0.stringOrNil(4))

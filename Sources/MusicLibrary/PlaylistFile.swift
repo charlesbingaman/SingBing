@@ -24,6 +24,8 @@ public struct PlaylistFile: Sendable {
         public var isSmart = false
         /// Made by the Music app itself, such as Purchased.
         public var isBuiltIn = false
+        /// What the Music app knows it by, also in its next file. Nil for a playlist of another player.
+        public var key: String?
     }
     public enum Problem: Error { case unreadable, noPlaylists }
 
@@ -61,7 +63,9 @@ public struct PlaylistFile: Sendable {
             let kind = list["Distinguished Kind"] as? Int ?? 0
             if wholeKinds.contains(where: { list[$0] as? Bool == true }) { return nil }
             let items = (list["Playlist Items"] as? [[String: Any]] ?? []).compactMap { ($0["Track ID"] as? Int).flatMap { songs[$0] } }
-            return List(name: SafeText.line(list["Name"] as? String, limit: 200) ?? fallback, songs: items, isSmart: list["Smart Info"] != nil, isBuiltIn: kind != 0)
+            let name = SafeText.line(list["Name"] as? String, limit: 200) ?? fallback
+            return List(name: name, songs: items, isSmart: list["Smart Info"] != nil, isBuiltIn: kind != 0,
+                        key: SafeText.line(list["Playlist Persistent ID"] as? String, limit: 64).map { "id " + $0 } ?? "name " + name)
         }
     }
 

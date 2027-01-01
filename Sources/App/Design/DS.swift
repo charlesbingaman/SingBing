@@ -33,9 +33,9 @@ enum DS {
     enum Ink {
         static let primary = Color.white, secondary = Color.white.opacity(0.82), tertiary = Color.white.opacity(0.62), off = Color.white.opacity(0.38)
         static let line = Color.white.opacity(0.14), edge = Color.white.opacity(0.22)
-        static let hover = Color.white.opacity(0.07), fill = Color.white.opacity(0.14), fillStrong = Color.white.opacity(0.22)
+        static let hover = Color.white.opacity(0.1), fill = Color.white.opacity(0.14), fillStrong = Color.white.opacity(0.24), fillPressed = Color.white.opacity(0.36)
         static let lampOff = Color.white.opacity(0.2), waveRest = Color.white.opacity(0.3)
-        static let scrim = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 0.3)
+        static let scrim = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 0.55)
         static let stripTop = Color(.sRGB, red: 0x19 / 255, green: 0x1A / 255, blue: 0x1F / 255), stripBottom = Color(.sRGB, red: 0x0B / 255, green: 0x0C / 255, blue: 0x0F / 255)
         static let stripEdge = Color.white.opacity(0.13), solid = Color(.sRGB, red: 0x14 / 255, green: 0x16 / 255, blue: 0x1C / 255)
         static let ridge = Color(.sRGB, red: 0x4A / 255, green: 0x4C / 255, blue: 0x55 / 255), groove = Color(.sRGB, red: 0x17 / 255, green: 0x18 / 255, blue: 0x1C / 255)
@@ -43,6 +43,9 @@ enum DS {
     }
     enum Motion {
         static let press = Animation.easeOut(duration: 0.09), release = Animation.spring(duration: 0.18)
+        static let hover = Animation.easeOut(duration: 0.12)
+        /// A click can be over in 50 ms. Its look isn't.
+        static let shortestPress = Duration.milliseconds(140)
         static let move = Animation.spring(response: 0.35, dampingFraction: 0.85)
     }
 }
@@ -72,6 +75,24 @@ struct GlassPanel<S: InsettableShape>: ViewModifier {
             .glassEffect(style == .solid ? .identity : style == .clear ? .clear.interactive(isInteractive) : .regular.interactive(isInteractive), in: shape)
             .overlay(shape.strokeBorder(contrast == .increased ? .white.opacity(0.7) : DS.Ink.edge, lineWidth: 1))
     }
+}
+
+/// The page or the strip. In full screen both float on black with round corners. In a window they run to its
+/// edge, whose corners the Mac rounds, and only the corners at the gap between them are round.
+struct PieceShape: InsettableShape {
+    /// The side that faces the other piece. Nil if all corners are round.
+    let inner: Edge?
+    var inset = 0.0
+    func path(in rect: CGRect) -> Path {
+        func radius(_ sides: Edge...) -> Double { inner.map(sides.contains) ?? true ? max(DS.Radius.piece - inset, 0) : 0 }
+        return UnevenRoundedRectangle(topLeadingRadius: radius(.top, .left), bottomLeadingRadius: radius(.bottom, .left), bottomTrailingRadius: radius(.bottom, .right), topTrailingRadius: radius(.top, .right), style: .continuous)
+            .path(in: rect.insetBy(dx: inset, dy: inset))
+    }
+    func inset(by amount: CGFloat) -> PieceShape { PieceShape(inner: inner, inset: inset + amount) }
+}
+
+extension Edge {
+    var opposite: Edge { switch self { case .top: .bottom; case .bottom: .top; case .left: .right; case .right: .left } }
 }
 
 extension View {

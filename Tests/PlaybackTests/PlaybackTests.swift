@@ -179,15 +179,34 @@ struct PretendSource: AudioSource {
         #expect(files.told == ["gain 1.00"])
     }
 
-    @Test func undoOfAWrongTapGoesBackToTheSong() async {
+    @Test func undoBringsTheQueueBackWithoutABreak() async {
         let player = player()
         player.play(songs, from: source, startingAt: 0)
-        player.seek(to: 42)
-        player.play([songs[1]], from: source, startingAt: 0)
+        player.play([songs[2]], from: source, startingAt: 0)
+        await settle()
+        files.forgetAll()
         player.undo()
         await settle()
-        #expect(files.told.suffix(2) == ["start A1 at 42", "then A2"])
-        #expect(player.isPlaying)
+        #expect(files.told == ["then A2"], "Nothing starts again")
+        #expect(player.isPlaying && player.current?.title == "A3")
+    }
+
+    /// The Mac refused a whole library of downloads once, and the queue ran through all of it.
+    @Test func stopsAfterAFewRefusedSongs() async {
+        var many = album("P", 30)
+        for i in many.indices { many[i].access = .protected }
+        let all = Dictionary(uniqueKeysWithValues: many.map { ($0.id, $0) })
+        let player = Player(source: PretendSource(), storage: nil, files: files, protected: protected) { all[$0] }
+        player.play(many, from: source, startingAt: 0)
+        for _ in 0..<30 where player.isPlaying {
+            await settle()
+            let item = player.queue.current!.id
+            protected.report.yield(.clock(SongClock(item: item, seconds: 0.1, isRunning: true)))
+            protected.report.yield(.failed(item, "Not allowed"))
+            await settle()
+        }
+        #expect(!player.isPlaying && player.problem != nil)
+        #expect(player.queue.rest.count >= 25)
     }
 
     @Test func stopsAfterTheSongAndPlayGoesOn() async {
@@ -270,7 +289,7 @@ struct PretendSource: AudioSource {
         let storage = try Storage(root: folder, neverInside: [])
         let first = player(storage: storage)
         first.play(songs, from: source, startingAt: 0)
-        first.edit { $0.playLast([self.songs[2]], position: $1) }
+        first.edit { $0.playNext([self.songs[2]], position: $1) }
         first.volume.set(0.25)
         first.pause()
         first.seek(to: 33)

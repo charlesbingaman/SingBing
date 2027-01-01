@@ -24,8 +24,10 @@ extension AppModel {
         on(c2)
         let c3: AppCommand = switch choices.visualizer { case nil: .visualizerOff; case .halftone: .visualizerHalftone; case .ribbons: .visualizerRibbons; case .contour: .visualizerContour }
         on(c3)
-        let c4: AppCommand = switch choices.preset { case .calm: .presetCalm; case .standard: .presetStandard; case .vivid: .presetVivid; case .still: .presetStill }
-        on(c4)
+        if let preset = choices.preset {
+            let c4: AppCommand = switch preset { case .calm: .presetCalm; case .standard: .presetStandard; case .vivid: .presetVivid; case .still: .presetStill }
+            on(c4)
+        }
         let c5: AppCommand = switch edge { case .bottom: .stripBottom; case .top: .stripTop; case .left: .stripLeft; case .right: .stripRight }
         on(c5)
         let c6: AppCommand = switch queue.shuffle { case .off: .shuffleOff; case .songs: .shuffleSongs; case .albums: .shuffleAlbums; case .spaced: .shuffleSpaced }
@@ -113,7 +115,7 @@ extension AppModel {
         case .sleep60: sleep(60)
         case .sleepOff: player.sleep(at: nil); say("Sleep timer off")
         case .favorite: now.toggleFavorite()
-        case .addToPlaylist: if let track = player.current { panel = .addToPlaylist([track.id]) }
+        case .addToPlaylist: if let track = player.current { pickPlaylist(for: [track.id]) }
         case .goToAlbum: if let track = player.current { open(.album(track.albumID)) }
         case .goToArtist: if let track = player.current { open(.artist(track.shownAlbumArtist)) }
         case .miniPlayer: if isMini { closeMini?() } else { openWindow?(.mini) }

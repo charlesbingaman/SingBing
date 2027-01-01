@@ -48,8 +48,8 @@ extension AppTests {
         let second = try start()
         try await Self.until("the queue") { second.player.current != nil }
         #expect(second.player.current?.id == songs[1].id)
-        #expect(second.player.queue.upNext.map(\.track) == [others[0].id, others[1].id])
-        #expect(second.player.queue.rest == queue.rest && second.player.queue.rest.count == songs.count - 2)
+        #expect(second.player.queue.upNext.map(\.track) == [others[0].id] && second.player.queue.rest.last?.track == others[1].id)
+        #expect(second.player.queue.rest == queue.rest && second.player.queue.rest.count == songs.count - 1)
         #expect(second.player.queue.source == source && second.player.queue.repeatMode == .all)
         #expect(!second.player.isPlaying && abs(second.player.position - 42) < 0.5, "\(second.player.position)")
         #expect(second.player.volume.isMuted && second.player.volume.percent == 30)

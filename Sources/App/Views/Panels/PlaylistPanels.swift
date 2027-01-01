@@ -8,7 +8,7 @@ struct NewPlaylistPanel: View {
     let songs: [TrackID]
     @Environment(AppModel.self) private var app
     var body: some View {
-        NamePanel(title: "New Playlist", detail: songs.isEmpty ? "It starts empty." : songs.count == 1 ? "It starts with “\(app.index[songs[0]]?.title ?? "1 song")”." : "It starts with \(songs.count.formatted()) songs.",
+        NamePanel(title: "New Playlist", detail: songs.isEmpty ? "It starts empty. Songs you own can be added from anywhere." : songs.count == 1 ? "It starts with “\(app.index[songs[0]]?.title ?? "1 song")”." : "It starts with \(songs.count.formatted()) songs.",
                   button: "Create") { app.createPlaylist(named: $0, with: songs) }
     }
 }
@@ -73,10 +73,10 @@ struct AddToPlaylistPanel: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let lists = app.browser.playlists
+        let lists = app.browser.playlists.filter { !$0.isAppleMusic }
         VStack(alignment: .leading, spacing: DS.Space.s) {
             PanelHead(title: songs.count == 1 ? "Add Song to" : "Add \(songs.count.formatted()) Songs to").padding(.leading, DS.Space.m)
-            PanelRow(title: "New Playlist…", detail: "") { app.panel = .newPlaylist(songs) } front: { SymbolTile(symbol: "plus", isLit: true) } end: { EmptyView() }
+            PanelRow(title: "New Playlist…", detail: "") { app.startPlaylist(with: songs) } front: { SymbolTile(symbol: "plus", isLit: true) } end: { EmptyView() }
             if !lists.isEmpty {
                 ScrollView {
                     LazyVStack(spacing: 0) {

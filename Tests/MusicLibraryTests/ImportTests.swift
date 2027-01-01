@@ -51,10 +51,24 @@ import TestSupport
         #expect(try await titles(place.library, matches[0]) == ["Harbor/Tide (feat. Ada Quill)", "Brass/Hail", "Live/Pier", "Brass/Hail"], "In order, and twice if it is there twice")
         #expect(matches[0].missing.map(\.shown) == ["Pier · Somebody Else", "Pier · The Lanterns"], "Another artist or another length is another recording")
 
-        let list = try await place.library.createPlaylist(named: matches[0].list.name, with: matches[0].found)
-        let entries = try await place.library.entries(of: list.id)
-        try await place.library.remove([entries[0].id], from: list.id)
-        #expect(try await place.library.entries(of: list.id).count == 3)
+        let library = place.library, key = try #require(matches[0].list.key)
+        let list = try await library.takeIn(matches[0].list.name, key: key, songs: matches[0].found)
+        #expect(list.isAppleMusic && list.trackCount == 4)
+        // It can be shown and sorted, but not edited.
+        let entry = try await library.entries(of: list.id)[0].id, own = matches[1].found
+        await #expect(throws: LibraryError.readOnlyPlaylist) { try await library.remove([entry], from: list.id) }
+        await #expect(throws: LibraryError.readOnlyPlaylist) { try await library.add(own, to: list.id) }
+        await #expect(throws: LibraryError.readOnlyPlaylist) { try await library.move([entry], in: list.id, before: nil) }
+        await #expect(throws: LibraryError.readOnlyPlaylist) { try await library.rename(list.id, to: "x") }
+        try await library.sort(list.id, by: .title, descending: false)
+        #expect(try await library.entries(of: list.id).map(\.track.title) == ["Hail", "Hail", "Pier", "Tide (feat. Ada Quill)"])
+        // Importing again brings what is new, and keeps how it is sorted.
+        let again = try await library.takeIn("Night", key: key, songs: own)
+        #expect(again.id == list.id && again.name == "Night" && again.trackCount == 1 && again.sort == .title)
+        #expect(try await library.playlists().count == 1)
+        // Deleting and bringing back leaves it what it was.
+        try await library.restore(try await library.delete(list.id))
+        #expect(try await library.playlists().map { $0.isAppleMusic && $0.sort == .title } == [true])
         #expect(try place.state() == before, "The music folder is as it was")
     }
 
@@ -82,8 +96,39 @@ import TestSupport
         let file = try PlaylistFile(url)
         #expect(file.lists.map(\.name) == ["Night"])
         let match = try #require(try await place.library.match(file.lists).first)
-        #expect(try await titles(place.library, match) == ["Harbor/Pier", "Live/Pier", "Brass/Sleet"])
+        #expect(try await titles(place.library, match) == ["Harbor/Pier", "Live/Pier"])
+        #expect(match.list.key == nil && match.leftOut.count == 1, "It becomes one of the person's own, so the Apple Music download stays out")
         #expect(match.missing.map(\.shown) == ["nothing", "Nobody - Nothing"])
+    }
+
+    @Test func ownPlaylistsHoldOwnFiles() async throws {
+        let place = try await place(), library = place.library
+        let own = try await library.tracks(TrackFilter(origin: .local), sort: .title).map(\.id), apple = try await library.tracks(TrackFilter(origin: .appleMusic)).map(\.id)
+        let list = try await library.createPlaylist(named: "Mine", with: own + apple)
+        #expect(list.trackCount == 4 && !list.isAppleMusic)
+        await #expect(throws: LibraryError.onlyAppleMusic) { try await library.add(apple, to: list.id) }
+        await #expect(throws: LibraryError.onlyAppleMusic) { try await library.createPlaylist(named: "Theirs", with: apple) }
+        #expect(try await library.playlists().count == 1)
+    }
+
+    @Test func sortingLeavesTheOrderAlone() async throws {
+        let place = try await place(), library = place.library
+        let all = try await library.tracks(TrackFilter(origin: .local)), ids = [3, 0, 2, 1].map { all[$0].id }
+        let list = try await library.createPlaylist(named: "Mine", with: ids)
+        for sort in PlaylistSort.allCases {
+            try await library.sort(list.id, by: sort, descending: false)
+            let up = try await library.entries(of: list.id).map(\.track)
+            #expect(Set(up.map(\.id)) == Set(ids))
+            try await library.sort(list.id, by: sort, descending: true)
+            let down = try await library.entries(of: list.id).map(\.track)
+            if sort == .length { #expect(up.map(\.seconds) == down.map(\.seconds).reversed()) }
+            if sort == .title { #expect(up.map(\.title) == down.map(\.title).reversed()) }
+            if sort == .order { #expect(up.map(\.id) == ids && down.map(\.id) == ids.reversed()) }
+        }
+        let now = try #require(try await library.playlist(list.id))
+        #expect(now.sort == .length && now.isDescending && now.changed == list.changed, "Remembered, and not a change to the playlist")
+        try await library.sort(list.id, by: .order, descending: false)
+        #expect(try await library.entries(of: list.id).map(\.track.id) == ids)
     }
 
     @Test func whatIsNoPlaylistSaysSo() async throws {
@@ -111,5 +156,20 @@ import TestSupport
         #expect(try await library.album(brass.id, origin: .local)?.trackCount == 1)
         #expect(try await library.album(brass.id)?.trackCount == 3)
         #expect(try await library.artists(origin: .appleMusic).map(\.trackCount) == [2])
+    }
+
+    /// An older SingBing refuses an upgraded library, so the one from before is kept beside it.
+    @Test func upgradingKeepsTheOldLibrary() throws {
+        let folder = try Songs.folder(), file = folder.appending(path: "library.sqlite").path(percentEncoded: false)
+        do {
+            let old = try Database(path: file)
+            for step in Database.steps.prefix(2) { try old.script(step) }
+            try old.script("PRAGMA user_version=2")
+            try old.run("INSERT INTO playlists(uuid, name, position, created, changed) VALUES('a', 'Evening', 0, 0, 0)")
+        }
+        try Database(path: file).migrate()
+        let copy = try Database(path: folder.appending(path: "library-before-3.sqlite").path(percentEncoded: false))
+        #expect(try copy.rows("PRAGMA user_version") { $0.int(0) } == [2])
+        #expect(try copy.rows("SELECT name FROM playlists") { $0.string(0) } == ["Evening"])
     }
 }

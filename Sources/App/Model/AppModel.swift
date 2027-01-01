@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 /// Joins the modules and holds what the windows share.
 @MainActor @Observable final class AppModel {
     enum Panel: Equatable { case search, appearance, shortcuts, addToPlaylist([TrackID]), newPlaylist([TrackID]), rename(Playlist), importPlaylists }
-    enum Undoable { case queue, playlist(PlaylistSnapshot) }
+    enum Undoable { case queue, playlist(PlaylistSnapshot), look(Choices) }
 
     let isDemo: Bool
     let storage: Storage
@@ -97,7 +97,7 @@ import UniformTypeIdentifiers
             for await _ in Self.changes({ [settings.choices.pairing?.rawValue ?? "", settings.choices.albumPairings.description] }) { await self?.now.compose() }
         })
         tasks.append(Task { [weak self, settings] in
-            for await services in Self.changes({ settings.choices.services }) where self?.isDemo == false { await self?.lookups.use(services) }
+            for await services in Self.changes({ settings.choices.services }) where self?.isDemo == false { await self?.lookups.use(services); await self?.filler.start() }
         })
         tasks.append(Task { [browser, settings] in
             for await origin in Self.changes({ settings.choices.origin }) { browser.origin = origin }
@@ -153,6 +153,7 @@ import UniformTypeIdentifiers
             await before?.value
             nextRefresh = nil
             guard let tracks = try? await library.tracks() else { return }
+            if let shown = try? await library.shownForCopies(), shown != index.shownForCopies { index.shownForCopies = shown }
             await index.fill(tracks)
             browser.reload()
         }
@@ -229,8 +230,8 @@ import UniformTypeIdentifiers
             queue.setShuffle(.songs, position: place)
         }
     }
-    func playNext(_ tracks: [Track]) { change { $0.playNext(tracks, position: $1) }; say(tracks.count == 1 ? "Plays next: \(tracks[0].title)" : "\(tracks.count) songs play next") }
-    func playLast(_ tracks: [Track]) { change { $0.playLast(tracks, position: $1) }; say(tracks.count == 1 ? "Added to Up Next: \(tracks[0].title)" : "\(tracks.count) songs added to Up Next") }
+    func playNext(_ tracks: [Track]) { change { $0.playNext(tracks, position: $1) }; say(tracks.count == 1 ? "Added to Up Next: \(tracks[0].title)" : "Added \(tracks.count) songs to Up Next") }
+    func playLast(_ tracks: [Track]) { change { $0.playLast(tracks, position: $1) }; say(tracks.count == 1 ? "Added to Queue: \(tracks[0].title)" : "Added \(tracks.count) songs to Queue") }
     func change(playing: Bool = false, _ body: (inout PlayQueue, Double) -> Void) { note(.queue); player.edit(playing: playing, body) }
 
     private func note(_ step: Undoable) { undos.append(step); redos = []; if undos.count > 100 { undos.removeFirst() } }
@@ -239,10 +240,14 @@ import UniformTypeIdentifiers
     var canRedo: Bool { !redos.isEmpty && (!isQueue(redos.last) || player.queue.redoable != nil) }
     private func isQueue(_ step: Undoable?) -> Bool { if case .queue = step { true } else { false } }
 
+    /// What the last change to the queue was, if undo would take back that one.
+    var lastQueueChange: PlayQueue.Change? { isQueue(undos.last) ? player.queue.undoable : nil }
+
     func undo() {
         guard let step = undos.popLast() else { return }
         switch step {
         case .queue: player.undo(); redos.append(.queue)
+        case .look(let old): redos.append(.look(settings.choices)); withAnimation(DS.Motion.move) { settings.choices.takeLook(of: old) }
         case .playlist(let old): restore(old) { self.redos.append($0) }
         }
     }
@@ -250,6 +255,7 @@ import UniformTypeIdentifiers
         guard let step = redos.popLast() else { return }
         switch step {
         case .queue: player.redo(); undos.append(.queue)
+        case .look(let old): undos.append(.look(settings.choices)); withAnimation(DS.Motion.move) { settings.choices.takeLook(of: old) }
         case .playlist(let old): restore(old) { self.undos.append($0) }
         }
     }
@@ -260,6 +266,16 @@ import UniformTypeIdentifiers
         }
     }
 
+    func resetLook() {
+        note(.look(settings.choices))
+        withAnimation(DS.Motion.move) { settings.choices.takeLook(of: Choices()) }
+    }
+    /// Whether undo would take back a reset of the look.
+    var canUndoLook: Bool { if case .look = undos.last { true } else { false } }
+
+    /// Returns once the album's cover was looked for. It goes before all others.
+    func lookForCover(of album: AlbumID) async { if !isDemo { await filler.look(for: album) } }
+
     // MARK: Playlists
 
     func changePlaylist(_ body: @escaping @Sendable (Library) async throws -> PlaylistSnapshot) {
@@ -267,16 +283,44 @@ import UniformTypeIdentifiers
             do { note(.playlist(try await body(library))) } catch { say("The playlist couldn't be changed.") }
         }
     }
-    func add(_ songs: [TrackID], to list: Playlist) {
-        changePlaylist { try await $0.add(songs, to: list.id) }
-        say("Added to \(list.name)")
+    /// The person's own files among these, for a playlist. Says so if there are none.
+    private func own(_ songs: [TrackID]) -> [TrackID]? {
+        let some = songs.filter { index[$0]?.access != .protected }
+        if some.isEmpty, !songs.isEmpty { say("Your playlists are for songs you own. \(songs.count == 1 ? "This is an Apple Music download" : "These are Apple Music downloads"), so add \(songs.count == 1 ? "it" : "them") to the queue instead.") }
+        return some.isEmpty ? nil : some
+    }
+    private func without(_ left: Int) -> String { left == 0 ? "" : left == 1 ? ". 1 Apple Music download was left out" : ". \(left) Apple Music downloads were left out" }
+
+    /// - Returns: whether anything was added, for a drop.
+    @discardableResult
+    func add(_ songs: [TrackID], to list: Playlist, before next: PlaylistEntry.ID? = nil) -> Bool {
+        if songs.isEmpty { return false }
+        if list.isAppleMusic { say("\(list.name) comes from Apple Music and can't be changed here."); return false }
+        guard let some = own(songs) else { return false }
+        changePlaylist { try await $0.add(some, to: list.id, before: next) }
+        say((some.count == 1 ? "Added to \(list.name)" : "Added \(some.count) songs to \(list.name)") + without(songs.count - some.count))
+        return true
+    }
+    func pickPlaylist(for songs: [TrackID]) { if own(songs) != nil { panel = .addToPlaylist(songs) } }
+    /// Asks for the name of a new playlist that begins with these songs.
+    @discardableResult
+    func startPlaylist(with songs: [TrackID]) -> Bool {
+        guard let some = own(songs) else { return false }
+        panel = .newPlaylist(some)
+        return true
     }
     func createPlaylist(named name: String, with songs: [TrackID]) {
+        let some = songs.isEmpty ? [] : own(songs)
+        guard let some else { return }
         Task {
-            guard let list = try? await library.createPlaylist(named: name, with: songs) else { return say("The playlist couldn't be made.") }
+            guard let list = try? await library.createPlaylist(named: name, with: some) else { return say("The playlist couldn't be made.") }
             page = .playlists
             browser.open(.playlist(list.id))
+            say("Made \(list.name)" + without(songs.count - some.count))
         }
+    }
+    func sort(_ list: Playlist, by sort: PlaylistSort, descending: Bool) {
+        Task { do { try await library.sort(list.id, by: sort, descending: descending) } catch { say("The playlist couldn't be sorted.") } }
     }
 
     /// Nil when nobody picked a file.
@@ -294,11 +338,14 @@ import UniformTypeIdentifiers
     /// A large library takes a moment to read, so this stays off the main thread.
     @concurrent nonisolated private static func read(_ url: URL) async throws -> PlaylistFile { try PlaylistFile(url) }
 
-    /// Makes SingBing's own copies and gives back the first of them.
+    /// Lists of the Music app stay as they are there, and are updated if they were here before. Those of other players
+    /// become the person's own. Gives back the first.
     func importPlaylists(_ lists: [PlaylistMatch]) async -> PlaylistID? {
         var first: PlaylistID?
         for one in lists where !one.found.isEmpty {
-            guard let made = try? await library.createPlaylist(named: one.list.name, with: one.found) else { say("“\(one.list.name)” couldn't be made."); return first }
+            let made = if let key = one.list.key { try? await library.takeIn(one.list.name, key: key, songs: one.found) }
+                else { try? await library.createPlaylist(named: one.list.name, with: one.found) }
+            guard let made else { say("“\(one.list.name)” couldn't be made."); return first }
             if first == nil { first = made.id }
         }
         return first

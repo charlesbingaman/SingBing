@@ -4,6 +4,7 @@
 // It starts the app with its invented demo library and never sees real music.
 import AppKit
 import ApplicationServices
+import ImageIO
 
 let arguments = CommandLine.arguments
 guard arguments.count == 3 else { print("drive <SingBing.app> <folder for pictures>"); exit(2) }
@@ -121,13 +122,71 @@ let (space, enter, escape, left, right, down, up): (CGKeyCode, CGKeyCode, CGKeyC
 let digits: [CGKeyCode] = [29, 18, 19, 20]
 func load(_ name: String) { print("LOAD", name, run("/bin/ps", ["-o", "%cpu=,rss=", "-p", "\(app.processIdentifier)"]).trimmingCharacters(in: .whitespacesAndNewlines)) }
 
+// MARK: Does every control answer the pointer and the finger?
+
+struct Shot { let wide: Int, high: Int, bytes: [UInt8] }
+func shot(_ box: CGRect, _ name: String? = nil) -> Shot? {
+    let file = pictures.appending(path: (name ?? "shot") + ".png")
+    run("/usr/sbin/screencapture", ["-x", "-R\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))", file.path])
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+        .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return Shot(wide: image.width, high: image.height, bytes: bytes)
+}
+/// The share of pixels that differ by more than 6 of 255 in any color, in percent.
+func changed(_ a: Shot?, _ b: Shot?) -> Double {
+    guard let a, let b, a.bytes.count == b.bytes.count, !a.bytes.isEmpty else { return -1 }
+    var different = 0
+    for at in stride(from: 0, to: a.bytes.count, by: 4) where (0..<3).contains(where: { abs(Int(a.bytes[at + $0]) - Int(b.bytes[at + $0])) > 6 }) { different += 1 }
+    return Double(different) * 400 / Double(a.bytes.count)
+}
+/// Goes over every button that can be seen and compares how it looks at rest, under the pointer and pressed. It
+/// lets go elsewhere, so nothing is set off. Of many alike, such as songs in a list, it takes two.
+func audit(_ page: String) {
+    guard let window = (value(root, "AXWindows") as? [AXUIElement])?.first(where: { frame($0).width > 700 }) else { return check("\(page): there is a window", false) }
+    let area = frame(window), away = CGPoint(x: area.midX, y: area.minY + 4)
+    var all: [(name: String, box: CGRect)] = [], alike: [String: Int] = [:]
+    _ = walk(window) { element in
+        guard let role = value(element, "AXRole") as? String, ["AXButton", "AXCheckBox", "AXRadioButton", "AXSlider"].contains(role), value(element, "AXEnabled") as? Bool != false else { return false }
+        if let sub = value(element, "AXSubrole") as? String, ["AXCloseButton", "AXMinimizeButton", "AXFullScreenButton", "AXZoomButton"].contains(sub) { return false }
+        let box = frame(element), name = words(element).first { !$0.isEmpty } ?? "without a name"
+        guard box.width > 8, box.height > 8, area.contains(CGPoint(x: box.midX, y: box.midY)), !all.contains(where: { $0.box == box }) else { return false }
+        let kind = "\(role) \(Int(box.height)) \(Int(box.width / 40)) \(name.contains(", "))"
+        alike[kind, default: 0] += 1
+        if !name.contains(", ") || alike[kind]! <= 2 { all.append((name, box)) }
+        return false
+    }
+    var silent = 0
+    for (n, one) in all.enumerated() {
+        let box = one.box.insetBy(dx: -4, dy: -4).intersection(area), middle = CGPoint(x: one.box.midX, y: one.box.midY)
+        mouse(.mouseMoved, away); wait(0.3)
+        let rest = shot(box), still = shot(box)
+        mouse(.mouseMoved, CGPoint(x: middle.x - 2, y: middle.y)); mouse(.mouseMoved, middle); wait(0.35)
+        let over = shot(box)
+        mouse(.leftMouseDown, middle); wait(0.2)
+        let down = shot(box)
+        // Progress and volume act while they are held, so they are let go in place.
+        for step in 1...4 where one.name != "Progress" && one.name != "Volume" { mouse(.leftMouseDragged, CGPoint(x: middle.x + (away.x - middle.x) * Double(step) / 4, y: middle.y + (away.y - middle.y) * Double(step) / 4)); wait(0.02) }
+        mouse(.leftMouseUp, one.name == "Progress" || one.name == "Volume" ? middle : away); wait(0.25)
+        let noise = changed(rest, still), hover = changed(rest, over), press = changed(over, down)
+        let works = hover > max(3, noise * 2) && press > max(3, noise * 2)
+        if !works { silent += 1; _ = shot(box, "silent \(page) \(n)") }
+        print(works ? "LOOK" : "SILENT", page, "|", one.name.prefix(50), "| at rest", Int(noise), "| pointer", Int(hover), "| pressed", Int(press))
+    }
+    check("\(page): all \(all.count) controls answer the pointer and the press, \(silent) don't", silent == 0 && !all.isEmpty)
+    mouse(.mouseMoved, away); wait(0.3)
+}
+
 // MARK: A tour
 
 check("The demo library appears", appears("Brass Weather, Dolores Vane", within: 40) != nil)
 app.activate()
 picture("library")
+audit("Albums")
 click("Brass Weather, Dolores Vane")
 picture("album")
+audit("Album")
 click("Heatwave on Vine, Dolores Vane")
 check("A tap on a song plays it", appears("Pause", role: "AXButton") != nil)
 check("The rest of the album follows", appears("Thunder, Darling", whole: false) != nil)
@@ -230,15 +289,66 @@ if let bar = value(root, "AXMenuBar") {
     _ = walk(bar as! AXUIElement) { if let title = value($0, "AXTitle") as? String, let char = value($0, "AXMenuItemCmdChar") as? String, !char.isEmpty { print("MENU", title, "|", char, value($0, "AXMenuItemCmdModifiers") ?? 0) }; return false }
 }
 
-let empty = "Songs you add play here first."
+// Nothing moves while the music stands still, so pictures can be compared.
+key(space); wait(1)
+key(digits[3], .maskCommand); wait(1); audit("Now Playing")
+key(digits[2], .maskCommand); wait(1); audit("Playlists")
+key(digits[1], .maskCommand); key(40, .maskCommand); wait(1); audit("Command+K"); key(escape); key(escape)
+key(44, .maskCommand); wait(1); audit("Shortcuts panel"); key(escape)
+key(space); wait(0.5)
+
+/// The songs of the queue from top to bottom, as they stand at the right.
+func queueRows() -> [(name: String, box: CGRect)] {
+    guard let window = (value(root, "AXWindows") as? [AXUIElement])?.first(where: { frame($0).width > 700 }) else { return [] }
+    let area = frame(window)
+    var rows: [(name: String, box: CGRect)] = []
+    _ = walk(window) { element in
+        let box = frame(element)
+        if value(element, "AXRole") as? String == "AXButton", box.minX > area.minX + area.width * 0.66, box.height > 55, box.height < 80, let name = words(element).first(where: { $0.contains(", ") }), !rows.contains(where: { $0.box == box }) { rows.append((name, box)) }
+        return false
+    }
+    return rows.sorted { $0.box.minY < $1.box.minY }
+}
+func slowDrag(_ from: CGPoint, _ to: CGPoint, _ name: String) {
+    mouse(.mouseMoved, from); wait(0.3); mouse(.leftMouseDown, from); wait(0.25)
+    for step in 1...30 { let t = Double(step) / 30; mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)); wait(0.03) }
+    wait(0.5); picture(name, after: 0.1); mouse(.leftMouseUp, to); wait(1.2)
+}
+
+let empty = "Songs from Add to Up Next play here first."
 press("Command+1", digits[1], cmd) { has("Recently added") }
 click("Albums"); click("Brass Weather, Dolores Vane"); click("Heatwave on Vine, Dolores Vane"); wait(1)
 if !has("Up Next") && !has(empty) { key(12); wait(0.5) }
-click("Play next", role: "AXButton")
-check("Play next fills Up Next", holds { !has(empty) })
+click("Add to Up Next", role: "AXButton"); picture("added to up next", after: 0.1)
+check("It says what it did", has("Added "))
+check("Add to Up Next fills Up Next", holds { !has(empty) })
 press("Command+Z", 6, cmd) { has(empty) }
+do {
+    let old = queueRows(); print("QUEUE", old.map(\.name))
+    if old.count >= 5 {
+        let playing = says("Progress").split(separator: " ").last
+        // The third song goes below the fourth, so that it stays among the songs of the album.
+        slowDrag(CGPoint(x: old[2].box.midX, y: old[2].box.midY), CGPoint(x: old[4].box.midX, y: old[4].box.minY + 2), "dragging in the queue")
+        let new = queueRows(); print("QUEUE", new.map(\.name))
+        check("A song can be dragged to another place in the queue", new.map(\.name) != old.map(\.name) && Set(new.map(\.name)) == Set(old.map(\.name)))
+        check("Dragging doesn't play it", says("Progress").split(separator: " ").last == playing)
+        key(6, cmd); wait(0.5)
+        check("Command+Z undoes the drag", queueRows().map(\.name) == old.map(\.name))
+        slowDrag(CGPoint(x: old[3].box.midX, y: old[3].box.midY), CGPoint(x: old[0].box.midX, y: old[0].box.minY - 45), "dragging into up next")
+        check("A song of the album can be dragged into Up Next", !has(empty))
+        if !has(empty) { key(6, cmd); wait(0.5) }
+        if let song = find("Heatwave on Vine, Dolores Vane", role: "AXButton").map(frame) {
+            slowDrag(CGPoint(x: song.midX, y: song.midY), CGPoint(x: old[1].box.midX, y: old[1].box.minY + 2), "dragging from the album")
+            check("A song can be dragged from the album into the queue", queueRows().map(\.name).contains { $0.hasPrefix("Heatwave on Vine") })
+            key(6, cmd); wait(0.5)
+        }
+    } else { check("The queue shows its songs", false) }
+}
 press("Shift+Command+Z", 6, [cmd, shift]) { !has(empty) }
 press("Shift+Command+Delete", 51, [cmd, shift]) { has(empty) }
+click("Bring back")
+check("Bring back restores the queue", holds { !has(empty) })
+press("Shift+Command+Delete again", 51, [cmd, shift]) { has(empty) }
 press("Q hides the queue", 12) { !has(empty) }
 press("Q shows the queue", 12) { has(empty) }
 press("Command+Right", right, cmd) { seconds().of == 40 }
@@ -276,7 +386,7 @@ key(digits[0], [cmd, control])
 picture("before another pairing"); key(35, [cmd, option]); picture("after Option+Command+P", after: 2)
 press("Shift+Command+P", 35, [cmd, shift]) { has("Add Song to") }
 key(escape)
-press("Command+L", 37, cmd) { has("Play last") }
+press("Command+L", 37, cmd) { has("Add to Queue") }
 press("Shift+Command+L", 37, [cmd, shift]) { isMarked("Library") && has("Artists") && find("Loose songs, Dolores Vane") != nil }
 picture("artist")
 if let window = main.map(frame) {
@@ -285,8 +395,14 @@ if let window = main.map(frame) {
     press("Control+Command+Right", right, [cmd, control]) { center("Volume").x > window.midX && center("Progress").x > window.midX }
     press("Control+Command+Down", down, [cmd, control]) { center("Progress").y > window.midY }
 }
-press("Option+Command+A", 0, [cmd, option]) { has("Chosen for each cover") }
-press("Option+Command+A again", 0, [cmd, option]) { !has("Chosen for each cover") }
+press("Option+Command+A", 0, [cmd, option]) { has("Chosen for this cover") }
+picture("appearance")
+audit("Appearance")
+for style in ["Halftone", "Ribbons", "Contour"] { click(style); picture("visualizer \(style)", after: 1.5) }
+click("Vivid"); picture("vivid", after: 1.5)
+click("Reset"); picture("reset")
+check("Reset can be undone", has("Appearance reset"))
+press("Option+Command+A again", 0, [cmd, option]) { !has("Chosen for this cover") }
 press("Command+/", 44, cmd) { has("Space and single letters work") }
 press("Command+/ again", 44, cmd) { !has("Space and single letters work") }
 press("Command+N", 45, cmd) { isInField() }

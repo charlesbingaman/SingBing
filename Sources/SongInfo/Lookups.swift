@@ -47,6 +47,12 @@ public actor Lookups: SongInfoSource {
         quietServices = [:]
     }
 
+    /// How many seconds until all of these may be asked again, after a failure. Nil if they may be asked now.
+    public func rest(of needed: Set<WebService>) -> Double? {
+        let until = needed.intersection(services).compactMap { quietServices[$0] }.max()
+        return until.map { $0.timeIntervalSince(now()) }.flatMap { $0 > 0 ? $0 : nil }
+    }
+
     // MARK: Questions
 
     public func lyrics(for track: Track) async -> Lyrics? {

@@ -10,16 +10,22 @@ enum PanelSize {
 
 struct PanelHead: View {
     let title: String
-    @Environment(AppModel.self) private var app
     var body: some View {
         HStack {
             Text(title).font(DS.Font.heading).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { withAnimation(DS.Motion.move) { app.panel = nil } } label: {
-                Image(systemName: "xmark").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch)
-            }
-            .buttonStyle(PressStyle()).accessibilityLabel("Close").help("Close")
+            CloseButton()
         }
+    }
+}
+
+struct CloseButton: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        Button { withAnimation(DS.Motion.move) { app.panel = nil } } label: {
+            Image(systemName: "xmark").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch)
+        }
+        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).accessibilityLabel("Close").help("Close (esc)")
     }
 }
 
@@ -37,7 +43,6 @@ struct PanelRow<Front: View, End: View>: View {
     let action: () -> Void
     @ViewBuilder let front: Front
     @ViewBuilder let end: End
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
@@ -51,10 +56,9 @@ struct PanelRow<Front: View, End: View>: View {
                 end
             }
             .padding(.horizontal, DS.Space.m).frame(height: DS.Size.row)
-            .background(RoundedRectangle(DS.Radius.row).fill(isSelected ? DS.Ink.fillStrong : isHovered ? DS.Ink.hover : .clear))
+            .background(RoundedRectangle(DS.Radius.row).fill(isSelected ? DS.Ink.fillStrong : .clear))
         }
         .buttonStyle(PressStyle(depth: 0.985))
-        .onHover { isHovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -107,7 +111,7 @@ extension AppCommand {
         case .showPlaylists: "music.note.list"
         case .showNowPlaying: "play.square"
         case .toggleQueue: "list.bullet"
-        case .toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintpalette"
+        case .toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintbrush.pointed.fill"
         case .layoutReading, .layoutStage, .layoutParty: "rectangle.3.group"
         case .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour: "waveform"
         case .fullScreenVisualizer, .fullScreen: "arrow.up.left.and.arrow.down.right"

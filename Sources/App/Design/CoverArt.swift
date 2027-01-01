@@ -35,6 +35,38 @@ struct CoverArt: View {
     }
 }
 
+extension View {
+    /// Asks for an album's cover as long as it is on the screen without one, and says so in the corner.
+    func looksForCover(of album: AlbumID, hasCover: Bool) -> some View { modifier(CoverSearch(album: album, hasCover: hasCover)) }
+}
+
+private struct CoverSearch: ViewModifier {
+    let album: AlbumID
+    let hasCover: Bool
+    @Environment(AppModel.self) private var app
+    @State private var isLooking = false
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if isLooking, !hasCover {
+                    Image(systemName: "magnifyingglass").font(DS.Font.small).foregroundStyle(DS.Ink.primary)
+                        .symbolEffect(.pulse, options: .repeating).frame(width: 30, height: 30)
+                        .background(.black.opacity(0.45), in: Circle()).padding(8).transition(.opacity)
+                        .help("Looking for the cover").accessibilityLabel("Looking for the cover")
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: isLooking)
+            .task(id: hasCover) {
+                guard !hasCover else { return }
+                // Most answers are there at once. Only a wait is shown.
+                let sign = Task { if (try? await Task.sleep(for: .milliseconds(600))) != nil { isLooking = true } }
+                await app.lookForCover(of: album)
+                sign.cancel()
+                isLooking = false
+            }
+    }
+}
+
 /// The album's initials on its own colors, with a corner of halftone dots.
 private struct MadeCover: View {
     let name: String

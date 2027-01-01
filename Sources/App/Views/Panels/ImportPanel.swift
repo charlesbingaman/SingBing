@@ -40,7 +40,7 @@ struct ImportPanel: View {
                 line(2, "Choose File › Library › Export Library… and save the file. It holds all your playlists, and no music.")
                 line(3, "Choose that file here, then pick the playlists you want.")
             }
-            Text("SingBing makes its own copies, which you can change as you like. Nothing changes in Apple Music. M3U files from other players work too.")
+            Text("Apple Music playlists can be sorted, played and queued here, but not changed. To update them, save and choose a new file. M3U files from other players become your own playlists.")
                 .font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
             if let problem { Text(problem).font(DS.Font.small).foregroundStyle(DS.Ink.error) }
             HStack {
@@ -89,10 +89,12 @@ struct ImportPanel: View {
     private func detail(_ one: PlaylistMatch) -> String {
         let all = one.list.songs.count
         var parts = [one.found.count == all ? "\(all.formatted()) \(all == 1 ? "song" : "songs")" : "\(one.found.count.formatted()) of \(all.formatted()) songs are in your music folder"]
-        if hasOne(one) { parts.append("You have one of this name") }
+        if isKnown(one) { parts.append("Here already, will be updated") } else if hasOne(one) { parts.append("You have one of this name") }
         if one.list.isSmart { parts.append("Smart, comes in as it is now") }
+        if !one.leftOut.isEmpty { parts.append("\(one.leftOut.count.formatted()) from Apple Music left out") }
         return parts.joined(separator: " · ")
     }
+    private func isKnown(_ one: PlaylistMatch) -> Bool { one.list.key.map { key in app.browser.playlists.contains { $0.key == key } } ?? false }
     private func hasOne(_ one: PlaylistMatch) -> Bool { app.browser.playlists.contains { $0.name == one.list.name } }
 
     @ViewBuilder private func done(_ first: PlaylistID?) -> some View {
@@ -115,6 +117,11 @@ struct ImportPanel: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: PanelSize.list)
         }
+        let left = taken.reduce(0) { $0 + $1.leftOut.count }
+        if left > 0 {
+            Text("\(left.formatted()) Apple Music \(left == 1 ? "download was" : "downloads were") left out, because your own playlists are for songs you own.")
+                .font(DS.Font.body).foregroundStyle(DS.Ink.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         HStack {
             Spacer()
             if missing > 0 { ActionButton(title: "Copy List") { copy(taken) } }
@@ -128,8 +135,9 @@ struct ImportPanel: View {
         (step, problem) = (.reading, nil)
         do {
             lists = try await app.readPlaylists(url)
-            // What is new and made by the person is chosen already.
-            chosen = Set(lists.indices.filter { !lists[$0].found.isEmpty && !lists[$0].list.isBuiltIn && !hasOne(lists[$0]) })
+            // The ones that are here are chosen already. The first time, it is those that the person made.
+            let isUpdate = lists.contains(where: isKnown)
+            chosen = Set(lists.indices.filter { !lists[$0].found.isEmpty && (isUpdate ? isKnown(lists[$0]) : !lists[$0].list.isBuiltIn && !hasOne(lists[$0])) })
             step = .choose
         } catch PlaylistFile.Problem.noPlaylists {
             (step, problem) = (.start, "There are no playlists with songs in that file.")

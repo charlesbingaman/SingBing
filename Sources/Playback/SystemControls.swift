@@ -42,7 +42,8 @@ import Shared
         func info(at time: Double = CACurrentMediaTime()) -> [String: Any] {
             guard let track else { return [:] }
             var info: [String: Any] = [
-                MPMediaItemPropertyPersistentID: track.id.description,
+                // The system takes only a number here.
+                MPMediaItemPropertyPersistentID: NSNumber(value: UInt64(track.id.description.filter(\.isHexDigit).prefix(16), radix: 16) ?? 0),
                 MPMediaItemPropertyTitle: track.title,
                 MPMediaItemPropertyPlaybackDuration: track.seconds,
                 MPNowPlayingInfoPropertyElapsedPlaybackTime: clock.seconds(at: time),

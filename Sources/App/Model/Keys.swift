@@ -22,6 +22,8 @@ import Commands
         // The menu's own item for this has another key, so this one is answered here, also while somebody types.
         if let press = KeyPress(event), press == app.key(of: .fullScreen), !press.yieldsToTyping { app.perform(.fullScreen); return true }
         guard !isTyping, app.panel == nil || app.panel == .appearance || app.panel == .shortcuts, let press = KeyPress(event), press.yieldsToTyping else { return false }
+        // Space and Return belong to the button the keyboard is on.
+        if ButtonFocus.count > 0, event.keyCode == 49 || event.keyCode == 36 { return false }
         guard let command = AppCommand.allCases.first(where: { app.key(of: $0) == press }), app.commandContext.isAvailable(command) else { return false }
         app.perform(command)
         return true

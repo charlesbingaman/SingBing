@@ -10,7 +10,9 @@ import Shared
     private(set) var protected = 0
     /// Those of `needsReview` that are Apple Music downloads.
     private(set) var protectedToReview = 0
-    subscript(_ id: TrackID) -> Track? { all[id] }
+    /// For a copy that isn't shown, the song that is shown for it.
+    var shownForCopies: [TrackID: TrackID] = [:]
+    subscript(_ id: TrackID) -> Track? { all[id] ?? shownForCopies[id].flatMap { all[$0] } }
 
     /// The sorting happens away from the main thread, and nothing is told when nothing changed.
     func fill(_ tracks: [Track]) async {

@@ -11,29 +11,36 @@ enum Page: String, Codable, CaseIterable, Identifiable {
     var title: String { switch self { case .library: "Library"; case .playlists: "Playlists"; case .nowPlaying: "Now Playing" } }
 }
 enum Edge: String, Codable, CaseIterable { case bottom, top, left, right; var isUpright: Bool { self == .left || self == .right } }
-enum CardLayout: String, Codable, CaseIterable { case reading, stage, party }
+enum CardLayout: String, Codable, CaseIterable { case reading, stage, party; var title: String { rawValue.capitalized } }
 enum GapStyle: String, Codable, CaseIterable { case black, scheme, desktop }
 enum GlassStyle: String, Codable, CaseIterable { case clear, frosted, solid }
-enum Preset: String, Codable, CaseIterable { case calm, standard, vivid, still }
+enum Preset: String, Codable, CaseIterable {
+    case still, calm, standard, vivid
+    var title: String { rawValue.capitalized }
+    var energy: Double { switch self { case .still: 0; case .calm: 0.35; case .standard: 0.55; case .vivid: 0.9 } }
+}
 enum VisualizerPlace: String, Codable, CaseIterable { case behind, stage }
 enum AlbumView: String, Codable, CaseIterable { case grid, list }
 
 /// Everything the person can choose. Kept as one file in the app's own storage.
 struct Choices: Codable, Equatable {
     // Appearance
-    var preset = Preset.standard
+    /// How much the colors move and follow the music, 0 to 1. The presets are four places on it.
+    var energy = 0.55
     /// Nil lets SingBing choose by the kind of cover.
     var pairing: Pairing?
     /// Chosen for one album, by its id.
     var albumPairings: [String: Pairing] = [:]
     var tintedGround = false
-    var drivers = LivingInput.Drivers.all
-    var strength = 0.55
-    var speed = 0.45
+    /// What was switched by hand, and how. The rest follows the energy.
+    var handSet = LivingInput.Drivers()
+    var handOn = LivingInput.Drivers()
     var visualizer: VisualizerStyle?
     var visualizerPlace = VisualizerPlace.behind
     var highlights = true
     var glass = GlassStyle.clear
+    /// The part of the Appearance panel called More.
+    var showsMore = true
     // Layout
     var pageOrder = Page.allCases
     var layout = CardLayout.reading
@@ -71,8 +78,8 @@ struct Choices: Codable, Equatable {
         func take<V: Decodable>(_ key: CodingKeys, _ path: WritableKeyPath<Choices, V>) {
             if let value = try? c.decode(V.self, forKey: key) { self[keyPath: path] = value }
         }
-        take(.preset, \.preset); take(.pairing, \.pairing); take(.albumPairings, \.albumPairings); take(.tintedGround, \.tintedGround)
-        take(.drivers, \.drivers); take(.strength, \.strength); take(.speed, \.speed); take(.visualizer, \.visualizer)
+        take(.energy, \.energy); take(.pairing, \.pairing); take(.albumPairings, \.albumPairings); take(.tintedGround, \.tintedGround)
+        take(.handSet, \.handSet); take(.handOn, \.handOn); take(.showsMore, \.showsMore); take(.visualizer, \.visualizer)
         take(.visualizerPlace, \.visualizerPlace); take(.highlights, \.highlights); take(.glass, \.glass)
         take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
@@ -80,20 +87,37 @@ struct Choices: Codable, Equatable {
         take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.keys, \.keys); take(.startPage, \.startPage); take(.origin, \.origin)
         volumeTravel = min(max(volumeTravel, 0.5), 2)
         if Set(pageOrder) != Set(Page.allCases) || pageOrder.count != Page.allCases.count { pageOrder = Page.allCases }
-        strength = min(max(strength, 0), 1); speed = min(max(speed, 0), 1)
+        energy = min(max(energy, 0), 1)
         gapWidth = min(max(gapWidth, 8), 24); tileWidth = min(max(tileWidth, 110), 280)
     }
 
-    mutating func use(_ new: Preset) {
-        preset = new
-        switch new {
-        case .calm: (drivers, strength, speed) = ([.tempo, .sections, .songType], 0.35, 0.3)
-        case .standard: (drivers, strength, speed) = (.all, 0.55, 0.45)
-        case .vivid:
-            (drivers, strength, speed, highlights) = (.all, 0.9, 0.65, true)
-            if visualizer == nil { visualizer = .halftone }
-        case .still: (drivers, strength, speed) = ([], 0.55, 0)
-        }
+    mutating func use(_ new: Preset) { energy = new.energy }
+    /// Nil between the named places.
+    var preset: Preset? { Preset.allCases.first { abs($0.energy - energy) < 0.005 } }
+
+    var strength: Double { energy }
+    var speed: Double { energy < 0.005 ? 0 : 0.15 + 0.55 * energy }
+    /// What moves the colors: what the energy brings along, and what was switched by hand.
+    var drivers: LivingInput.Drivers {
+        let fitting: LivingInput.Drivers = energy < 0.005 ? [] : energy < 0.45 ? [.tempo, .sections, .songType] : .all
+        return fitting.subtracting(handSet).union(handOn.intersection(handSet))
+    }
+    mutating func set(_ driver: LivingInput.Drivers, _ isOn: Bool) {
+        handSet.insert(driver)
+        if isOn { handOn.insert(driver) } else { handOn.remove(driver) }
+    }
+
+    /// Everything in the Appearance panel, in a window and in full screen. Colors chosen for single albums and the folded part are not in it.
+    mutating func takeLook(of other: Choices) {
+        (energy, handSet, handOn, pairing, tintedGround) = (other.energy, other.handSet, other.handOn, other.pairing, other.tintedGround)
+        (visualizer, visualizerPlace, highlights, glass) = (other.visualizer, other.visualizerPlace, other.highlights, other.glass)
+        (pageOrder, layout, edge, fullScreenEdge) = (other.pageOrder, other.layout, other.edge, other.fullScreenEdge)
+        (fullScreenGap, windowGap, gapWidth) = (other.fullScreenGap, other.windowGap, other.gapWidth)
+    }
+    var hasOwnLook: Bool {
+        var copy = self
+        copy.takeLook(of: Choices())
+        return copy != self
     }
 }
 

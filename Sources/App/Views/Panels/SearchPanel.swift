@@ -110,8 +110,8 @@ struct SearchPanel: View {
         .background {
             // A field doesn't get these as key presses.
             SwiftUI.Group {
-                Button("Play Next") { submit(.next) }.keyboardShortcut(.return, modifiers: .command)
-                Button("Add to Up Next") { submit(.last) }.keyboardShortcut(.return, modifiers: .option)
+                Button("Add to Up Next") { submit(.next) }.keyboardShortcut(.return, modifiers: .command)
+                Button("Add to Queue") { submit(.last) }.keyboardShortcut(.return, modifiers: .option)
                 Button("Clear or Close") { if text.isEmpty { close() } else { text = "" } }.keyboardShortcut(.cancelAction)
             }.opacity(0).accessibilityHidden(true)
         }
@@ -178,7 +178,7 @@ struct SearchPanel: View {
     private func foot(_ selected: Row?) -> some View {
         HStack(spacing: DS.Space.n) {
             if let selected {
-                if selected.isCommand { Text("↩ Run") } else { Text("↩ Play"); Text("⌘↩ Play next"); Text("⌥↩ Add to Up Next"); Text("→ Show") }
+                if selected.isCommand { Text("↩ Run") } else { Text("↩ Play"); Text("⌘↩ Add to Up Next"); Text("⌥↩ Add to Queue"); Text("→ Show") }
             }
             Spacer()
             Text("> Commands only"); Text("esc Close")

@@ -1,19 +1,78 @@
 import LivingColor
 import SwiftUI
 
-/// Every button sinks slightly and brightens under a press.
+/// How every button answers: it lights up under the pointer, sinks and lights more under a press, and wears a
+/// white ring when the keyboard is on it. The kinds and their looks are in docs/DESIGN.md.
 struct PressStyle: ButtonStyle {
+    enum Kind {
+        /// The one main action: a lit ring.
+        case ring
+        /// A button with a fill of its own.
+        case tonal
+        /// A symbol, a tab or a row: nothing but the symbol or the words until the pointer comes.
+        case quiet
+        /// Words that lead somewhere, such as the artist's name.
+        case link
+    }
     var depth = 0.96
+    var kind = Kind.quiet
+    var shape = AnyShape(RoundedRectangle(DS.Radius.row))
+    /// How far the light reaches beyond the button's own edge.
+    var outset = 0.0
+    func makeBody(configuration: Configuration) -> some View { PressBody(configuration: configuration, style: self) }
+}
+
+/// Whether the keyboard is on a button. Then Space belongs to that button and not to play and pause.
+@MainActor enum ButtonFocus { static var count = 0 }
+
+private struct PressBody: View {
+    let configuration: PressStyle.Configuration
+    let style: PressStyle
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.isEnabled) private var isEnabled
-    func makeBody(configuration: Configuration) -> some View {
+    @Environment(\.isFocused) private var isFocused
+    @Environment(\.scheme) private var scheme
+    @State private var isHovered = false
+    /// Stays on a moment longer than a quick click, or the eye would miss it.
+    @State private var isDown = false
+    @State private var isCounted = false
+
+    var body: some View {
+        let outset = style.kind == .link ? 7 : style.outset
         configuration.label
+            .background { style.shape.fill(fill).padding(-outset) }
             .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed && !isStill ? depth : 1)
-            .brightness(configuration.isPressed ? 0.15 : 0)
+            .scaleEffect(isDown && !isStill ? style.depth : 1)
+            .brightness(isDown ? 0.12 : 0)
             .opacity(isEnabled ? 1 : 0.38)
-            
-            .animation(isStill ? nil : configuration.isPressed ? DS.Motion.press : DS.Motion.release, value: configuration.isPressed)
+            .overlay { if isFocused { style.shape.stroke(.white, lineWidth: 3).padding(-outset - 3.5).allowsHitTesting(false) } }
+            .focusEffectDisabled()
+            .pointerStyle(style.kind == .link && isEnabled ? .link : nil)
+            .onHover { isHovered = $0 }
+            .animation(isStill ? nil : DS.Motion.hover, value: isHovered)
+            .onChange(of: configuration.isPressed) { _, isPressed in if isPressed { withAnimation(isStill ? nil : DS.Motion.press) { isDown = true } } }
+            .task(id: configuration.isPressed) {
+                guard !configuration.isPressed, isDown else { return }
+                try? await Task.sleep(for: DS.Motion.shortestPress)
+                guard !Task.isCancelled else { return }
+                withAnimation(isStill ? nil : DS.Motion.release) { isDown = false }
+            }
+            .onChange(of: isFocused, initial: true) { _, isOn in count(isOn) }
+            .onDisappear { count(false) }
+    }
+
+    private var fill: Color {
+        let isHovered = isHovered && isEnabled
+        return switch style.kind {
+        case .ring: scheme.accentColor.opacity(isDown ? 0.34 : isHovered ? 0.18 : 0)
+        case .tonal: isDown ? DS.Ink.fillPressed : isHovered ? DS.Ink.fillStrong : DS.Ink.fill
+        case .quiet, .link: isDown ? DS.Ink.fillStrong : isHovered ? DS.Ink.hover : .clear
+        }
+    }
+    private func count(_ isOn: Bool) {
+        guard isOn != isCounted else { return }
+        isCounted = isOn
+        ButtonFocus.count += isOn ? 1 : -1
     }
 }
 
@@ -38,7 +97,7 @@ struct OutlineKey: View {
                 KeySymbol(kind: kind).fill(DS.Ink.primary).frame(width: 36, height: 36).frame(width: isTight && !isUpright ? 56 : 86, height: !isUpright ? 80 : isTight ? 48 : 66)
             }
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressStyle(kind: isMain ? .ring : .quiet, shape: AnyShape(RoundedRectangle(DS.Radius.key))))
         .accessibilityLabel(name)
         .help(name)
     }
@@ -93,6 +152,7 @@ struct ModeKey: View {
         }
         .buttonStyle(PressStyle())
         .animation(DS.Motion.press, value: isOn)
+        .sensoryFeedback(.levelChange, trigger: value)
         .help("\(name): \(value)")
         .accessibilityLabel(name).accessibilityValue(value).accessibilityAddTraits(.isToggle)
     }
@@ -118,8 +178,9 @@ struct LampSwitch: View {
             .foregroundStyle(DS.Ink.primary)
             .frame(minHeight: DS.Size.touch, alignment: .leading)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressStyle(shape: AnyShape(Capsule()), outset: 6))
         .animation(DS.Motion.press, value: isOn)
+        .sensoryFeedback(.levelChange, trigger: isOn)
         .accessibilityLabel(name).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
     }
 }
@@ -141,24 +202,50 @@ struct PillButton: View {
             .frame(minWidth: DS.Size.touch, minHeight: DS.Size.touch)
             .background(Capsule().fill(isOn ? DS.Ink.fillStrong : .clear))
         }
-        .buttonStyle(PressStyle()).glassPill()
+        .buttonStyle(PressStyle(shape: AnyShape(Capsule()))).glassPill()
     }
 }
 
 /// Play, Shuffle and the like on a page. The first one is lit.
 struct ActionButton: View {
     let title: String
+    var symbol: String?
     var isMain = false
+    /// Lit while what it starts is going on, such as Shuffle.
+    var isOn = false
+    /// "Added", shown in the button for a moment after a click, for what happens elsewhere on the screen.
+    var done: String?
+    var help: String?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
+    @State private var clicks = 0
+    @State private var isDone = false
     var body: some View {
-        Button(action: action) {
-            Text(title).font(DS.Font.strong).lineLimit(1).fixedSize()
-                .foregroundStyle(isMain ? scheme.accentColor : DS.Ink.primary)
-                .padding(.horizontal, 20).frame(minHeight: DS.Size.touch)
-                .background(Capsule().fill(isMain ? .clear : DS.Ink.fill))
-                .overlay(Capsule(style: .circular).strokeBorder(isMain ? scheme.accentColor : .clear, lineWidth: 3))
-        }.buttonStyle(PressStyle())
+        Button { action(); if done != nil { isDone = true; clicks += 1 } } label: {
+            ZStack {
+                words(title, symbol).opacity(isDone ? 0 : 1)
+                // Always there, so that the button keeps its width.
+                if let done { words(done, "checkmark").opacity(isDone ? 1 : 0).accessibilityHidden(!isDone) }
+            }
+            .font(DS.Font.strong).lineLimit(1).fixedSize()
+            .foregroundStyle(isMain || isOn || isDone ? scheme.accentColor : DS.Ink.primary)
+            .padding(.horizontal, 20).frame(minHeight: DS.Size.touch)
+            .overlay(Capsule(style: .circular).strokeBorder(isMain ? scheme.accentColor : .clear, lineWidth: 3))
+        }
+        .buttonStyle(PressStyle(kind: isMain ? .ring : .tonal, shape: AnyShape(Capsule(style: .circular))))
+        .animation(DS.Motion.hover, value: isDone)
+        .task(id: clicks) {
+            guard isDone, (try? await Task.sleep(for: .seconds(1.6))) != nil else { return }
+            isDone = false
+        }
+        .help(help ?? title)
+        .accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+    private func words(_ text: String, _ symbol: String?) -> some View {
+        HStack(spacing: 7) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 14, weight: .bold)).contentTransition(.symbolEffect(.replace)) }
+            Text(text)
+        }
     }
 }
 
@@ -180,10 +267,13 @@ struct SegmentBar<Value: Hashable>: View {
                         .background(Capsule().fill(value == selected ? DS.Ink.fillStrong : .clear))
                         .padding(.vertical, 3)
                 }
-                .buttonStyle(PressStyle(depth: 0.97))
+                .buttonStyle(PressStyle(depth: 0.97, shape: AnyShape(Capsule())))
                 .accessibilityAddTraits(value == selected ? .isSelected : [])
             }
-        }.padding(.horizontal, 3)
+        }
+        .padding(.horizontal, 3)
+        .animation(DS.Motion.hover, value: selected)
+        .sensoryFeedback(.levelChange, trigger: selected)
         if isGlass { bar.glassPill() } else { bar.background(Capsule().fill(.white.opacity(0.08))) }
     }
 }

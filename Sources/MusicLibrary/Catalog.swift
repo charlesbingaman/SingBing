@@ -212,8 +212,9 @@ struct Catalog: Sendable {
     }
 
     private func rank(_ s: Song) -> (Int, Int, Int64, Int64) {
-        let lossless = ["aif", "aiff", "aifc", "wav", "wave", "flac", "alac", "caf", "movpkg"].contains(s.source.type)
-        let state = switch s.source.access { case .open: 0; case .protected: 1; case .unsupported: 2 }
+        let lossless = ["aif", "aiff", "aifc", "wav", "wave", "flac", "alac", "caf"].contains(s.source.type)
+        // macOS gives the key to a .movpkg package only to Apple's Music app, so the .m4p next to it goes first.
+        let state = switch s.source.access { case .open: 0; case .protected: s.source.type == "movpkg" ? 2 : 1; case .unsupported: 3 }
         return (state, lossless ? 0 : 1, -s.source.size, s.source.id)
     }
 
