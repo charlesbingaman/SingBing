@@ -222,8 +222,6 @@ func seconds() -> (at: Double, of: Double) {
     let numbers = says("Progress").split(separator: " ").compactMap { Double($0) }
     return numbers.count == 2 ? (numbers[0], numbers[1]) : (-1, -1)
 }
-/// The strip's key, not a button of the same name on a page.
-func mode(_ name: String) -> String { find(name, role: "AXCheckBox").flatMap { value($0, "AXValue") ?? value($0, "AXValueDescription") }.map { "\($0)" } ?? "nothing" }
 func percent() -> Int { says("Volume").split(separator: " ").first.flatMap { Int($0) } ?? -1 }
 func center(_ name: String) -> CGPoint { find(name).map { let b = frame($0); return CGPoint(x: b.midX, y: b.midY) } ?? .zero }
 func has(_ text: String) -> Bool { find(text, whole: false) != nil }
@@ -258,8 +256,9 @@ loud = percent()
 press("Command+Down", down, cmd) { percent() < loud }
 press("Option+Command+Down", down, [cmd, option]) { says("Volume") == "Muted" }
 press("Option+Command+Down again", down, [cmd, option]) { says("Volume") != "Muted" }
-press("Shift+Command+S", 1, [cmd, shift]) { mode("Shuffle") == "Songs" }
-click("Shuffle", role: "AXCheckBox")
+key(digits[3], cmd) // The library has a button that is called Shuffle too.
+press("Shift+Command+S", 1, [cmd, shift]) { says("Shuffle") == "Songs" }
+click("Shuffle")
 press("Option+Command+S", 1, [cmd, option]) { says("Stop after") == "This song" }
 press("Option+Shift+Command+S", 1, [cmd, option, shift]) { says("Stop after").lowercased().contains("album") }
 press("Option+Shift+Command+S again", 1, [cmd, option, shift]) { says("Stop after") == "Off" }
