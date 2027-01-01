@@ -1,0 +1,88 @@
+import Foundation
+import Shared
+
+/// The help inside the app. Keys are never written into the text, because the person can change them:
+/// each topic names its commands and the app shows them with the keys as they are now.
+public enum Manual {
+    public struct Topic: Identifiable, Hashable, Sendable {
+        public let id: String
+        public let title: String
+        public let paragraphs: [String]
+        /// Shown under the text, each with its key and its sentence.
+        public let commands: [AppCommand]
+    }
+
+    /// Topics that hold every typed word, or the beginning of one, in the text or in the names of their commands.
+    public static func topics(matching text: String) -> [Topic] {
+        let words = String(text.prefix(200)).folded.split { !$0.isLetter && !$0.isNumber }
+        guard !words.isEmpty else { return topics }
+        let found = index.filter { entry in words.allSatisfy { word in entry.words.contains { $0.hasPrefix(word) } } }
+        // A topic named after the word comes before one that only mentions it.
+        func isNamed(_ topic: Topic) -> Bool { let title = topic.title.folded; return words.contains { title.contains($0) } }
+        return found.map(\.topic).filter(isNamed) + found.map(\.topic).filter { !isNamed($0) }
+    }
+
+    private static let index = topics.map { topic in
+        let text = ([topic.title] + topic.paragraphs + topic.commands.flatMap { [$0.title, $0.searchWords, $0.explanation] }).joined(separator: " ")
+        return (topic: topic, words: Set(text.folded.split { !$0.isLetter && !$0.isNumber }))
+    }
+
+    public static let topics: [Topic] = [
+        Topic(id: "start", title: "Your music folder", paragraphs: [
+            "SingBing plays the music in a folder you choose. It reads that folder and never changes anything in it. Covers, corrected names, play counts and playlists are kept in SingBing's own storage.",
+            "New and changed files are noticed while SingBing is open. You can also ask it to look again.",
+            "Songs downloaded from Apple Music are locked by Apple. SingBing shows them, and leaves the playing to the Mac. If the Mac refuses a song, SingBing says so. It can't read the sound of these songs, so they have a plain progress bar and no visualizer that follows the beat.",
+        ], commands: [.chooseFolder, .rescan, .settings]),
+        Topic(id: "search", title: "Search and commands", paragraphs: [
+            "One field finds music and controls the app. Type a name to look through your library, or type what you want to happen. Small typing mistakes and a different word order are fine.",
+            "You can add a number or a name: “volume 40”, “sleep in 20 min”, “skip to 1:30”, “play” with a song or album, “play next” or “queue” with a song, “shuffle” with an artist, “go to” with an album, and “output” with a speaker.",
+            "Begin with > to see only commands. An empty field shows what is useful at the moment.",
+        ], commands: [.commandSearch]),
+        Topic(id: "pages", title: "Pages", paragraphs: [
+            "Library holds your albums, artists, songs, genres and composers. Playlists holds your lists. Now Playing shows the song with its cover, lyrics, facts and queue. The tabs are at the top left, and you can also tap the small cover in the control strip to open Now Playing.",
+            "From the playing song you can jump to its album or its artist.",
+        ], commands: [.showLibrary, .showPlaylists, .showNowPlaying, .goToAlbum, .goToArtist]),
+        Topic(id: "playing", title: "Playing music", paragraphs: [
+            "The control strip stays on every page. Tap, drag or swipe along the progress bar to move through the song, or jump 10 seconds at a time.",
+            "Going back returns to the start of the song first. Do it again right away to reach the song before it.",
+        ], commands: [.playPause, .next, .previous, .back10, .forward10, .playAlbumAgain]),
+        Topic(id: "volume", title: "Volume", paragraphs: [
+            "The volume is a roller. Swipe up or down on it, scroll with the pointer over it, or grab it and drag. This is SingBing's own volume, so other apps keep theirs.",
+        ], commands: [.volumeUp, .volumeDown, .mute]),
+        Topic(id: "queue", title: "The queue", paragraphs: [
+            "Playing a song in an album queues the rest of that album. Songs you add yourself go into Up Next and play first. After them the album goes on where it was.",
+            "Drag songs to change their order. Every change to the queue can be undone.",
+        ], commands: [.toggleQueue, .clearUpNext, .undoQueue, .redoQueue]),
+        Topic(id: "order", title: "Shuffle and repeat", paragraphs: [
+            "There are three ways to shuffle: single songs, whole albums, or songs spaced so that one artist doesn't come twice in a row if it can be avoided. Turning shuffle off brings back the earlier order.",
+            "Repeat plays the whole queue again, or only the one song.",
+        ], commands: [.shuffleSongs, .shuffleAlbums, .shuffleSpaced, .shuffleOff, .repeatAll, .repeatOne, .repeatOff]),
+        Topic(id: "stopping", title: "Stopping by itself", paragraphs: [
+            "The music can stop after this song, after this album, or after a while. For another length of time, open the search field and type “sleep” with the minutes.",
+        ], commands: [.stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff]),
+        Topic(id: "lists", title: "Playlists and favorites", paragraphs: [
+            "Make as many playlists as you like. They live in SingBing and don't touch your music files. A song can be in several lists.",
+            "Mark songs you love as favorites to find them again quickly.",
+        ], commands: [.newPlaylist, .addToPlaylist, .favorite]),
+        Topic(id: "layouts", title: "Now Playing layouts", paragraphs: [
+            "There are three ways to arrange Now Playing. Reading shows the lyrics and credits beside the cover and the queue. Stage fills the page with the visualizer. Party has a large queue, the visualizer and a clock.",
+        ], commands: [.layoutReading, .layoutStage, .layoutParty]),
+        Topic(id: "color", title: "Living color", paragraphs: [
+            "The colors begin with the album cover and add others that suit it. They move with the song's tempo, beat and mood. If you don't like the colors of an album, ask for another pairing, and SingBing remembers it.",
+            "Four presets set how strong and how lively this is. The Appearance panel has every part of it on its own.",
+        ], commands: [.toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing]),
+        Topic(id: "visualizer", title: "Visualizers", paragraphs: [
+            "Halftone draws the music as dots, Ribbons as flowing bands and Contour as the lines of a map. Each can fill the whole screen. Visualizers use more battery than a still page.",
+        ], commands: [.visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerOff, .fullScreenVisualizer]),
+        Topic(id: "strip", title: "Where the controls are", paragraphs: [
+            "The control strip can sit on any edge of the window. At the left or right it stands upright.",
+            "In full screen the space between the parts is black, or frosted glass in the colors of the music. In a window it is frosted glass that lets through what is behind SingBing. You can change both in the Appearance panel.",
+        ], commands: [.stripBottom, .stripTop, .stripLeft, .stripRight]),
+        Topic(id: "window", title: "The small player", paragraphs: [
+            "The mini player keeps the song and its controls in a small window while you do something else.",
+        ], commands: [.miniPlayer]),
+        Topic(id: "keys", title: "Keyboard and help", paragraphs: [
+            "Every command can have a key, and you can change the keys in Settings under Shortcuts. While you type in a field, plain keys such as Space write text and don't control the music.",
+        ], commands: [.allShortcuts, .help]),
+    ]
+}

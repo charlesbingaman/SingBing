@@ -1,0 +1,299 @@
+import AppKit
+import Commands
+import LivingColor
+import MusicLibrary
+import Shared
+import SwiftUI
+
+/// Command+K: one field that finds music and runs the app.
+struct SearchPanel: View {
+    private enum Row: Identifiable {
+        case command(CommandMatch), song(Track), album(Album), artist(Heading), playlist(Playlist), genre(Heading), composer(Heading)
+        var id: AnyHashable {
+            switch self {
+            case .command(let match): match.id
+            case .song(let track): track.id
+            case .album(let album): album.id
+            case .artist(let one): ["artist", one.name]
+            case .playlist(let list): list.id
+            case .genre(let one): ["genre", one.name]
+            case .composer(let one): ["composer", one.name]
+            }
+        }
+        var isCommand: Bool { if case .command = self { true } else { false } }
+    }
+    private struct Group: Identifiable { let id: String; let rows: [Row] }
+    /// What Return does with music.
+    private enum Use { case play, next, last }
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
+    @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    @State private var isIn = false
+    @State private var text = ""
+    @State private var found: SearchResults?
+    /// The words that `found` belongs to. For a few milliseconds they are the words before.
+    @State private var foundFor = ""
+    /// The row the arrow keys went to, for the text it was chosen with.
+    @State private var pick: (text: String, row: AnyHashable)?
+    @State private var caret: TextSelection?
+    /// Return came before the library had answered.
+    @State private var waiting: (text: String, use: Use)?
+
+    /// What belongs to the text at this moment. Keys ask again instead of using what was drawn last,
+    /// because a fast typist is ahead of the screen.
+    private struct Answer {
+        let name: String, groups: [Group], rows: [Row], selected: Row?
+        /// The first row is a command that stands above the music, so it stays first whatever the library finds.
+        let isCertain: Bool
+    }
+    private var picked: AnyHashable? { pick?.text == text ? pick?.row : nil }
+    private var answer: Answer {
+        let matches = CommandSearch(context: app.commandContext, keys: Dictionary(uniqueKeysWithValues: AppCommand.allCases.map { ($0, app.key(of: $0)) })).results(for: text)
+        let name = Self.name(in: matches, text), groups = groups(matches, name), rows = groups.flatMap(\.rows)
+        return Answer(name: name, groups: groups, rows: rows, selected: rows.first { $0.id == picked } ?? rows.first, isCertain: groups.first?.id == "Commands")
+    }
+
+    var body: some View {
+        let answer = answer, (name, groups, rows, selected) = (answer.name, answer.groups, answer.rows, answer.selected)
+        VStack(spacing: 0) {
+            field
+            Rectangle().fill(DS.Ink.line).frame(height: 1)
+            if rows.isEmpty { nothing } else { list(groups, selected) }
+            Rectangle().fill(DS.Ink.line).frame(height: 1)
+            foot(selected)
+        }
+        .frame(width: PanelSize.search)
+        .overlayPanel()
+        .scaleEffect(isIn || isStill ? 1 : 0.97).opacity(isIn ? 1 : 0)
+        .onAppear { withAnimation(DS.Motion.move) { isIn = true } }
+        // A field that is still being shown may refuse the cursor, so it is asked until it has it.
+        .task {
+            for _ in 0..<20 where !isFocused {
+                isFocused = true
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        }
+        .task(id: name) {
+            let new = name.isEmpty ? nil : try? await app.library.search(name, limit: 5)
+            guard !Task.isCancelled else { return }
+            (found, foundFor) = (new, name)
+        }
+        .onChange(of: foundFor) {
+            guard let (words, use) = waiting else { return }
+            waiting = nil
+            let answer = answer
+            if words == text, foundFor == answer.name, let row = answer.selected { run(row, use) }
+        }
+    }
+
+    // MARK: Parts
+
+    private var field: some View {
+        HStack(spacing: DS.Space.m) {
+            Image(systemName: "magnifyingglass").font(DS.Font.search).foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true)
+            TextField("Search", text: $text, selection: $caret, prompt: Text("Music or a command").foregroundStyle(DS.Ink.tertiary))
+                .textFieldStyle(.plain).font(DS.Font.search).foregroundStyle(DS.Ink.primary).tint(scheme.accentColor)
+                .focused($isFocused).autocorrectionDisabled()
+                .onSubmit { submit(.play) }
+                .onKeyPress(.upArrow) { step(-1); return .handled }
+                .onKeyPress(.downArrow) { step(1); return .handled }
+                .onKeyPress(.rightArrow) { caretIsAtEnd && showSelected() ? .handled : .ignored }
+            if !text.isEmpty {
+                Button { text = ""; isFocused = true } label: {
+                    Image(systemName: "xmark.circle.fill").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
+                }.buttonStyle(PressStyle()).accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, DS.Space.l).frame(height: PanelSize.field)
+        .background {
+            // A field doesn't get these as key presses.
+            SwiftUI.Group {
+                Button("Play Next") { submit(.next) }.keyboardShortcut(.return, modifiers: .command)
+                Button("Add to Up Next") { submit(.last) }.keyboardShortcut(.return, modifiers: .option)
+                Button("Clear or Close") { if text.isEmpty { close() } else { text = "" } }.keyboardShortcut(.cancelAction)
+            }.opacity(0).accessibilityHidden(true)
+        }
+    }
+
+    private func list(_ groups: [Group], _ selected: Row?) -> some View {
+        let height = groups.reduce(DS.Space.s * 2) { $0 + Double($1.rows.count) * DS.Size.row + DS.Space.xl }
+        return ScrollViewReader { scroller in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(groups) { group in
+                        Text(group.id).labelStyle().frame(height: DS.Space.xl, alignment: .bottomLeading).padding(.horizontal, DS.Space.m)
+                            .padding(.bottom, 0).accessibilityAddTraits(.isHeader)
+                        ForEach(group.rows) { row in
+                            // Under a finger it is the row that is seen, so there is nothing to wait for.
+                            view(row, isSelected: row.id == selected?.id) { run(row, .play) }
+                        }
+                    }
+                }.padding(DS.Space.s)
+            }
+            .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+            .frame(height: max(120, min(height, PanelSize.results, app.windowSize.height - 290)))
+            .onChange(of: selected?.id) { if let picked { scroller.scrollTo(picked) } }
+        }
+    }
+
+    @ViewBuilder private func view(_ row: Row, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        switch row {
+        case .command(let match):
+            PanelRow(title: match.title, detail: match.detail, isSelected: isSelected, action: action) {
+                SymbolTile(symbol: match.action.symbol, isLit: isSelected)
+            } end: {
+                if match.isActive { Image(systemName: "checkmark").font(DS.Font.strong).foregroundStyle(scheme.accentColor).accessibilityLabel("On") }
+                if let key = match.key { KeyHint(key: key) }
+            }.disabled(!match.isAvailable)
+        case .song(let track):
+            PanelRow(title: track.title, detail: [track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "), isSelected: isSelected, action: action) {
+                CoverArt(cover: track.cover, name: track.coverName, size: .row)
+            } end: {
+                if track.access == .protected { Image(systemName: "lock.fill").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).accessibilityLabel("Apple Music") }
+                Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
+            }
+        case .album(let album):
+            PanelRow(title: album.title, detail: album.artist, isSelected: isSelected, action: action) {
+                CoverArt(cover: album.cover, name: album.coverName, size: .row)
+            } end: { Text(album.year.map(String.init) ?? "").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
+        case .artist(let one), .genre(let one), .composer(let one):
+            PanelRow(title: one.name, detail: Self.count(one.albumCount, "album") + " · " + Self.count(one.trackCount, "song"), isSelected: isSelected, action: action) {
+                CoverArt(cover: one.cover, name: one.name, size: .row)
+            } end: { EmptyView() }
+        case .playlist(let list):
+            PanelRow(title: list.name, detail: Self.count(list.trackCount, "song"), isSelected: isSelected, action: action) {
+                CoverArt(cover: list.covers.first, name: list.name, size: .row)
+            } end: { EmptyView() }
+        }
+    }
+
+    private var nothing: some View {
+        Text("Nothing found. Try an artist, a song, or a command such as “strip left”.")
+            .font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
+            .frame(maxWidth: .infinity, minHeight: DS.Size.row * 2, alignment: .leading).padding(.horizontal, DS.Space.l)
+    }
+
+    private func foot(_ selected: Row?) -> some View {
+        HStack(spacing: DS.Space.n) {
+            if let selected {
+                if selected.isCommand { Text("↩ Run") } else { Text("↩ Play"); Text("⌘↩ Play next"); Text("⌥↩ Add to Up Next"); Text("→ Show") }
+            }
+            Spacer()
+            Text("> Commands only"); Text("esc Close")
+        }
+        .font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(1)
+        .padding(.horizontal, DS.Space.l).frame(height: PanelSize.foot).accessibilityHidden(true)
+    }
+
+    private static func count(_ n: Int, _ word: String) -> String { "\(n.formatted()) \(word)\(n == 1 ? "" : "s")" }
+
+    // MARK: What is found
+
+    /// The words to look up: for "play blue" only "blue", and none for commands alone.
+    private static func name(in matches: [CommandMatch], _ text: String) -> String {
+        for match in matches {
+            switch match.action {
+            case .play(let name), .playNext(let name), .queue(let name), .shuffle(let name), .goTo(let name), .search(let name): return name
+            default: continue
+            }
+        }
+        return ""
+    }
+
+    private func groups(_ matches: [CommandMatch], _ name: String) -> [Group] {
+        // "Search and Commands" is where we are already.
+        let commands = matches.filter { $0.action != .app(.commandSearch) }
+        func rows(_ some: some Sequence<CommandMatch>) -> [Row] { some.map(Row.command) }
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+            var seen = Set<TrackID>()
+            let recent = app.player.queue.history.reversed().lazy.filter { seen.insert($0.track).inserted }.compactMap { app.index[$0.track] }.prefix(5)
+            return [Group(id: "Recently played", rows: recent.map(Row.song)), Group(id: "Suggested", rows: rows(commands.prefix(6)))].filter { !$0.rows.isEmpty }
+        }
+        // Commands that only resemble the text come after the music, so that Return doesn't surprise anybody.
+        let border = commands.firstIndex { if case .search = $0.action { true } else { false } } ?? commands.count
+        let isOnlyCommands = border == commands.count && name.isEmpty
+        var all = [Group(id: "Commands", rows: rows(commands[..<border].prefix(isOnlyCommands ? 100 : 4)))]
+        if !name.isEmpty, let found {
+            all += [Group(id: "Songs", rows: found.tracks.prefix(5).map(Row.song)), Group(id: "Albums", rows: found.albums.filter { !$0.title.isEmpty }.prefix(3).map(Row.album)),
+                    Group(id: "Artists", rows: found.artists.prefix(3).map(Row.artist)), Group(id: "Playlists", rows: found.playlists.prefix(3).map(Row.playlist)),
+                    Group(id: "Genres", rows: found.genres.prefix(2).map(Row.genre)), Group(id: "Composers", rows: found.composers.prefix(2).map(Row.composer))]
+        }
+        if border < commands.count { all.append(Group(id: "Similar commands", rows: rows(commands[(border + 1)...].prefix(4)))) }
+        return all.filter { !$0.rows.isEmpty }
+    }
+
+    // MARK: Keys
+
+    private func step(_ by: Int) {
+        let answer = answer, rows = answer.rows
+        guard !rows.isEmpty else { return }
+        let at = rows.firstIndex { $0.id == answer.selected?.id } ?? 0
+        pick = (text, rows[min(max(at + by, 0), rows.count - 1)].id)
+    }
+
+    private var caretIsAtEnd: Bool {
+        guard case .selection(let range)? = caret?.indices else { return true }
+        return range.isEmpty && range.upperBound == text.endIndex
+    }
+
+    private func submit(_ use: Use) {
+        let answer = answer
+        // Nobody wants a song that was found for the words before.
+        if foundFor != answer.name, picked == nil, !answer.isCertain { waiting = (text, use); return }
+        if let row = answer.selected { run(row, use) }
+    }
+
+    private func close() {
+        // The field lets go first. Otherwise Undo would undo the typing.
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        withAnimation(DS.Motion.move) { app.panel = nil }
+    }
+
+    private func run(_ row: Row, _ use: Use) {
+        if case .command(let match) = row {
+            guard match.isAvailable else { return }
+            close()
+            return app.perform(match.action)
+        }
+        close()
+        if case .song(let track) = row {
+            switch use {
+            case .play: app.playInAlbum(track)
+            case .next: app.playNext([track])
+            case .last: app.playLast([track])
+            }
+            return
+        }
+        guard let place = place(row) else { return }
+        Task { [app] in
+            guard let (songs, source) = await app.songs(in: place), !songs.isEmpty else { return app.say("There are no songs here.") }
+            switch use {
+            case .play: app.play(songs, from: source, at: 0)
+            case .next: app.playNext(songs)
+            case .last: app.playLast(songs)
+            }
+        }
+    }
+
+    private func place(_ row: Row) -> Place? {
+        switch row {
+        case .command: nil
+        case .song(let track): .album(track.albumID)
+        case .album(let album): .album(album.id)
+        case .artist(let one): .artist(one.name)
+        case .playlist(let list): .playlist(list.id)
+        case .genre(let one): .genre(one.name)
+        case .composer(let one): .composer(one.name)
+        }
+    }
+
+    private func showSelected() -> Bool {
+        let answer = answer
+        guard foundFor == answer.name, let row = answer.selected, let place = place(row) else { return false }
+        close()
+        app.open(place)
+        return true
+    }
+}

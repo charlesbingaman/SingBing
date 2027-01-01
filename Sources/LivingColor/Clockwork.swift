@@ -1,0 +1,199 @@
+import Foundation
+import Shared
+import simd
+
+/// Turns the song's place and the settings into the numbers the picture is drawn from. No graphics and no
+/// clock of its own, so it can be tested. Everything in it moves smoothly: nothing may flash.
+struct Clockwork {
+    /// The character of the motion. The analysis names no genre or mood, so the tag and the measurements decide.
+    enum Character { case stillWater, tide, pulse }
+
+    /// What one picture needs.
+    struct Frame: Equatable {
+        /// Runs on with the music, in radians. Never jumps, also not when the song does.
+        var drift = 0.0
+        /// Beats since the song began, with the part of the current one. 0 without a clear beat.
+        var beat = 0.0
+        /// How strongly rings and swells may follow the beat.
+        var beatPower: Float = 0
+        /// The whole field's brightness beside 1.
+        var lift: Float = 0
+        var kick: Float = 0, snare: Float = 0, loudness: Float = 0.5, bass: Float = 0, vocals: Float = 0
+        /// Eight parts of the sound, low to high, 0 to 1.
+        var bands = SIMD8<Float>(repeating: 0)
+        var ground = SIMD3<Float>(), field1 = SIMD3<Float>(), field2 = SIMD3<Float>(), accent = SIMD3<Float>()
+    }
+
+    private(set) var frame = Frame()
+    /// Nothing will change until something new arrives, so drawing can stop.
+    private(set) var isSettled = false
+
+    private var rate = 0.0
+    private var turn = 0.0
+    private var from: [Oklab] = [], to: [Oklab] = [], fade = 1.0
+    private var target: (scheme: Scheme, black: Bool)?
+
+    /// Seconds a change of scheme takes.
+    static let crossfade = 1.4
+
+    /// - Parameters:
+    ///   - time: the place in the song, in seconds.
+    ///   - elapsed: seconds since the last picture.
+    ///   - levels: what is heard, if the player says so.
+    mutating func step(_ input: LivingInput, time: Double, elapsed: Double, levels: [Float]?, isStill: Bool) {
+        let elapsed = min(0.1, max(0, elapsed)), before = frame
+        let moves = input.isPlaying && !isStill
+        let strength = Float(min(1, max(0, input.strength)) / 0.55), analysis = input.analysis
+        let song = analysis.flatMap { moves ? Place($0, at: time) : nil }
+
+        // Drift: one slow turn every eight bars at the standard speed.
+        let tempo = input.drivers.contains(.tempo) ? min(190, max(50, analysis?.tempo ?? input.taggedTempo ?? 84)) : 84
+        let manner = input.drivers.contains(.songType) ? Self.character(genre: input.genre, analysis: analysis) : .tide
+        let pace = switch manner { case .stillWater: 0.6; case .tide: 1.0; case .pulse: 1.2 }
+        let wanted = moves ? 2 * .pi / (32 * 60 / tempo) * pace * min(1, max(0, input.speed)) / 0.45 : 0
+        rate = Self.near(rate, wanted, elapsed, 0.6)
+        if wanted == 0 && rate < 0.002 { rate = 0 }
+        frame.drift += rate * elapsed
+
+        // Beats, only as far as they can be trusted.
+        var power: Float = 0
+        if let song, let analysis, input.drivers.contains(.beat), song.beat != nil {
+            power = min(1, analysis.beatTrust * 1.3) * min(1.3, strength) * (manner == .stillWater ? 0.5 : manner == .tide ? 0.8 : 1)
+        }
+        frame.beatPower = Self.near(frame.beatPower, power, elapsed, 0.3)
+        let beat = song?.beat ?? 0, phase = Float(beat - beat.rounded(.down))
+        if song?.beat != nil { frame.beat = beat }
+        let plays = input.drivers.contains(.instruments)
+        let drums = plays ? song?.activity(.drums) ?? 0 : 0.5
+        let hit = frame.beatPower * exp(-phase * 4) * (0.35 + 0.65 * min(1, drums * 1.5))
+        frame.kick = Self.pulse(frame.kick, hit, elapsed)
+        frame.snare = Self.pulse(frame.snare, Int(beat) % 2 == 1 ? hit * 0.8 : 0, elapsed)
+        // Once a bar, 2 to 5 percent, as a slow swell.
+        let swell = Float(song?.bar.map { 0.5 - 0.5 * cos(2 * .pi * $0) } ?? 0)
+        frame.lift = Self.near(frame.lift, swell * min(0.05, 0.035 * frame.beatPower), elapsed, 0.08)
+
+        let loud = input.drivers.contains(.loudness) ? song.flatMap { analysis?.loudness?.value(at: $0.time) } ?? 0.5 : 0.5
+        frame.loudness = Self.near(frame.loudness, moves ? loud : 0.5, elapsed, 0.5)
+        frame.bass = Self.near(frame.bass, plays ? song?.activity(.bass) ?? 0 : 0, elapsed, 0.3)
+        frame.vocals = Self.near(frame.vocals, plays ? song?.activity(.vocals) ?? 0 : 0, elapsed, 0.3)
+        frame.bands = Self.bands(moves ? levels : nil, frame, before.bands, elapsed, moves: moves)
+
+        color(input, section: moves && input.drivers.contains(.sections) ? song?.section : nil, strength: Double(strength), elapsed: elapsed, isStill: isStill)
+        isSettled = !moves && rate == 0 && fade >= 1 && Self.isClose(before, frame)
+    }
+
+    // MARK: Color
+
+    private mutating func color(_ input: LivingInput, section: Int?, strength: Double, elapsed: Double, isStill: Bool) {
+        if target?.scheme != input.scheme || target?.black != input.blackGround {
+            from = target == nil ? [] : mixed
+            let scheme = input.scheme
+            to = [input.blackGround ? SIMD3() : scheme.ground, scheme.field1, scheme.field2, scheme.accent].map { Oklab(srgb: SIMD3<Double>($0)) }
+            fade = from.isEmpty ? 1 : 0
+            target = (scheme, input.blackGround)
+        }
+        fade = min(1, fade + elapsed / Self.crossfade)
+        // The sections have no names, so the scheme turns a little at each and comes back at every other one.
+        var wanted = section.map { [0, 13, 0, -11][$0 % 4] * min(1.3, strength) } ?? (isStill ? 0 : turn)
+        if section == nil && !input.drivers.contains(.sections) { wanted = 0 }
+        turn = Self.near(turn, wanted, elapsed, 1.2)
+        let colors = mixed.enumerated().map { index, color in
+            index == 1 || index == 2 ? Oklab(l: color.l, chroma: color.chroma, hue: color.hue + turn).srgb : color.srgb
+        }
+        (frame.ground, frame.field1, frame.field2, frame.accent) = (colors[0], colors[1], colors[2], colors[3])
+    }
+
+    private var mixed: [Oklab] {
+        guard fade < 1 else { return to }
+        let part = fade * fade * (3 - 2 * fade)
+        return zip(from, to).map { Oklab(l: $0.l + ($1.l - $0.l) * part, a: $0.a + ($1.a - $0.a) * part, b: $0.b + ($1.b - $0.b) * part) }
+    }
+
+    // MARK: Sound
+
+    private static func bands(_ levels: [Float]?, _ frame: Frame, _ before: SIMD8<Float>, _ elapsed: Double, moves: Bool) -> SIMD8<Float> {
+        var wanted = SIMD8<Float>(repeating: 0)
+        if let levels, levels.count >= 8 {
+            for band in 0..<8 {
+                let part = levels[(band * levels.count / 8)..<((band + 1) * levels.count / 8)]
+                let level = part.reduce(0, +) / Float(part.count)
+                wanted[band] = min(1, max(0, (level - 0.25) / 0.6))
+            }
+        } else if moves {
+            // Without the sound itself, slow waves, and what the analysis knows.
+            for band in 0..<8 {
+                let wave = Float(0.5 + 0.5 * sin(frame.drift * (1.3 + 0.37 * Double(band)) + Double(band) * 2.1))
+                wanted[band] = (0.2 + 0.35 * wave) * (0.5 + 0.5 * frame.loudness)
+            }
+            wanted[0] = max(wanted[0], frame.kick)
+            wanted[1] = max(wanted[1], frame.bass * 0.6)
+            wanted[3] = max(wanted[3], frame.vocals * 0.6)
+            wanted[5] = max(wanted[5], frame.snare)
+        }
+        var result = before
+        for band in 0..<8 { result[band] = pulse(before[band], wanted[band], elapsed) }
+        return result
+    }
+
+    static func character(genre: String, analysis: SongAnalysis?) -> Character {
+        let genre = genre.folded
+        func has(_ words: [String]) -> Bool { words.contains(where: genre.contains) }
+        if let analysis, let drums = analysis.activity[.drums]?.values, !drums.isEmpty {
+            let share = drums.reduce(0, +) / Float(drums.count)
+            if share < 0.1 { return .stillWater }
+            return share > 0.3 && analysis.beatTrust > 0.5 && (analysis.tempo ?? 0) >= 100 ? .pulse : .tide
+        }
+        if has(["ambient", "classical", "new age", "slack key"]) { return .stillWater }
+        return has(["electro", "dance", "metal", "punk", "hip", "house", "techno"]) ? .pulse : .tide
+    }
+
+    // MARK: Smoothing
+
+    /// Comes closer in about `span` seconds, whatever the frame rate.
+    private static func near(_ value: Double, _ goal: Double, _ elapsed: Double, _ span: Double) -> Double { value + (goal - value) * (1 - exp(-elapsed / span)) }
+    private static func near(_ value: Float, _ goal: Float, _ elapsed: Double, _ span: Double) -> Float { Float(near(Double(value), Double(goal), elapsed, span)) }
+    /// Rises in a few hundredths of a second and falls slowly.
+    private static func pulse(_ value: Float, _ goal: Float, _ elapsed: Double) -> Float { near(value, goal, elapsed, goal > value ? 0.035 : 0.22) }
+
+    private static func isClose(_ one: Frame, _ two: Frame) -> Bool {
+        let small: Float = 0.0005
+        return abs(one.beatPower - two.beatPower) < small && abs(one.kick - two.kick) < small && abs(one.snare - two.snare) < small
+            && abs(one.lift - two.lift) < small && abs(one.loudness - two.loudness) < small && abs(one.bass - two.bass) < small
+            && abs(one.vocals - two.vocals) < small && simd_reduce_max(simd_abs(one.bands - two.bands)) < small
+            && one.field1 == two.field1 && one.accent == two.accent && one.ground == two.ground && one.field2 == two.field2
+    }
+}
+
+/// The place in the song's beats, bars and sections.
+private struct Place {
+    let time: Double
+    let beat: Double?
+    /// 0 to 1 within the bar.
+    let bar: Double?
+    let section: Int?
+    private let analysis: SongAnalysis
+
+    init(_ analysis: SongAnalysis, at time: Double) {
+        (self.analysis, self.time) = (analysis, time)
+        beat = Self.place(time, analysis.beats)
+        bar = Self.place(time, analysis.bars).map { $0 - $0.rounded(.down) }
+        section = Self.last(analysis.sections.count) { analysis.sections[$0].start <= time }
+    }
+
+    func activity(_ instrument: SongAnalysis.Instrument) -> Float { analysis.activity[instrument]?.value(at: time) ?? 0 }
+
+    /// The index of the last mark with the part of the way to the next. Nil outside the marks.
+    private static func place(_ time: Double, _ marks: [Double]) -> Double? {
+        guard let index = last(marks.count, { marks[$0] <= time }), index + 1 < marks.count, marks[index + 1] > marks[index] else { return nil }
+        return Double(index) + (time - marks[index]) / (marks[index + 1] - marks[index])
+    }
+
+    private static func last(_ count: Int, _ holds: (Int) -> Bool) -> Int? {
+        var (low, high) = (0, count)
+        while low < high {
+            let middle = (low + high) / 2
+            if holds(middle) { low = middle + 1 } else { high = middle }
+        }
+        return low > 0 ? low - 1 : nil
+    }
+}

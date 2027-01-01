@@ -1,0 +1,57 @@
+# Builds SingBing and tests it on GitHub's own Macs, with invented music only.
+# Standard runners only: they are free for public repositories. Never use the -large or -xlarge ones, which cost money.
+name: Mac
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app
+jobs:
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      # Written to a file, and every one of the ten groups of tests has to say that it passed.
+      - run: |
+          set -o pipefail
+          ./test.sh > tests.txt 2>&1 || { grep -vE "^\[|started" tests.txt | tail -150; exit 1; }
+          grep -E "Test run with" tests.txt
+          [ "$(grep -cE 'Test run with .* passed' tests.txt)" -eq "$(grep -c 'Test run started' tests.txt)" ]
+          [ "$(grep -cE 'Test run with .* passed' tests.txt)" -ge 10 ]
+  screen:
+    name: The app in its window
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Build the app
+        run: SINGBING_SIGNATURE=- scripts/make-app.sh
+      - name: Use it
+        run: |
+          set -o pipefail
+          system_profiler SPAudioDataType SPDisplaysDataType
+          swiftc scripts/drive.swift -o "$RUNNER_TEMP/drive"
+          screencapture -v -V 150 pictures.mov >/dev/null 2>&1 &
+          "$RUNNER_TEMP/drive" dist/SingBing.app pictures 2>&1 | tee result.txt
+      - name: Keep what went wrong
+        if: always()
+        run: |
+          mkdir -p pictures; cp result.txt pictures.mov pictures/ 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/*SingBing* ~/Library/Logs/DiagnosticReports/*Measurer* pictures/ 2>/dev/null || true
+          log show --last 10m --predicate 'process == "SingBing" AND messageType >= 16' --style compact 2>/dev/null | tail -100 > pictures/log.txt || true
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 7

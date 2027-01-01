@@ -1,0 +1,156 @@
+import Foundation
+
+public enum CommandMenu: String, CaseIterable, Codable, Sendable {
+    case app = "SingBing", file = "File", edit = "Edit", view = "View", controls = "Controls", library = "Library", window = "Window", help = "Help"
+}
+
+/// Everything the app can be told to do without naming a song. Menus, keys, Command+K and help all read this one list.
+/// The raw values are stored with changed shortcuts, so they never change.
+public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
+    case settings
+    case chooseFolder, rescan, newPlaylist
+    case commandSearch, undoQueue, redoQueue, clearUpNext
+    case showLibrary, showPlaylists, showNowPlaying, toggleQueue, toggleAppearance
+    case layoutReading, layoutStage, layoutParty
+    case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, fullScreenVisualizer
+    case presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
+    case stripBottom, stripTop, stripLeft, stripRight
+    case playPause, next, previous, back10, forward10, playAlbumAgain
+    case volumeUp, volumeDown, mute
+    case shuffleOff, shuffleSongs, shuffleAlbums, shuffleSpaced
+    case repeatOff, repeatAll, repeatOne
+    case stopAfterSong, stopAfterAlbum
+    case sleep15, sleep30, sleep60, sleepOff
+    case favorite, addToPlaylist, goToAlbum, goToArtist
+    case miniPlayer
+    case help, allShortcuts
+
+    public var id: String { rawValue }
+    public var title: String { info.title }
+    public var menu: CommandMenu { info.menu }
+    public var defaultKey: KeyPress? { info.key }
+    /// Other words people may type for it.
+    public var searchWords: String { info.words }
+    /// What it does, in one sentence.
+    public var explanation: String { info.help }
+
+    struct Info {
+        var title: String, menu: CommandMenu, key: KeyPress?, words: String, help: String
+        init(_ title: String, _ menu: CommandMenu, _ key: KeyPress? = nil, _ words: String, _ help: String) {
+            (self.title, self.menu, self.key, self.words, self.help) = (title, menu, key, words, help)
+        }
+    }
+
+    /// A switch, so that a new command can't be left without its words.
+    var info: Info {
+        switch self {
+        case .settings: Info("Settings…", .app, .init(",", .command), "open go preferences options configure", "Opens the settings.")
+        case .chooseFolder: Info("Choose Music Folder…", .file, .init("o", .command), "open directory location library source", "Picks the folder SingBing plays from, which is only ever read.")
+        case .rescan: Info("Look for New Music", .file, .init("r", .command), "rescan refresh reload update scan sync library", "Checks the music folder for new, changed and missing songs.")
+        case .newPlaylist: Info("New Playlist", .file, .init("n", .command), "create make add list", "Makes an empty playlist and lets you name it.")
+        case .commandSearch: Info("Search and Commands", .edit, .init("k", .command), "find command palette spotlight", "Opens the search field, which finds music and runs every command.")
+        case .undoQueue: Info("Undo Queue Change", .edit, .init("z", .command), "revert back restore mistake", "Takes back the last change to the queue.")
+        case .redoQueue: Info("Redo Queue Change", .edit, .init("z", [.command, .shift]), "repeat again restore", "Brings back the queue change you just undid.")
+        case .clearUpNext: Info("Clear Up Next", .edit, .init(.delete, [.command, .shift]), "empty remove delete queue", "Removes the songs you added to the queue, and leaves the rest of the album.")
+        case .showLibrary: Info("Library", .view, .init("1", .command), "open go show page albums artists songs genres browse", "Shows your albums, artists, songs, genres and composers.")
+        case .showPlaylists: Info("Playlists", .view, .init("2", .command), "open go show page lists", "Shows your playlists.")
+        case .showNowPlaying: Info("Now Playing", .view, .init("3", .command), "open go show page current song cover lyrics cards", "Shows the playing song with its cover, cards and queue.")
+        case .toggleQueue: Info("Show Queue", .view, .init("q"), "hide toggle up next list side panel", "Shows or hides the queue beside the page.")
+        case .toggleAppearance: Info("Show Appearance", .view, .init("a", [.command, .option]), "hide toggle panel colors look theme design customize", "Opens or closes the panel for colors, motion, gaps and the strip.")
+        case .layoutReading: Info("Reading Layout", .view, .init("1", [.command, .option]), "cards lyrics text arrangement", "Shows the cover, the lyrics with the credits, and the queue in Now Playing.")
+        case .layoutStage: Info("Stage Layout", .view, .init("2", [.command, .option]), "cards cover picture arrangement", "Fills Now Playing with the visualizer, with the title and one line of the lyrics.")
+        case .layoutParty: Info("Party Layout", .view, .init("3", [.command, .option]), "cards queue friends arrangement", "Shows the cover, a large queue, the visualizer and a clock in Now Playing.")
+        case .visualizerOff: Info("Visualizer Off", .view, .init("0", [.command, .control]), "none hide stop viz effects animation", "Turns the visualizer off, which saves battery.")
+        case .visualizerHalftone: Info("Halftone Visualizer", .view, .init("1", [.command, .control]), "dots viz effects animation", "Draws the music as a field of dots that grow and shrink.")
+        case .visualizerRibbons: Info("Ribbons Visualizer", .view, .init("2", [.command, .control]), "waves bands viz effects animation", "Draws the music as flowing ribbons.")
+        case .visualizerContour: Info("Contour Visualizer", .view, .init("3", [.command, .control]), "lines map viz effects animation", "Draws the music as drifting contour lines, like a map.")
+        case .fullScreenVisualizer: Info("Full-Screen Visualizer", .view, .init("f", [.command, .shift]), "fullscreen whole big viz effects animation", "Fills the whole screen with the visualizer, or ends that.")
+        case .presetCalm: Info("Calm Colors", .view, nil, "preset quiet slow soft relaxed appearance motion", "Sets the colors to soft tones and slow movement.")
+        case .presetStandard: Info("Standard Colors", .view, nil, "preset default normal reset appearance motion", "Sets the colors and their movement back to the normal mix.")
+        case .presetVivid: Info("Vivid Colors", .view, nil, "preset bright strong bold lively appearance motion", "Sets the colors to strong tones that follow the music closely.")
+        case .presetStill: Info("Still Colors", .view, nil, "preset static frozen none reduce appearance motion", "Keeps the album's colors and stops their movement.")
+        case .anotherPairing: Info("Another Color Pairing", .view, .init("p", [.command, .option]), "palette scheme album change new different shuffle theme", "Tries another set of colors for the playing album and remembers it.")
+        case .stripBottom: Info("Controls at the Bottom", .view, .init(.down, [.command, .control]), "strip bar move position edge player", "Puts the control strip along the bottom edge.")
+        case .stripTop: Info("Controls at the Top", .view, .init(.up, [.command, .control]), "strip bar move position edge player", "Puts the control strip along the top edge.")
+        case .stripLeft: Info("Controls on the Left", .view, .init(.left, [.command, .control]), "strip bar move position edge player side", "Puts the control strip upright along the left edge.")
+        case .stripRight: Info("Controls on the Right", .view, .init(.right, [.command, .control]), "strip bar move position edge player side", "Puts the control strip upright along the right edge.")
+        case .playPause: Info("Play", .controls, .init(.space), "pause resume start stop toggle", "Starts the music or pauses it.")
+        case .next: Info("Next Song", .controls, .init(.right, .command), "play skip forward track", "Goes to the next song in the queue.")
+        case .previous: Info("Previous Song", .controls, .init(.left, .command), "last back restart track", "Goes back to the start of the song, or to the song before it.")
+        case .back10: Info("Back 10 Seconds", .controls, .init(.left), "rewind seek jump", "Jumps back 10 seconds.")
+        case .forward10: Info("Forward 10 Seconds", .controls, .init(.right), "fast seek jump ahead skip", "Jumps ahead 10 seconds.")
+        case .playAlbumAgain: Info("Play the Album Again", .controls, .init("r", [.command, .option]), "replay restart repeat record beginning", "Starts the playing album from its first song.")
+        case .volumeUp: Info("Volume Up", .controls, .init(.up, .command), "louder increase raise sound", "Makes the music a little louder.")
+        case .volumeDown: Info("Volume Down", .controls, .init(.down, .command), "quieter softer decrease lower sound", "Makes the music a little quieter.")
+        case .mute: Info("Mute", .controls, .init(.down, [.command, .option]), "unmute silence silent sound off quiet", "Silences the music, or brings back the earlier volume.")
+        case .shuffleOff: Info("Shuffle Off", .controls, nil, "no unshuffle order normal random", "Brings back the order the songs had before shuffling.")
+        case .shuffleSongs: Info("Shuffle Songs", .controls, .init("s", [.command, .shift]), "random mix on", "Plays the remaining songs in random order.")
+        case .shuffleAlbums: Info("Shuffle Albums", .controls, nil, "random mix records whole", "Plays whole albums in random order, each from first song to last.")
+        case .shuffleSpaced: Info("Shuffle Spaced", .controls, nil, "random mix artists apart spread smart", "Plays in random order and keeps songs by the same artist apart.")
+        case .repeatOff: Info("Repeat Off", .controls, nil, "no loop end once", "Stops when the queue has ended.")
+        case .repeatAll: Info("Repeat All", .controls, nil, "loop queue on again", "Starts the queue over when it has ended.")
+        case .repeatOne: Info("Repeat One", .controls, nil, "loop song same track again on", "Plays the same song over and over.")
+        case .stopAfterSong: Info("Stop After This Song", .controls, .init("s", [.command, .option]), "end pause current track finish", "Stops the music when the playing song has ended.")
+        case .stopAfterAlbum: Info("Stop After This Album", .controls, .init("s", [.command, .option, .shift]), "end pause current record finish", "Stops the music when the playing album has ended.")
+        case .sleep15: Info("Sleep Timer: 15 Minutes", .controls, nil, "bed night stop", "Stops the music in 15 minutes.")
+        case .sleep30: Info("Sleep Timer: 30 Minutes", .controls, nil, "bed night stop half hour", "Stops the music in 30 minutes.")
+        case .sleep60: Info("Sleep Timer: 1 Hour", .controls, nil, "bed night stop 60 minutes", "Stops the music in an hour.")
+        case .sleepOff: Info("Sleep Timer Off", .controls, nil, "cancel end bed night stop", "Cancels the sleep timer, so the music plays on.")
+        case .favorite: Info("Add to Favorites", .library, .init("f"), "favorite favourite love like heart star remove", "Marks the playing song as a favorite, or takes the mark away.")
+        case .addToPlaylist: Info("Add to Playlist…", .library, .init("p", [.command, .shift]), "put save current playing song list", "Puts the playing song into a playlist you choose.")
+        case .goToAlbum: Info("Go to Playing Album", .library, .init("l", .command), "show open current record", "Opens the album of the playing song in the library.")
+        case .goToArtist: Info("Go to Playing Artist", .library, .init("l", [.command, .shift]), "show open current band singer", "Opens the artist of the playing song in the library.")
+        case .miniPlayer: Info("Mini Player", .window, .init("m", [.command, .shift]), "small compact little window", "Opens or closes a small player that floats above the other windows.")
+        case .help: Info("SingBing Help", .help, .init("/", [.command, .option]), "manual guide how instructions support", "Opens the manual, which can be searched.")
+        case .allShortcuts: Info("All Keyboard Shortcuts", .help, .init("/", .command), "keys hotkeys list cheat sheet", "Shows every command with its key.")
+        }
+    }
+}
+
+/// What the search and the menus need to know about the app at this moment.
+public struct CommandContext: Hashable, Sendable {
+    public var isPlaying = false
+    /// A song is loaded, playing or paused.
+    public var hasSong = false
+    /// The loaded song belongs to an album.
+    public var hasAlbum = false
+    public var hasFolder = true
+    /// Songs the person added to the queue.
+    public var upNextCount = 0
+    public var canUndo = false
+    public var canRedo = false
+    /// What is on or chosen right now: the page, the layout, the strip's edge, shuffle, repeat, a running sleep timer,
+    /// the shown queue, mute, favorite. Menus put a check mark on these.
+    public var active: Set<AppCommand> = []
+    public init() {}
+
+    public func isActive(_ command: AppCommand) -> Bool { active.contains(command) }
+
+    public func isAvailable(_ command: AppCommand) -> Bool {
+        switch command {
+        case .next, .previous, .back10, .forward10, .stopAfterSong, .favorite, .addToPlaylist, .goToArtist: hasSong
+        case .playAlbumAgain, .goToAlbum, .stopAfterAlbum, .anotherPairing: hasSong && hasAlbum
+        case .sleep15, .sleep30, .sleep60: hasSong
+        case .sleepOff: !active.isDisjoint(with: [.sleep15, .sleep30, .sleep60, .sleepOff])
+        case .playPause, .rescan: hasFolder
+        case .clearUpNext: upNextCount > 0
+        case .undoQueue: canUndo
+        case .redoQueue: canRedo
+        default: true
+        }
+    }
+
+    /// The name that says what happens now, such as "Pause" while music plays.
+    public func title(of command: AppCommand) -> String {
+        switch command {
+        case .playPause where isPlaying: "Pause"
+        case .toggleQueue where isActive(command): "Hide Queue"
+        case .toggleAppearance where isActive(command): "Hide Appearance"
+        case .mute where isActive(command): "Unmute"
+        case .favorite where isActive(command): "Remove from Favorites"
+        case .fullScreenVisualizer where isActive(command): "End Full-Screen Visualizer"
+        case .miniPlayer where isActive(command): "Close Mini Player"
+        default: command.title
+        }
+    }
+}

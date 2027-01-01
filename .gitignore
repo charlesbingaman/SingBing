@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+build/
+dist/
+*.xcuserstate
+xcuserdata/
+.claude/settings.local.json
+.claude/worktrees/
+# Notes that stay on this Mac.
+/CLAUDE.md
+/.claude/
+/.private/
+/docs/claude/
+/docs/DIRECTION.md
+/docs/INTERFACE.md
+/docs/OPEN.md

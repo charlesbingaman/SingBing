@@ -1,0 +1,97 @@
+import Commands
+import SwiftUI
+
+/// The menu bar, drawn from the one list of commands.
+struct AppMenus: SwiftUI.Commands {
+    let app: AppModel
+    private static let fileGroups: [[AppCommand]] = [[.chooseFolder, .rescan], [.newPlaylist]]
+
+    var body: some SwiftUI.Commands {
+        CommandGroup(replacing: .newItem) { MenuItems(app: app, groups: Self.fileGroups) }
+        CommandGroup(replacing: .undoRedo) { MenuItems(app: app, groups: [[.undoQueue, .redoQueue], [.clearUpNext]]) }
+        CommandGroup(after: .textEditing) { MenuItems(app: app, groups: [[.commandSearch]]) }
+        CommandGroup(before: .toolbar) {
+            MenuItems(app: app, groups: [[.showLibrary, .showPlaylists, .showNowPlaying], [.toggleQueue, .toggleAppearance]])
+            Menu("Layout") { MenuItems(app: app, groups: [[.layoutReading, .layoutStage, .layoutParty]]) }
+            Menu("Visualizer") { MenuItems(app: app, groups: [[.visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour], [.fullScreenVisualizer]]) }
+            Menu("Colors") { MenuItems(app: app, groups: [[.presetCalm, .presetStandard, .presetVivid, .presetStill], [.anotherPairing]]) }
+            Menu("Control Strip") { MenuItems(app: app, groups: [[.stripBottom, .stripTop, .stripLeft, .stripRight]]) }
+            Divider()
+        }
+        CommandMenu("Controls") {
+            MenuItems(app: app, groups: [[.playPause, .next, .previous, .back10, .forward10, .playAlbumAgain], [.volumeUp, .volumeDown, .mute]])
+            Divider()
+            Menu("Shuffle") { MenuItems(app: app, groups: [[.shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced]]) }
+            Menu("Repeat") { MenuItems(app: app, groups: [[.repeatOff, .repeatAll, .repeatOne]]) }
+            MenuItems(app: app, groups: [[.stopAfterSong, .stopAfterAlbum]])
+            Divider()
+            Menu("Sleep Timer") { MenuItems(app: app, groups: [[.sleep15, .sleep30, .sleep60], [.sleepOff]]) }
+            OutputMenu(app: app)
+        }
+        CommandMenu("Library") { MenuItems(app: app, groups: [[.favorite, .addToPlaylist], [.goToAlbum, .goToArtist]]) }
+        CommandGroup(before: .windowArrangement) { MenuItems(app: app, groups: [[.miniPlayer]]) }
+        CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts]]) }
+    }
+}
+
+struct OutputMenu: View {
+    let app: AppModel
+    var body: some View {
+        Menu("Play On") {
+            Toggle("The Mac's Choice", isOn: Binding { app.player.output == nil } set: { _ in app.player.output = nil })
+            Divider()
+            ForEach(app.devices.all) { device in
+                Toggle(device.name, isOn: Binding { app.player.output == device.id } set: { _ in app.player.output = device.id })
+            }
+        }
+    }
+}
+
+struct MenuItems: View {
+    let app: AppModel
+    let groups: [[AppCommand]]
+    var body: some View {
+        let context = app.commandContext
+        ForEach(Array(groups.enumerated()), id: \.offset) { i, group in
+            if i > 0 { Divider() }
+            ForEach(group) { command in
+                let key = app.key(of: command)
+                Group {
+                    if context.isActive(command), !Self.renamed.contains(command) {
+                        Toggle(context.title(of: command), isOn: Binding { true } set: { _ in app.perform(command) })
+                    } else {
+                        Button(context.title(of: command)) { app.perform(command) }
+                    }
+                }
+                // Keys without Command are answered by Keys, so that text fields still get them.
+                .keyboardShortcut(key.flatMap { $0.yieldsToTyping ? nil : $0.shortcut })
+                .disabled(!context.isAvailable(command))
+            }
+        }
+    }
+    /// Their titles say already what is on.
+    private static let renamed: Set<AppCommand> = [.toggleQueue, .toggleAppearance, .mute, .favorite, .fullScreenVisualizer, .miniPlayer]
+}
+
+extension KeyPress {
+    var shortcut: KeyboardShortcut? {
+        let equivalent: KeyEquivalent = switch key {
+        case .character(let c): KeyEquivalent(c.first ?? " ")
+        case .space: .space
+        case .left: .leftArrow
+        case .right: .rightArrow
+        case .up: .upArrow
+        case .down: .downArrow
+        case .enter: .return
+        case .escape: .escape
+        case .tab: .tab
+        case .delete: .delete
+        }
+        var flags: EventModifiers = []
+        if modifiers.contains(.command) { flags.insert(.command) }
+        if modifiers.contains(.shift) { flags.insert(.shift) }
+        if modifiers.contains(.option) { flags.insert(.option) }
+        if modifiers.contains(.control) { flags.insert(.control) }
+        return KeyboardShortcut(equivalent, modifiers: flags)
+    }
+}

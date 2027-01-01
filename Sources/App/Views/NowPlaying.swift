@@ -1,0 +1,293 @@
+import LivingColor
+import MusicLibrary
+import Playback
+import Shared
+import SwiftUI
+
+struct NowPlayingPage: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        if app.player.current == nil { Nothing() } else {
+            GeometryReader { space in
+                switch app.settings.choices.layout {
+                case .reading: reading(space.size)
+                case .stage: stage(space.size)
+                case .party: party(space.size)
+                }
+            }
+        }
+    }
+
+    private func reading(_ size: CGSize) -> some View {
+        let isNarrow = size.width < 900
+        let side = min(DS.Size.stageCover, size.width * (isNarrow ? 0.22 : 0.26), size.height * 0.62, max(140, size.height - 215))
+        return HStack(alignment: .top, spacing: DS.Space.l) {
+            VStack(alignment: .leading, spacing: DS.Space.n) {
+                LargeCover().frame(width: side, height: side)
+                SongTitle(font: side < 360 ? DS.Font.titleCard : DS.Font.title)
+                ViewThatFits(in: .vertical) { FactsView(); Color.clear.frame(height: 0) }
+                Spacer(minLength: 0)
+            }.frame(width: side, alignment: .leading)
+            VStack(spacing: DS.Space.l) {
+                WordsCard(isSmall: isNarrow)
+                if !app.now.credits.isEmpty, size.height > 560 { CreditsCard() }
+            }.frame(maxWidth: .infinity)
+            if app.queueIsShown { QueueList().padding(DS.Space.n).glassPanel().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
+        }
+    }
+
+    private func stage(_ size: CGSize) -> some View {
+        HStack(alignment: .bottom, spacing: DS.Space.l) {
+            VStack(alignment: .leading, spacing: DS.Space.n) {
+                Spacer()
+                LyricLine().frame(maxWidth: size.width * 0.6, alignment: .leading)
+                SongTitle(font: DS.Font.stage)
+            }
+            .shadow(color: .black.opacity(0.6), radius: 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(DS.Space.s)
+            if app.queueIsShown { QueueList().padding(DS.Space.n).glassPanel().frame(width: max(340, size.width * 0.27)) }
+        }
+    }
+
+    private func party(_ size: CGSize) -> some View {
+        let side = min(size.width * 0.34, size.height * 0.72)
+        return HStack(alignment: .top, spacing: DS.Space.l) {
+            VStack(alignment: .leading, spacing: DS.Space.n) {
+                LargeCover().frame(width: side, height: side)
+                SongTitle(font: DS.Font.title)
+                Spacer(minLength: 0)
+            }.frame(width: side, alignment: .leading)
+            if app.queueIsShown { QueueList(showsHistory: false).padding(DS.Space.n).glassPanel().frame(maxWidth: .infinity) }
+            VStack(spacing: DS.Space.l) {
+                VisualizerCard()
+                TimelineView(.everyMinute) { time in
+                    Text(time.date.formatted(date: .omitted, time: .shortened)).font(DS.Font.title).foregroundStyle(DS.Ink.primary)
+                        .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading).padding(.horizontal, DS.Space.l)
+                }.glassPanel()
+            }.frame(width: size.width * 0.27)
+        }
+    }
+}
+
+private struct Nothing: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.n) {
+            Text("Nothing is playing").font(DS.Font.title)
+            Text("Pick an album, or search with ⌘K. Space starts a mix of everything.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
+            ActionButton(title: "Open the library", isMain: true) { app.perform(.showLibrary) }
+        }
+        .foregroundStyle(DS.Ink.primary).padding(DS.Space.xl).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct LargeCover: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        if let track = app.player.current {
+            CoverArt(cover: track.cover, name: track.coverName, size: .large, radius: DS.Radius.cover)
+                .overlay(RoundedRectangle(DS.Radius.cover).strokeBorder(.white.opacity(0.1), lineWidth: 1))
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 24)
+                .onTapGesture { app.perform(.goToAlbum) }
+                .contextMenu { SongPlaces(track: track) }
+        }
+    }
+}
+
+private struct SongTitle: View {
+    let font: Font
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        if let track = app.player.current {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(track.title).font(font).foregroundStyle(DS.Ink.primary).lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    Button { app.perform(.goToArtist) } label: { Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle())
+                    Button { app.perform(.favorite) } label: {
+                        Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
+                    }.buttonStyle(PressStyle()).accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
+                }
+            }
+        }
+    }
+}
+
+private struct FactsView: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        if let track = app.player.current {
+            VStack(alignment: .leading, spacing: 5) {
+                Text([place(track), track.genre, track.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(sound(track))
+                Text(output)
+            }
+            .font(DS.Font.number).tracking(0.4).foregroundStyle(DS.Ink.secondary).lineLimit(2)
+        }
+    }
+    private func place(_ track: Track) -> String {
+        guard let number = track.number else { return "" }
+        return app.now.album.count > 1 ? String(format: "%02d / %02d", number, app.now.album.count) : String(format: "%02d", number)
+    }
+    private func sound(_ track: Track) -> String {
+        if track.access == .protected { return "Apple Music download · no beat analysis" }
+        var parts = [track.format]
+        if let rate = track.bitRate, rate > 0 { parts.append("\(rate >= 1000 ? rate / 1000 : rate) kbps") }
+        if let tempo = app.now.analysis.flatMap({ $0.beatTrust >= 0.35 ? $0.tempo : nil }) ?? track.taggedTempo { parts.append("\(Int(tempo.rounded())) BPM") }
+        if let key = app.now.analysis?.key { parts.append(key + (app.now.analysis?.mode == .minor ? " minor" : app.now.analysis?.mode == .major ? " major" : "")) }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    private var output: String {
+        let id = app.player.output ?? app.devices.standard
+        return app.devices.all.first { $0.id == id }?.name ?? "No speaker"
+    }
+}
+
+/// Lyrics, album and texts, in one card with tabs.
+private struct WordsCard: View {
+    enum Tab: String, CaseIterable { case lyrics = "Lyrics", album = "Album", about = "About" }
+    var isSmall = false
+    @Environment(AppModel.self) private var app
+    @State private var chosen: Tab?
+
+    var body: some View {
+        let hasWords = app.now.lyrics?.lines.isEmpty == false
+        // A song without words opens on its album.
+        let tab = chosen ?? (hasWords || app.now.isLooking ? .lyrics : .album)
+        VStack(alignment: .leading, spacing: DS.Space.l) {
+            SegmentBar(options: Tab.allCases.map { ($0, $0.rawValue) }, selected: tab, isGlass: false, isSmall: isSmall) { chosen = $0 }
+            switch tab {
+            case .lyrics: if hasWords { LyricsView() } else { empty(app.now.isLooking ? "Looking for the lyrics…" : "No lyrics for this song.") }
+            case .album: albumList
+            case .about: about
+            }
+        }
+        .padding(DS.Space.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).glassPanel()
+    }
+    private func empty(_ text: String) -> some View { Text(text).font(DS.Font.body).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+
+    private var albumList: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(app.now.album) { track in
+                    SongRow(track: track, style: .numbered) { if let at = app.now.album.firstIndex(of: track) { app.play(app.now.album, from: QueueSource(kind: .album, name: track.album, key: track.albumID.value), at: at) } }
+                }
+            }
+        }.scrollIndicators(.never)
+    }
+
+    private var about: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.Space.l) {
+                ForEach([("The album", app.now.aboutAlbum), ("The artist", app.now.aboutArtist)], id: \.0) { title, article in
+                    if let article {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(title).labelStyle()
+                            Text(article.text).font(DS.Font.body).lineSpacing(5).foregroundStyle(DS.Ink.primary).textSelection(.enabled)
+                            if let page = article.page { Link(article.source, destination: page).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) } else { Text(article.source).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary) }
+                        }
+                    }
+                }
+                if app.now.aboutAlbum == nil && app.now.aboutArtist == nil {
+                    Text(app.now.isLooking ? "Looking it up…" : "Nothing found about this album or artist.").font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.scrollIndicators(.never)
+    }
+}
+
+/// Wakes up only when the next line begins.
+private struct LyricsView: View {
+    @Environment(AppModel.self) private var app
+    @State private var line: Int?
+    var body: some View {
+        let lyrics = app.now.lyrics
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 15) {
+                    ForEach(Array((lyrics?.lines ?? []).enumerated()), id: \.offset) { i, one in
+                        let isNow = i == line
+                        Text(one.text.isEmpty ? "♪" : one.text)
+                            .font(isNow ? DS.Font.lyricNow : lyrics?.isSynced == true ? DS.Font.lyric : DS.Font.by)
+                            .foregroundStyle(isNow || lyrics?.isSynced != true ? DS.Ink.primary : DS.Ink.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            .onTapGesture { if let start = one.start { app.player.seek(to: start); app.player.play() } }
+                            .id(i)
+                    }
+                    Text("Lyrics: \(lyrics?.source ?? "")").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).padding(.top, 20)
+                }.padding(.vertical, 20)
+            }
+            .scrollIndicators(.never)
+            .onChange(of: line) { old, new in
+                guard let new else { return }
+                // Opened in the middle of a song, it starts at the right place.
+                if old == nil { return scroll.scrollTo(new, anchor: UnitPoint(x: 0, y: 0.33)) }
+                withAnimation(DS.Motion.move) { scroll.scrollTo(new, anchor: UnitPoint(x: 0, y: 0.33)) }
+            }
+        }
+        .task(id: Follow(clock: app.player.clock, track: app.now.track?.id, isVisible: app.isVisible, lines: lyrics?.lines.count ?? 0)) {
+            line = app.now.line(at: app.player.position)
+            while !Task.isCancelled, app.player.clock.isRunning, app.isVisible, let next = app.now.nextLineStart(after: app.player.position) {
+                try? await Task.sleep(for: .seconds(max(0.02, next - app.player.position - 0.14)))
+                guard !Task.isCancelled else { return }
+                line = app.now.line(at: app.player.position)
+            }
+        }
+    }
+}
+private struct Follow: Equatable { var clock: SongClock; var track: TrackID?; var isVisible: Bool; var lines: Int }
+
+/// Only the line that is sung, for the stage and the library's side panel.
+struct LyricLine: View {
+    var font = DS.Font.lyricNow
+    @Environment(AppModel.self) private var app
+    @State private var line: Int?
+    var body: some View {
+        let lines = app.now.lyrics?.lines ?? []
+        // Not a Group: with nothing in it, its task would never start.
+        ZStack(alignment: .leading) {
+            if let line, lines.indices.contains(line), !lines[line].text.isEmpty {
+                Text(lines[line].text).font(font).foregroundStyle(DS.Ink.primary).lineLimit(2).id(line).transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: line)
+        .task(id: Follow(clock: app.player.clock, track: app.now.track?.id, isVisible: app.isVisible, lines: lines.count)) {
+            line = app.now.line(at: app.player.position)
+            while !Task.isCancelled, app.player.clock.isRunning, app.isVisible, let next = app.now.nextLineStart(after: app.player.position) {
+                try? await Task.sleep(for: .seconds(max(0.02, next - app.player.position - 0.14)))
+                guard !Task.isCancelled else { return }
+                line = app.now.line(at: app.player.position)
+            }
+        }
+    }
+}
+
+private struct CreditsCard: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.n) {
+            Text("Credits").labelStyle()
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], alignment: .leading, spacing: 12) {
+                ForEach(Array(app.now.credits.prefix(8).enumerated()), id: \.offset) { _, credit in
+                    Button { app.perform(.goTo(credit.name)) } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(credit.name).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
+                            Text(credit.role).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
+                        }.lineLimit(1)
+                    }.buttonStyle(PressStyle())
+                }
+            }
+        }
+        .padding(DS.Space.l).frame(maxWidth: .infinity, alignment: .leading).glassPanel()
+    }
+}
+
+private struct VisualizerCard: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    var body: some View {
+        Visualizer(app.living(reduceMotion: isStill), style: app.settings.choices.visualizer ?? .halftone) { [levels = app.levels] in levels.now() }
+            .clipShape(RoundedRectangle(DS.Radius.panel)).overlay(RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.edge, lineWidth: 1))
+            .onTapGesture(count: 2) { app.perform(.fullScreenVisualizer) }
+    }
+}

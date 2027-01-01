@@ -1,0 +1,313 @@
+import Analysis
+import AppKit
+import AppSecurity
+import Commands
+import LivingColor
+import MusicLibrary
+import Observation
+import OSLog
+import Playback
+import QuartzCore
+import Shared
+import SongInfo
+import SwiftUI
+
+/// Joins the modules and holds what the windows share.
+@MainActor @Observable final class AppModel {
+    enum Panel: Equatable { case search, appearance, shortcuts, addToPlaylist([TrackID]), newPlaylist([TrackID]), rename(Playlist) }
+    enum Undoable { case queue, playlist(PlaylistSnapshot) }
+
+    let isDemo: Bool
+    let storage: Storage
+    let settings: Settings
+    let folder: MusicFolder
+    let library: Library
+    let index = TrackIndex()
+    let covers: Covers
+    let player: Player
+    let devices: OutputDevices
+    let analyzer: SongAnalyzer
+    let lookups: Lookups
+    let browser: Browser
+    let levels: Levels
+    private(set) var now: NowModel!
+    @ObservationIgnored private let filler: InfoFiller
+    @ObservationIgnored private var system: SystemControls?
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+
+    // What the window shows
+    var page = Page.library
+    var panel: Panel?
+    var isFullScreen = false
+    var windowSize = CGSize.zero
+    var visualizerIsFull = false
+    var isMini = false
+    @ObservationIgnored var closeMini: (() -> Void)?
+    /// Nothing is drawn for a window that can't be seen.
+    var isVisible = true
+    private(set) var folderStatus: MusicFolder.Status
+    private(set) var reading: (done: Int, total: Int)?
+    /// A short line at the top that leaves by itself.
+    private(set) var notice: String?
+    /// Set by the main window, because only a view can open the others.
+    @ObservationIgnored var openWindow: ((Windows) -> Void)?
+    private var undos: [Undoable] = []
+    private var redos: [Undoable] = []
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    static let log = Logger(subsystem: "SingBing", category: "app")
+
+    init(storage: Storage, folder: MusicFolder, isDemo: Bool, measurer: SongMeasuring? = nil) throws {
+        (self.storage, self.folder, self.isDemo) = (storage, folder, isDemo)
+        settings = Settings(storage: storage)
+        library = try Library(storage: storage)
+        covers = Covers(library.covers)
+        let index = index
+        player = Player(source: folder, storage: storage, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        devices = OutputDevices()
+        analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
+        lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
+        browser = Browser(library)
+        levels = Levels(player)
+        filler = InfoFiller(library: library, lookups: lookups)
+        folderStatus = folder.status
+        now = NowModel(self)
+        player.isLeveling = settings.choices.isLeveling
+        player.onHeard = { [library] heard in
+            // Half a song counts, as does four minutes of a long one.
+            guard heard.isWhole || heard.seconds > 240 || heard.seconds > (index[heard.track]?.seconds ?? .infinity) / 2 else { return }
+            Task { try? await library.recordPlay(heard.track) }
+        }
+        devices.onRemoval = { [weak player, weak devices] gone in player?.devicesRemoved(gone, standard: devices?.standard) }
+        system = SystemControls(player) { [covers] in await covers.artwork($0) }
+        start()
+    }
+
+    private func start() {
+        tasks.append(Task { [weak self, library] in
+            for await change in await library.changes() { await self?.take(change) }
+        })
+        tasks.append(Task { [weak self, analyzer] in
+            for await id in await analyzer.finished() where self?.now.track?.id == id { await self?.now.readAnalysis() }
+        })
+        tasks.append(Task { [weak self, player] in
+            for await track in Observations({ player.current }) { self?.songChanged(track) }
+        })
+        tasks.append(Task { [weak self, settings] in
+            for await _ in Self.changes({ [settings.choices.pairing?.rawValue ?? "", settings.choices.albumPairings.description] }) { await self?.now.compose() }
+        })
+        tasks.append(Task { [weak self, settings] in
+            for await services in Self.changes({ settings.choices.services }) where self?.isDemo == false { await self?.lookups.use(services) }
+        })
+        tasks.append(Task { [player, settings] in
+            for await level in Self.changes({ settings.choices.isLeveling }) { player.isLeveling = level }
+        })
+        tasks.append(Task { [weak self, settings] in
+            var isFirst = true
+            for await _ in Self.changes({ settings.choices.skippedPaths }) {
+                // The first one is only the present value.
+                if isFirst { isFirst = false; continue }
+                guard let self else { return }
+                await library.setRules(rules)
+                try? await rescan()
+            }
+        })
+        page = settings.choices.startPage
+        Task {
+            await refresh()
+            player.restore()
+            await openFolder()
+        }
+    }
+
+    /// The value now and whenever it is another one. Every setting lives in one struct, so without the
+    /// comparison each of them would answer to all the others.
+    private static func changes<T: Equatable & Sendable>(_ value: @escaping @MainActor @Sendable () -> T) -> AsyncStream<T> {
+        AsyncStream { continuation in
+            let task = Task {
+                var last: T?
+                for await new in Observations(value) where new != last { last = new; continuation.yield(new) }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func take(_ change: LibraryChange) async {
+        switch change {
+        case .reading(let done, let total): reading = done < total ? (done, total) : nil
+        case .updated: await refresh()
+        case .folderUnavailable: folderStatus = folder.status; say("The music folder can't be reached. Your library stays as it was.")
+        }
+    }
+
+    @ObservationIgnored private var nextRefresh: Task<Void, Never>?
+    @ObservationIgnored private var lastRefresh: Task<Void, Never>?
+
+    func refresh() async {
+        // One at a time. Whoever asks while another is still waiting shares it, so many changes in a row are read once or twice.
+        if let waiting = nextRefresh { return await waiting.value }
+        let task = Task { [before = lastRefresh] in
+            await before?.value
+            nextRefresh = nil
+            guard let tracks = try? await library.tracks() else { return }
+            await index.fill(tracks)
+            browser.reload()
+        }
+        (nextRefresh, lastRefresh) = (task, task)
+        await task.value
+    }
+
+    private func songChanged(_ track: Track?) {
+        now.show(track)
+        let next = ([player.queue.current].compactMap { $0 } + player.queue.upNext + player.queue.rest).prefix(5).compactMap { index[$0.track] }
+        Task { await analyzer.prefer(Array(next)) }
+    }
+
+    // MARK: Folder
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (true, false, false)
+        panel.message = "Choose your music folder. SingBing only reads it and never changes a file."
+        panel.prompt = "Use This Folder"
+        panel.directoryURL = URL.homeDirectory.appending(path: "Music")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        use(folder: url)
+    }
+
+    func openFolder() async {
+        folder.retry()
+        folderStatus = folder.status
+        guard case .ready(let url) = folderStatus else { return }
+        do {
+            await library.setRules(rules)
+            try await library.use(folder: url)
+            try await rescan()
+            try await library.startWatching()
+        } catch { Self.log.error("Opening the folder: \(error, privacy: .private)"); say("The music folder couldn't be read.") }
+    }
+
+    private var rules: ScanRules {
+        var rules = ScanRules()
+        rules.skippedPaths = settings.choices.skippedPaths
+        return rules
+    }
+
+    func rescan() async throws {
+        let summary = try await library.scan()
+        reading = nil
+        if summary.added > 0 { say("\(summary.added.formatted()) new songs") }
+        // The library tells by itself when the lists changed, and `take` reads them again.
+        if let tracks = try? await library.tracks() { await analyzer.fill(tracks) }
+        if !isDemo { await filler.start() }
+    }
+
+    func say(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            self?.notice = nil
+        }
+    }
+
+    // MARK: Queue, with one undo for it and the playlists
+
+    func play(_ tracks: [Track], from source: QueueSource, at start: Int? = nil) {
+        guard !tracks.isEmpty else { return }
+        note(.queue)
+        player.play(tracks, from: source, startingAt: start)
+    }
+    func shuffle(_ tracks: [Track], from source: QueueSource) {
+        guard !tracks.isEmpty else { return }
+        note(.queue)
+        player.edit(playing: true) { queue, place in
+            _ = queue.play(tracks, from: source, startingAt: Int.random(in: tracks.indices), position: place)
+            queue.setShuffle(.songs, position: place)
+        }
+    }
+    func playNext(_ tracks: [Track]) { change { $0.playNext(tracks, position: $1) }; say(tracks.count == 1 ? "Plays next: \(tracks[0].title)" : "\(tracks.count) songs play next") }
+    func playLast(_ tracks: [Track]) { change { $0.playLast(tracks, position: $1) }; say(tracks.count == 1 ? "Added to Up Next: \(tracks[0].title)" : "\(tracks.count) songs added to Up Next") }
+    func change(playing: Bool = false, _ body: (inout PlayQueue, Double) -> Void) { note(.queue); player.edit(playing: playing, body) }
+
+    private func note(_ step: Undoable) { undos.append(step); redos = []; if undos.count > 100 { undos.removeFirst() } }
+
+    var canUndo: Bool { !undos.isEmpty && (!isQueue(undos.last) || player.queue.undoable != nil) }
+    var canRedo: Bool { !redos.isEmpty && (!isQueue(redos.last) || player.queue.redoable != nil) }
+    private func isQueue(_ step: Undoable?) -> Bool { if case .queue = step { true } else { false } }
+
+    func undo() {
+        guard let step = undos.popLast() else { return }
+        switch step {
+        case .queue: player.undo(); redos.append(.queue)
+        case .playlist(let old): restore(old) { self.redos.append($0) }
+        }
+    }
+    func redo() {
+        guard let step = redos.popLast() else { return }
+        switch step {
+        case .queue: player.redo(); undos.append(.queue)
+        case .playlist(let old): restore(old) { self.undos.append($0) }
+        }
+    }
+    private func restore(_ old: PlaylistSnapshot, then keep: @escaping (Undoable) -> Void) {
+        Task {
+            guard let present = try? await library.restore(old) else { return say("The playlist couldn't be brought back.") }
+            keep(.playlist(present))
+        }
+    }
+
+    // MARK: Playlists
+
+    func changePlaylist(_ body: @escaping @Sendable (Library) async throws -> PlaylistSnapshot) {
+        Task {
+            do { note(.playlist(try await body(library))) } catch { say("The playlist couldn't be changed.") }
+        }
+    }
+    func add(_ songs: [TrackID], to list: Playlist) {
+        changePlaylist { try await $0.add(songs, to: list.id) }
+        say("Added to \(list.name)")
+    }
+    func createPlaylist(named name: String, with songs: [TrackID]) {
+        Task {
+            guard let list = try? await library.createPlaylist(named: name, with: songs) else { return say("The playlist couldn't be made.") }
+            page = .playlists
+            browser.open(.playlist(list.id))
+        }
+    }
+
+    // MARK: Going somewhere
+
+    func open(_ place: Place) {
+        page = if case .playlist = place { .playlists } else { .library }
+        browser.open(place)
+        visualizerIsFull = false
+    }
+
+    // MARK: The moving color
+
+    func living(reduceMotion: Bool) -> LivingInput {
+        let choices = settings.choices
+        var input = LivingInput(scheme: now.scheme)
+        let clock = player.clock
+        input.isPlaying = player.isPlaying && isVisible
+        input.position = { clock.seconds(at: $0) }
+        input.analysis = now.analysis
+        input.genre = now.track?.genre ?? ""
+        input.taggedTempo = now.track?.taggedTempo
+        input.strength = choices.strength
+        input.speed = reduceMotion ? 0 : choices.speed
+        input.drivers = reduceMotion ? [] : choices.drivers
+        input.hdr = choices.highlights
+        input.blackGround = !choices.tintedGround
+        return input
+    }
+
+    var edge: Edge { isFullScreen ? settings.choices.fullScreenEdge : settings.choices.edge }
+    var gap: GapStyle { isFullScreen ? settings.choices.fullScreenGap : settings.choices.windowGap }
+    var queueIsShown: Bool { settings.choices.queueShown[page] ?? true }
+
+    func quit() {
+        player.saveNow()
+        settings.saveNow()
+    }
+}

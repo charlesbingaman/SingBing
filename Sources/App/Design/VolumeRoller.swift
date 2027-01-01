@@ -1,0 +1,101 @@
+import AppKit
+import LivingColor
+import Playback
+import SwiftUI
+
+/// A ridged roller on its side. Swipe up or down on it, scroll over it, or drag it. A click mutes. Nothing is rotated.
+struct VolumeRoller: View {
+    let volume: Volume
+    /// How far it goes for one swipe, from the settings.
+    var travel = 1.0
+    let roll: (Double) -> Void
+    let mute: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Canvas(rendersAsynchronously: false) { context, size in
+            let gap = 8.0, phase = -(volume.level * 200).truncatingRemainder(dividingBy: gap)
+            var y = phase - gap
+            while y < size.height + gap {
+                // Ridges come closer together toward the edges, as on a round body.
+                let t = (y / size.height - 0.5) * 2, bent = sin(max(-1, min(1, t)) * .pi / 2)
+                let place = (bent / 2 + 0.5) * size.height, light = 1 - abs(bent)
+                context.fill(Path(CGRect(x: 0, y: place, width: size.width, height: 1 + 2 * light)), with: .color(DS.Ink.ridge.opacity(0.35 + 0.65 * light)))
+                y += gap
+            }
+        }
+        .background(DS.Ink.groove)
+        .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0), .init(color: .clear, location: 0.32), .init(color: .white.opacity(0.14), location: 0.5),
+                                        .init(color: .clear, location: 0.68), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom))
+        .clipShape(RoundedRectangle(DS.Radius.key))
+        .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(.white.opacity(contrast == .increased ? 0.7 : 0.22), lineWidth: 1.3))
+        .overlay(RollerTouch(roll: { roll($0 * travel) }, tap: mute))
+        .opacity(volume.isMuted ? 0.55 : 1)
+        .accessibilityElement().accessibilityLabel("Volume").accessibilityValue(volume.isMuted ? "Muted" : "\(volume.percent) percent")
+        .accessibilityAdjustableAction { roll($0 == .increment ? 0.05 : -0.05) }
+        .help("Swipe up or down. Click to mute.")
+    }
+}
+
+/// Ten lamps that fill upward.
+struct LevelLamps: View {
+    let volume: Volume
+    @Environment(\.scheme) private var scheme
+    var body: some View {
+        let lit = volume.isMuted ? 0 : Int((volume.level * 10).rounded(.up))
+        VStack(spacing: 3.6) {
+            ForEach((0..<10).reversed(), id: \.self) { i in
+                Capsule().fill(i < lit ? scheme.accentColor : DS.Ink.lampOff).shadow(color: i < lit ? scheme.accentColor.opacity(0.8) : .clear, radius: 4)
+            }
+        }.frame(width: 9).accessibilityHidden(true)
+    }
+}
+
+private struct RollerTouch: NSViewRepresentable {
+    let roll: (Double) -> Void
+    let tap: () -> Void
+    func makeNSView(context: Context) -> Pad { Pad() }
+    func updateNSView(_ pad: Pad, context: Context) { (pad.roll, pad.tap) = (roll, tap) }
+
+    final class Pad: NSView {
+        var roll: (Double) -> Void = { _ in }, tap: () -> Void = {}
+        /// Points for the whole way from silent to full.
+        private let way = 200.0
+        private var last = 0.0, moved = 0.0, speed = 0.0, time = 0.0, ticks = 0.0
+        private var coast: Task<Void, Never>?
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        private func move(_ points: Double) {
+            roll(points / way)
+            // A soft tick every 5 percent.
+            ticks += points / way
+            if abs(ticks) >= 0.05 { ticks = 0; NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .drawCompleted) }
+        }
+        override func mouseDown(with event: NSEvent) { coast?.cancel(); (last, moved, speed, time) = (event.locationInWindow.y, 0, 0, event.timestamp) }
+        override func mouseDragged(with event: NSEvent) {
+            let y = event.locationInWindow.y, step = y - last, passed = max(event.timestamp - time, 0.001)
+            (last, time) = (y, event.timestamp)
+            moved += abs(step)
+            speed = speed * 0.6 + step / passed * 0.4
+            move(step)
+        }
+        override func mouseUp(with event: NSEvent) {
+            if moved < 4 { return tap() }
+            guard event.timestamp - time < 0.06, abs(speed) > 250 else { return }
+            // It has weight: a quick flick runs on a little.
+            coast = Task { [weak self] in
+                while let self, abs(self.speed) > 20, !Task.isCancelled {
+                    self.move(self.speed * 0.016)
+                    self.speed *= 0.86
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+            }
+        }
+        override func scrollWheel(with event: NSEvent) {
+            let step = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
+            // Fingers up is louder, whichever way the Mac scrolls.
+            move(event.isDirectionInvertedFromDevice ? -step * 0.6 : step * 0.6)
+        }
+    }
+}

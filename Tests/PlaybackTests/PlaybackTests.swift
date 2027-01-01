@@ -1,0 +1,300 @@
+import AVFAudio
+import Foundation
+import MediaPlayer
+import QuartzCore
+import Shared
+import Synchronization
+import Testing
+@testable import Playback
+
+/// Notes what it is told, and says what the test wants.
+final class PretendPlayer: SongPlayer {
+    let events: AsyncStream<PlayerEvent>
+    let report: AsyncStream<PlayerEvent>.Continuation
+    private let log = Mutex<[String]>([])
+    init() { (events, report) = AsyncStream.makeStream() }
+    var told: [String] { log.withLock { $0 } }
+    func forgetAll() { log.withLock { $0 = [] } }
+    private func note(_ text: String) { log.withLock { $0.append(text) } }
+    private func name(_ sound: Sound) -> String { sound.url.deletingPathExtension().lastPathComponent }
+    var gains: [Float] { heardGains.withLock { $0 } }
+    private let heardGains = Mutex<[Float]>([])
+    func start(_ sound: Sound, at seconds: Double, playing: Bool) async { heardGains.withLock { $0.append(sound.gain) }; note("start \(name(sound)) at \(Int(seconds))") }
+    func lineUp(_ sound: Sound?) async { note("then \(sound.map(name) ?? "-")") }
+    func play() async { note("play") }
+    func pause() async { note("pause") }
+    func seek(to seconds: Double) async { note("seek \(Int(seconds))") }
+    func stop() async { note("stop") }
+    func setGain(_ gain: Float) async { note("gain \(String(format: "%.2f", gain))") }
+    func soundNow(_ count: Int, at time: Double) -> SoundNow? { nil }
+    func setOutput(_ device: String?) async { note("output \(device ?? "-")") }
+}
+
+struct PretendSource: AudioSource {
+    var missing: Set<String> = []
+    func address(of track: Track) throws -> URL {
+        if missing.contains(track.title) { throw SourceError.missing(track.path) }
+        return URL(filePath: "/pretend").appending(path: track.path)
+    }
+}
+
+@MainActor @Suite struct PlaybackTests {
+    let songs: [Track]
+    let files = PretendPlayer(), protected = PretendPlayer()
+    let source = QueueSource(kind: .album, name: "A")
+
+    init() {
+        var songs = album("A", 5)
+        songs[3].access = .protected
+        songs[4].access = .unsupported
+        self.songs = songs
+    }
+
+    func player(missing: Set<String> = [], storage: Storage? = nil) -> Player {
+        let all = Dictionary(uniqueKeysWithValues: songs.map { ($0.id, $0) })
+        return Player(source: PretendSource(missing: missing), storage: storage, files: files, protected: protected) { all[$0] }
+    }
+    /// Lets the orders run.
+    func settle() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(20)) }
+
+    @Test func aTapPlaysAndLinesUpTheNext() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        await settle()
+        #expect(files.told == ["gain 0.34", "start A1 at 0", "then A2"])
+        #expect(player.isPlaying && player.current?.title == "A1")
+        files.report.yield(.movedOn(from: player.queue.current!.id, to: player.queue.rest[0].id))
+        await settle()
+        #expect(player.current?.title == "A2")
+        #expect(files.told.last == "then A3")
+        #expect(!files.told.contains("start A2 at 0"))
+    }
+
+    @Test func protectedSongsGoToTheirOwnPlayerAndUnsupportedOnesAreSkipped() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 2)
+        await settle()
+        // The other player can't take over by itself.
+        #expect(files.told.suffix(2) == ["start A3 at 0", "then -"])
+        files.report.yield(.ended(player.queue.current!.id))
+        await settle()
+        #expect(protected.told.suffix(2) == ["start A4 at 0", "then -"])
+        protected.report.yield(.ended(player.queue.current!.id))
+        await settle()
+        #expect(player.problem?.track == songs[4].id)
+        #expect(!player.isPlaying && player.queue.current == nil)
+    }
+
+    @Test func aRefusedSongIsSkippedWithAReason() async {
+        let player = player()
+        player.play([songs[3], songs[0]], from: source, startingAt: 0)
+        protected.report.yield(.failed(player.queue.current!.id, "Not allowed"))
+        await settle()
+        #expect(player.problem == Player.Problem(track: songs[3].id, reason: "Not allowed"))
+        #expect(player.current?.title == "A1" && player.isPlaying)
+    }
+
+    @Test func aMissingFolderDoesNotRunForever() async {
+        let player = player(missing: ["A1", "A2"])
+        player.edit { queue, _ in queue.repeatMode = .all }
+        player.play(Array(songs.prefix(2)), from: source, startingAt: 0)
+        #expect(!player.isPlaying)
+        #expect(player.problem != nil)
+    }
+
+    /// With the real player. There is nothing in the files that could be heard.
+    @Test(arguments: [RepeatMode.one, .all]) func emptyFilesOnRepeatComeToAnEnd(_ mode: RepeatMode) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "SingBing-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "empty.wav")
+        _ = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16])
+        #expect(try AVAudioFile(forReading: url).length == 0)
+        struct One: AudioSource { let url: URL; func address(of track: Track) -> URL { url } }
+        let all = Dictionary(uniqueKeysWithValues: songs.map { ($0.id, $0) })
+        let player = Player(source: One(url: url), storage: nil, protected: nil) { all[$0] }
+        var heard = 0
+        player.onHeard = { _ in heard += 1 }
+        player.volume.set(0)
+        player.edit { queue, _ in queue.repeatMode = mode }
+        player.play(Array(songs.prefix(2)), from: source, startingAt: 0)
+        for _ in 0..<100 where player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!player.isPlaying && heard == 0)
+        #expect(player.problem?.reason == "There is no sound in this file.")
+    }
+
+    /// Muted, with the real player. The good song is read to its end before the empty one is lined up.
+    @Test func anEmptyNextSongDoesNotCutOffTheGoodOne() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "SingBing-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16]
+        let (good, empty) = (folder.appending(path: "good.wav"), folder.appending(path: "empty.wav"))
+        _ = try AVAudioFile(forWriting: empty, settings: settings)
+        do {
+            let file = try AVAudioFile(forWriting: good, settings: settings)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 22050))
+            buffer.frameLength = 22050
+            try file.write(from: buffer)
+        }
+        struct Two: AudioSource { let good: URL, empty: URL; func address(of track: Track) -> URL { track.title == "A1" ? good : empty } }
+        let all = Dictionary(uniqueKeysWithValues: songs.map { ($0.id, $0) })
+        let player = Player(source: Two(good: good, empty: empty), storage: nil, protected: nil) { all[$0] }
+        var heard: [(track: TrackID, time: Double)] = []
+        player.onHeard = { heard.append(($0.track, CACurrentMediaTime())) }
+        player.volume.set(0)
+        player.edit { queue, _ in queue.repeatMode = .all }
+        player.play(Array(songs.prefix(2)), from: source, startingAt: 0)
+        for _ in 0..<200 where heard.count < 3 { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(player.isPlaying && player.problem?.track == songs[1].id)
+        player.pause()
+        #expect(heard.count >= 3 && heard.allSatisfy { $0.track == songs[0].id })
+        for (one, next) in zip(heard, heard.dropFirst()) { #expect(next.time - one.time > 0.45) }
+    }
+
+    @Test func manySeeksSendOnlyTheNewest() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        await settle()
+        files.forgetAll()
+        for second in 1...60 { player.seek(to: Double(second)) }
+        await settle()
+        #expect(files.told == ["seek 60"])
+        player.scrub(to: 30)
+        #expect(player.position == 30)
+        await settle()
+        #expect(files.told == ["seek 60"])
+        player.scrub(to: 500)
+        player.endScrub()
+        await settle()
+        #expect(files.told.last == "seek 100")
+    }
+
+    @Test func manyVolumeStepsSendOnlyTheNewest() async {
+        let player = player()
+        await settle()
+        files.forgetAll()
+        for _ in 0..<100 { player.volume.roll(by: 0.01) }
+        await settle()
+        #expect(files.told == ["gain 1.00"])
+    }
+
+    @Test func undoOfAWrongTapGoesBackToTheSong() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        player.seek(to: 42)
+        player.play([songs[1]], from: source, startingAt: 0)
+        player.undo()
+        await settle()
+        #expect(files.told.suffix(2) == ["start A1 at 42", "then A2"])
+        #expect(player.isPlaying)
+    }
+
+    @Test func stopsAfterTheSongAndPlayGoesOn() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        player.edit { queue, _ in queue.stopAfterSong() }
+        await settle()
+        #expect(files.told.last == "then -")
+        files.report.yield(.ended(player.queue.current!.id))
+        await settle()
+        #expect(!player.isPlaying && player.current?.title == "A2")
+        player.play()
+        await settle()
+        #expect(files.told.suffix(2) == ["start A2 at 0", "then A3"])
+    }
+
+    @Test func lateNewsOfAnOldSongIsIgnored() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        let old = player.queue.current!.id
+        player.next()
+        files.report.yield(.ended(old))
+        files.report.yield(.clock(SongClock(item: old, seconds: 99, isRunning: true)))
+        await settle()
+        #expect(player.current?.title == "A2")
+        #expect(player.position < 5)
+    }
+
+    @Test func countsWhatWasHeard() async {
+        let player = player()
+        var heard: [Player.Heard] = []
+        player.onHeard = { heard.append($0) }
+        player.play(songs, from: source, startingAt: 0)
+        files.report.yield(.movedOn(from: player.queue.current!.id, to: player.queue.rest[0].id))
+        await settle()
+        player.next()
+        #expect(heard.map(\.isWhole) == [true, false])
+        #expect(heard[0] == Player.Heard(track: songs[0].id, seconds: 100, isWhole: true))
+    }
+
+    @Test func levelingOnlyTurnsDown() async {
+        let player = player()
+        var wanted: Double? = -6.0206
+        player.isLeveling = true
+        player.wantedGain = { _ in wanted }
+        func gain() async -> Float {
+            player.play(songs, from: source, startingAt: 0)
+            await settle()
+            return files.gains.last!
+        }
+        #expect(abs(await gain() - 0.5) < 0.001)
+        for odd in [40, .nan, .infinity, nil] {
+            wanted = odd
+            #expect(await gain() == 1)
+        }
+    }
+
+    @Test func aDamagedPlaceIsHarmless() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        player.seek(to: .nan)
+        player.seek(to: .infinity)
+        #expect(player.position < 5)
+        player.seek(to: 1e300)
+        #expect(player.position == 100)
+    }
+
+    @Test func pulledOutHeadphonesPause() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        player.devicesRemoved(["other"], standard: "headphones")
+        #expect(player.isPlaying)
+        player.devicesRemoved(["headphones"], standard: "headphones")
+        #expect(!player.isPlaying)
+    }
+
+    @Test func everythingIsThereAfterARestart() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "SingBing-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let storage = try Storage(root: folder, neverInside: [])
+        let first = player(storage: storage)
+        first.play(songs, from: source, startingAt: 0)
+        first.edit { $0.playLast([self.songs[2]], position: $1) }
+        first.volume.set(0.25)
+        first.pause()
+        first.seek(to: 33)
+        first.saveNow()
+        let second = player(storage: storage)
+        #expect(second.current?.title == "A1" && !second.isPlaying)
+        #expect(second.position == 33)
+        #expect(second.volume.percent == 25)
+        #expect(second.queue.upNext.count == 1 && second.queue.rest.count == 4)
+        await settle()
+        files.forgetAll()
+        second.play()
+        await settle()
+        #expect(files.told == ["start A1 at 33", "then A3"])
+    }
+
+    @Test func controlCenterGetsTheSong() {
+        let player = player()
+        player.play(songs, from: source, startingAt: 0)
+        let info = SystemControls.Shown(player).info(at: player.clock.time + 7)
+        #expect(info[MPMediaItemPropertyTitle] as? String == "A1")
+        #expect(info[MPMediaItemPropertyArtist] as? String == "Artist A")
+        #expect(info[MPMediaItemPropertyPlaybackDuration] as? Double == 100)
+        #expect(info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double == 7)
+        #expect(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 1)
+    }
+}
