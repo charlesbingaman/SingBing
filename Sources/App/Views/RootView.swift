@@ -92,6 +92,7 @@ struct RootView: View {
                 case .addToPlaylist(let songs): AddToPlaylistPanel(songs: songs)
                 case .newPlaylist(let songs): NewPlaylistPanel(songs: songs)
                 case .rename(let list): RenamePanel(list: list)
+                case .importPlaylists: ImportPanel()
                 }
             }
             .transition(isStill ? .opacity : .scale(scale: 0.97).combined(with: .opacity))

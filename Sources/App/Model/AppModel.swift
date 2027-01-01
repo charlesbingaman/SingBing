@@ -11,10 +11,11 @@ import QuartzCore
 import Shared
 import SongInfo
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Joins the modules and holds what the windows share.
 @MainActor @Observable final class AppModel {
-    enum Panel: Equatable { case search, appearance, shortcuts, addToPlaylist([TrackID]), newPlaylist([TrackID]), rename(Playlist) }
+    enum Panel: Equatable { case search, appearance, shortcuts, addToPlaylist([TrackID]), newPlaylist([TrackID]), rename(Playlist), importPlaylists }
     enum Undoable { case queue, playlist(PlaylistSnapshot) }
 
     let isDemo: Bool
@@ -66,7 +67,7 @@ import SwiftUI
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
-        browser = Browser(library)
+        browser = Browser(library, origin: settings.choices.origin)
         levels = Levels(player)
         filler = InfoFiller(library: library, lookups: lookups)
         folderStatus = folder.status
@@ -97,6 +98,9 @@ import SwiftUI
         })
         tasks.append(Task { [weak self, settings] in
             for await services in Self.changes({ settings.choices.services }) where self?.isDemo == false { await self?.lookups.use(services) }
+        })
+        tasks.append(Task { [browser, settings] in
+            for await origin in Self.changes({ settings.choices.origin }) { browser.origin = origin }
         })
         tasks.append(Task { [player, settings] in
             for await level in Self.changes({ settings.choices.isLeveling }) { player.isLeveling = level }
@@ -273,6 +277,31 @@ import SwiftUI
             page = .playlists
             browser.open(.playlist(list.id))
         }
+    }
+
+    /// Nil when nobody picked a file.
+    func choosePlaylistFile() -> URL? {
+        let panel = NSOpenPanel()
+        (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (false, true, false)
+        panel.allowedContentTypes = [.xml, .propertyList, .m3uPlaylist, UTType(filenameExtension: "m3u8")].compactMap { $0 }
+        panel.message = "Choose the file that the Music app or another player saved. SingBing only reads it."
+        panel.prompt = "Read Playlists"
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+    func readPlaylists(_ url: URL) async throws -> [PlaylistMatch] {
+        try await library.match(try await Self.read(url).lists)
+    }
+    /// A large library takes a moment to read, so this stays off the main thread.
+    @concurrent nonisolated private static func read(_ url: URL) async throws -> PlaylistFile { try PlaylistFile(url) }
+
+    /// Makes SingBing's own copies and gives back the first of them.
+    func importPlaylists(_ lists: [PlaylistMatch]) async -> PlaylistID? {
+        var first: PlaylistID?
+        for one in lists where !one.found.isEmpty {
+            guard let made = try? await library.createPlaylist(named: one.list.name, with: one.found) else { say("“\(one.list.name)” couldn't be made."); return first }
+            if first == nil { first = made.id }
+        }
+        return first
     }
 
     // MARK: Going somewhere

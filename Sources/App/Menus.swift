@@ -27,7 +27,13 @@ struct AppMenus: SwiftUI.Commands {
             Menu("Sleep Timer") { MenuItems(app: app, groups: [[.sleep15, .sleep30, .sleep60], [.sleepOff]]) }
             OutputMenu(app: app)
         }
-        CommandMenu("Library") { MenuItems(app: app, groups: [[.newPlaylist], [.favorite, .addToPlaylist], [.goToAlbum, .goToArtist], [.rescan, .chooseFolder]]) }
+        CommandMenu("Library") {
+            MenuItems(app: app, groups: [[.newPlaylist, .importPlaylists]])
+            Divider()
+            Menu("Show") { MenuItems(app: app, groups: [[.showAllMusic, .showLocalOnly, .showAppleMusicOnly]]) }
+            Divider()
+            MenuItems(app: app, groups: [[.favorite, .addToPlaylist], [.goToAlbum, .goToArtist], [.rescan, .chooseFolder]])
+        }
         CommandGroup(before: .windowArrangement) { MenuItems(app: app, groups: [[.miniPlayer]]) }
         CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts]]) }
     }

@@ -42,6 +42,10 @@ public enum Manual {
             "Library holds your albums, artists, songs, genres and composers. Playlists holds your lists. Now Playing shows the song with its cover, lyrics, facts and queue. The tabs are at the top left, and you can also tap the small cover in the control strip to open Now Playing.",
             "From the playing song you can jump to its album or its artist.",
         ], commands: [.showLibrary, .showPlaylists, .showNowPlaying, .goToAlbum, .goToArtist]),
+        Topic(id: "origin", title: "Local files and Apple Music", paragraphs: [
+            "If your folder holds Apple Music downloads, the side menu of the library has a switch for all music, local files or Apple Music. It counts for albums, artists, songs, genres, composers, favorites and the recently added, and SingBing remembers it.",
+            "A song that you have both ways is shown once, as your own file. Search and playlists always cover all your music.",
+        ], commands: [.showAllMusic, .showLocalOnly, .showAppleMusicOnly]),
         Topic(id: "playing", title: "Playing music", paragraphs: [
             "The control strip stays on every page. Tap, drag or swipe along the progress bar to move through the song, or jump 10 seconds at a time.",
             "Going back returns to the start of the song first. Do it again right away to reach the song before it.",
@@ -64,6 +68,11 @@ public enum Manual {
             "Make as many playlists as you like. They live in SingBing and don't touch your music files. A song can be in several lists.",
             "Mark songs you love as favorites to find them again quickly.",
         ], commands: [.newPlaylist, .addToPlaylist, .favorite]),
+        Topic(id: "import", title: "Playlists from Apple Music", paragraphs: [
+            "In the Music app, choose File, then Library, then Export Library, and save the file. It holds all your playlists and no music. Export Playlist, in the same menu, saves a single one: choose XML as its format. Then import that file here and pick the lists you want.",
+            "SingBing makes its own copies, so you can rename them, add and remove songs, and change their order. Nothing changes in Apple Music, and later changes there don't arrive here by themselves.",
+            "Only songs in your music folder can be in a playlist. Songs that were never downloaded to this Mac are left out, and SingBing lists them when the import is done. Playlists from other players work too, if they are saved as M3U or M3U8.",
+        ], commands: [.importPlaylists]),
         Topic(id: "layouts", title: "Now Playing layouts", paragraphs: [
             "There are three ways to arrange Now Playing. Reading shows the lyrics and credits beside the cover and the queue. Stage fills the page with the visualizer. Party has a large queue, the visualizer and a clock.",
         ], commands: [.layoutReading, .layoutStage, .layoutParty]),

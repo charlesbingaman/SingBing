@@ -2,6 +2,7 @@ import Commands
 import Foundation
 import LivingColor
 import Observation
+import MusicLibrary
 import Shared
 
 enum Page: String, Codable, CaseIterable, Identifiable {
@@ -44,6 +45,8 @@ struct Choices: Codable, Equatable {
     var queueShown: [Page: Bool] = [.library: true, .playlists: true, .nowPlaying: true]
     var albumView = AlbumView.grid
     var tileWidth = 160.0
+    /// Local files, Apple Music downloads or both in the library.
+    var origin = TrackOrigin.all
     // Touch and keys
     /// How far the roller goes for one swipe, 0.5 to 2.
     var volumeTravel = 1.0
@@ -74,7 +77,7 @@ struct Choices: Codable, Equatable {
         take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
         take(.albumView, \.albumView); take(.tileWidth, \.tileWidth); take(.isLeveling, \.isLeveling); take(.services, \.services); take(.skippedPaths, \.skippedPaths)
-        take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.keys, \.keys); take(.startPage, \.startPage)
+        take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.keys, \.keys); take(.startPage, \.startPage); take(.origin, \.origin)
         volumeTravel = min(max(volumeTravel, 0.5), 2)
         if Set(pageOrder) != Set(Page.allCases) || pageOrder.count != Page.allCases.count { pageOrder = Page.allCases }
         strength = min(max(strength, 0), 1); speed = min(max(speed, 0), 1)

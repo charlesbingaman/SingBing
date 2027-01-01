@@ -8,7 +8,8 @@ public enum CommandMenu: String, CaseIterable, Codable, Sendable {
 /// The raw values are stored with changed shortcuts, so they never change.
 public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case settings
-    case chooseFolder, rescan, newPlaylist
+    case chooseFolder, rescan, newPlaylist, importPlaylists
+    case showAllMusic, showLocalOnly, showAppleMusicOnly
     case commandSearch, undoQueue, redoQueue, clearUpNext
     case showLibrary, showPlaylists, showNowPlaying, toggleQueue, toggleAppearance
     case layoutReading, layoutStage, layoutParty
@@ -48,6 +49,10 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .chooseFolder: Info("Choose Music Folder…", .library, .init("o", .command), "open directory location library source", "Picks the folder SingBing plays from, which is only ever read.")
         case .rescan: Info("Look for New Music", .library, .init("r", .command), "rescan refresh reload update scan sync library", "Checks the music folder for new, changed and missing songs.")
         case .newPlaylist: Info("New Playlist", .library, .init("n", .command), "create make add list", "Makes an empty playlist and lets you name it.")
+        case .importPlaylists: Info("Import Playlists…", .library, .init("o", [.command, .shift]), "apple music itunes xml m3u file bring add open", "Brings in playlists from a file that the Music app or another player has saved.")
+        case .showAllMusic: Info("All Music", .library, nil, "filter show both everything local files apple", "Shows your own files and your Apple Music downloads together in the library.")
+        case .showLocalOnly: Info("Local Files Only", .library, nil, "filter show own hide apple music downloads", "Shows only your own files in the library, without Apple Music downloads.")
+        case .showAppleMusicOnly: Info("Apple Music Only", .library, nil, "filter show downloads hide local files", "Shows only your Apple Music downloads in the library.")
         case .commandSearch: Info("Search and Commands", .edit, .init("k", .command), "find command palette spotlight", "Opens the search field, which finds music and runs every command.")
         case .undoQueue: Info("Undo Queue Change", .edit, .init("z", .command), "revert back restore mistake", "Takes back the last change to the queue.")
         case .redoQueue: Info("Redo Queue Change", .edit, .init("z", [.command, .shift]), "repeat again restore", "Brings back the queue change you just undid.")

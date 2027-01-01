@@ -29,6 +29,18 @@ public struct Heading: Identifiable, Hashable, Sendable {
     public var section: String
 }
 
+/// Where a song came from. An Apple Music download is locked, everything else is a file of one's own.
+public enum TrackOrigin: String, Codable, Sendable, CaseIterable {
+    case all, local, appleMusic
+    public func includes(_ track: Track) -> Bool {
+        switch self { case .all: true; case .local: track.access != .protected; case .appleMusic: track.access == .protected }
+    }
+    /// For the files of the library, or nil when every file counts.
+    var condition: String? {
+        switch self { case .all: nil; case .local: "f.access <> 'protected'"; case .appleMusic: "f.access = 'protected'" }
+    }
+}
+
 /// Limits what a list shows. Everything set has to match.
 public struct TrackFilter: Hashable, Sendable {
     public var genre: String?
@@ -38,10 +50,11 @@ public struct TrackFilter: Hashable, Sendable {
     public var album: AlbumID?
     public var access: Track.Access?
     public var favoritesOnly: Bool
+    public var origin: TrackOrigin
     public init(genre: String? = nil, artist: String? = nil, composer: String? = nil, album: AlbumID? = nil,
-                access: Track.Access? = nil, favoritesOnly: Bool = false) {
+                access: Track.Access? = nil, favoritesOnly: Bool = false, origin: TrackOrigin = .all) {
         (self.genre, self.artist, self.composer, self.album) = (genre, artist, composer, album)
-        (self.access, self.favoritesOnly) = (access, favoritesOnly)
+        (self.access, self.favoritesOnly, self.origin) = (access, favoritesOnly, origin)
     }
     public static let everything = TrackFilter()
 }

@@ -99,6 +99,67 @@ import Testing
         #expect(try await count() == 2)
     }
 
+    /// A library of its own, because the demo has no Apple Music downloads. The two here are empty files with that ending.
+    @Test func originAndImport() async throws {
+        _ = NSApplication.shared
+        let base = FileManager.default.temporaryDirectory.appending(path: "SingBing origin test " + UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let music = base.appending(path: "Music", directoryHint: .isDirectory), locked = music.appending(path: "Apple Music/Mirela Stone/Undertow")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try await Demo.makeLibrary(in: music)
+        for name in ["01 Breakwater", "02 Low Lamp"] { try Data("x".utf8).write(to: locked.appending(path: name + ".m4p")) }
+        let storage = try Storage(root: base.appending(path: "App", directoryHint: .isDirectory), neverInside: [music])
+        let folder = MusicFolder(storage: storage, bookmarks: DemoBookmarks())
+        try folder.choose(music)
+        let app = try AppModel(storage: storage, folder: folder, isDemo: true, measurer: { try await measureSong(at: $0) })
+        app.player.volume.isMuted = true
+        try await Self.until("the library") { app.index.all.count == 78 }
+        func albums() -> Int { if case .albums(let all) = app.browser.content { all.count } else { -1 } }
+        app.open(.section(.albums))
+        try await Self.until("all albums") { albums() == 14 }
+        let big = CGSize(width: 1728, height: 1080)
+        try await draw(app, "origin-all", big)
+
+        app.perform(.showPlaylists)
+        app.perform(.showAppleMusicOnly)
+        #expect(app.page == .library && app.commandContext.isActive(.showAppleMusicOnly) && !app.commandContext.isActive(.showAllMusic))
+        try await Self.until("only Apple Music") { albums() == 1 }
+        try await draw(app, "origin-apple", big); try await draw(app, "origin-apple-small", CGSize(width: 1080, height: 700))
+        // Search leads to a local album all the same.
+        let local = try #require(try await app.library.albums(TrackFilter(origin: .local)).first { $0.trackCount > 4 })
+        app.open(.album(local.id))
+        try await Self.until("the local album") { if case .album(let a, let songs, _, _) = app.browser.content { a.id == local.id && songs.count == local.trackCount } else { false } }
+        app.perform(.showLocalOnly)
+        app.open(.section(.albums))
+        try await Self.until("only local files") { albums() == 13 }
+        app.settings.saveNow()
+        #expect(Settings(storage: storage).choices.origin == .local, "It is remembered")
+
+        let file = base.appending(path: "Library.xml")
+        let all = try await app.library.tracks(sort: .artist)
+        var tracks = Dictionary(uniqueKeysWithValues: all.enumerated().map { i, t in ("\(i)", ["Track ID": i, "Name": t.title, "Artist": t.artist, "Album": t.album, "Total Time": Int(t.seconds * 1000)] as [String: Any]) })
+        for (i, name) in ["Paper Lighthouse", "Ninth Floor", "Violet Hour"].enumerated() { tracks["\(900 + i)"] = ["Track ID": 900 + i, "Name": name, "Artist": "Mirela Stone"] }
+        func items(_ ids: [Int]) -> [[String: Any]] { ids.map { ["Track ID": $0] } }
+        try PropertyListSerialization.data(fromPropertyList: ["Tracks": tracks, "Playlists": [
+            ["Name": "Rainy Sunday", "Playlist Items": items([3, 9, 27, 900, 41])], ["Name": "Long Drive", "Playlist Items": items(Array(10..<34))],
+            ["Name": "Top Rated", "Smart Info": Data([1]), "Distinguished Kind": 43, "Playlist Items": items([1, 2])], ["Name": "Not Here", "Playlist Items": items([901, 902])],
+        ]] as [String: Any], format: .xml, options: 0).write(to: file)
+        app.perform(.importPlaylists)
+        #expect(app.panel == .importPlaylists)
+        try await draw(app, "import-start", big)
+        app.panel = nil
+        try await draw(ImportPanel(file: file).environment(app), "import-choose", CGSize(width: 700, height: 560))
+        let lists = try await app.readPlaylists(file)
+        #expect(lists.map(\.list.name) == ["Rainy Sunday", "Long Drive", "Top Rated", "Not Here"])
+        #expect(lists.map(\.found.count) == [4, 24, 2, 0] && lists.map(\.missing.count) == [1, 0, 0, 2])
+        let first = try #require(await app.importPlaylists([lists[0], lists[3], lists[1]]))
+        try await Self.until("the playlists") { app.browser.playlists.map(\.name) == ["Rainy Sunday", "Long Drive"] }
+        app.open(.playlist(first))
+        // A playlist keeps all its songs, whatever the library shows.
+        try await Self.until("its songs") { if case .playlist(_, let entries) = app.browser.content { entries.map(\.track.id) == lists[0].found } else { false } }
+        try await draw(app, "import-playlist", big)
+    }
+
     @Test func typedCommands() async throws {
         let app = try await Self.app()
         app.perform(.volume(40)); #expect(app.player.volume.percent == 40)

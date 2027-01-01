@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What the panels share. Widths and heights from the design's page on Command+K.
 enum PanelSize {
-    static let search = 760.0, appearance = 480.0, shortcuts = 1120.0, shortcutsHeight = 750.0, name = 480.0
+    static let search = 760.0, appearance = 480.0, shortcuts = 1120.0, shortcutsHeight = 750.0, name = 480.0, importing = 620.0
     static let field = 68.0, foot = 46.0, tile = 36.0, results = 560.0, list = 380.0
 }
 
@@ -97,6 +97,8 @@ extension AppCommand {
         case .chooseFolder: "folder"
         case .rescan: "arrow.clockwise"
         case .newPlaylist: "plus"
+        case .importPlaylists: "square.and.arrow.down"
+        case .showAllMusic, .showLocalOnly, .showAppleMusicOnly: "line.3.horizontal.decrease"
         case .commandSearch: "magnifyingglass"
         case .undoQueue: "arrow.uturn.backward"
         case .redoQueue: "arrow.uturn.forward"

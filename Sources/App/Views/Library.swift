@@ -1,3 +1,4 @@
+import Commands
 import LivingColor
 import MusicLibrary
 import Playback
@@ -36,12 +37,15 @@ private struct SideMenu: View {
                     .font(DS.Font.body).foregroundStyle(DS.Ink.secondary).padding(.horizontal, 14).frame(height: 46)
                     .background(DS.Ink.fill, in: RoundedRectangle(DS.Radius.row))
                 }.buttonStyle(PressStyle()).padding(.bottom, 10)
+                // Without Apple Music downloads there is nothing to choose.
+                if app.index.protected > 0 || app.settings.choices.origin != .all { OriginBar().padding(.bottom, 10) }
                 ForEach(LibrarySection.main, id: \.self) { item($0.title, .section($0)) }
                 HStack {
                     Text("Playlists").labelStyle()
                     Spacer()
                     Button { app.perform(.newPlaylist) } label: { Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: 36) }
                         .buttonStyle(PressStyle()).accessibilityLabel("New playlist")
+                        .contextMenu { Button("New Playlist…") { app.perform(.newPlaylist) }; Button("Import Playlists…") { app.perform(.importPlaylists) } }
                 }.padding(.leading, 14).padding(.top, 12)
                 ForEach(app.browser.playlists) { list in
                     item(list.name, .playlist(list.id))
@@ -60,8 +64,9 @@ private struct SideMenu: View {
                 }
                 Text("Shelves").labelStyle().padding(.leading, 14).padding(.top, 20).padding(.bottom, 8)
                 item(LibrarySection.favorites.title, .section(.favorites))
-                if app.index.protected > 0 { item(LibrarySection.appleMusic.title, .section(.appleMusic), app.index.protected) }
-                if app.index.needsReview > 0 { item(LibrarySection.needsReview.title, .section(.needsReview), app.index.needsReview) }
+                if app.index.protected > 0, app.settings.choices.origin != .local { item(LibrarySection.appleMusic.title, .section(.appleMusic), app.index.protected) }
+                let toReview = app.index.needsReview(app.settings.choices.origin)
+                if toReview > 0 { item(LibrarySection.needsReview.title, .section(.needsReview), toReview) }
             }.padding(DS.Space.m)
         }
         .scrollIndicators(.never).glassPanel()
@@ -77,6 +82,35 @@ private struct SideMenu: View {
             .foregroundStyle(DS.Ink.primary).padding(.horizontal, 14).frame(height: DS.Size.touch)
             .background(RoundedRectangle(DS.Radius.row).fill(isOpen ? DS.Ink.fillStrong : .clear))
         }.buttonStyle(PressStyle(depth: 0.98)).accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+}
+
+/// Both, only one's own files, or only Apple Music downloads.
+private struct OriginBar: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        // The narrow menu of a small window has room for one word.
+        ViewThatFits(in: .horizontal) { bar("Apple Music"); bar("Apple") }
+            .frame(maxWidth: .infinity)
+            .background(Capsule().fill(DS.Ink.fill))
+            .accessibilityElement(children: .contain).accessibilityLabel("Music to show")
+    }
+    private func bar(_ apple: String) -> some View {
+        HStack(spacing: 0) {
+            key("All", .showAllMusic); key("Local", .showLocalOnly); key(apple, .showAppleMusicOnly)
+        }.padding(.horizontal, 3)
+    }
+    private func key(_ title: String, _ command: AppCommand) -> some View {
+        let isOn = app.commandContext.isActive(command)
+        return Button { app.perform(command) } label: {
+            Text(title).font(DS.Font.small).fontWeight(isOn ? .semibold : .regular).lineLimit(1).fixedSize()
+                .foregroundStyle(isOn ? DS.Ink.primary : DS.Ink.secondary)
+                .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: DS.Size.touch - 6)
+                .background(Capsule().fill(isOn ? DS.Ink.fillStrong : .clear))
+                .padding(.vertical, 3)
+        }
+        .buttonStyle(PressStyle(depth: 0.97)).help(command.title)
+        .accessibilityLabel(command.title).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -154,9 +188,14 @@ private struct ContentView: View {
         .id(app.browser.shown)
     }
     private var blank: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(app.reading != nil ? "Reading your music…" : app.browser.place == .section(.favorites) ? "No favorites yet" : "Nothing here yet").font(DS.Font.titleSmall)
-            Text(app.browser.place == .section(.favorites) ? "Press F while a song plays to keep it here." : "Songs appear here as soon as SingBing finds them in your music folder.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
+        let isFavorites = app.browser.place == .section(.favorites), origin = app.browser.origin
+        let (title, text) = if app.reading != nil { ("Reading your music…", "Songs appear here as soon as SingBing finds them in your music folder.") }
+            else if origin != .all { (origin == .local ? "No local files here" : "No Apple Music downloads here", "Choose All in the side menu to see the rest of your music.") }
+            else if isFavorites { ("No favorites yet", "Press F while a song plays to keep it here.") }
+            else { ("Nothing here yet", "Songs appear here as soon as SingBing finds them in your music folder.") }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(DS.Font.titleSmall)
+            Text(text).font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
         }.foregroundStyle(DS.Ink.primary).padding(DS.Space.l)
     }
 }
@@ -219,7 +258,7 @@ private struct AlbumTile: View {
         .contextMenu { AlbumMenu(album: album) }
         .accessibilityLabel("\(album.title), \(album.artist)")
     }
-    private func play() { Task { if let (songs, source) = await app.songs(in: .album(album.id)) { app.play(songs, from: source) } } }
+    private func play() { Task { if let (songs, source) = await app.songs(in: .album(album.id), origin: app.settings.choices.origin) { app.play(songs, from: source) } } }
 }
 
 private struct AlbumRow: View {
@@ -250,7 +289,7 @@ private struct AlbumMenu: View {
         Button("Add to Playlist…") { with { songs, _ in app.panel = .addToPlaylist(songs.map(\.id)) } }
         Button("Go to Artist") { app.open(.artist(album.artist)) }
     }
-    private func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: .album(album.id)) { use(songs, source) } } }
+    private func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: .album(album.id), origin: app.settings.choices.origin) { use(songs, source) } } }
 }
 
 /// Artists, genres or composers.
@@ -283,7 +322,7 @@ private struct Headings: View {
         }
     }
     private func place(_ one: Heading) -> Place { switch section { case .genres: .genre(one.name); case .composers: .composer(one.name); default: .artist(one.name) } }
-    private func with(_ one: Heading, _ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: place(one)) { use(songs, source) } } }
+    private func with(_ one: Heading, _ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: place(one), origin: app.settings.choices.origin) { use(songs, source) } } }
 }
 
 // MARK: Pages
@@ -315,7 +354,7 @@ private struct AlbumPage: View {
                         CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.panel).frame(width: app.windowSize.width < 1300 ? 130 : 190)
                             .contextMenu { AlbumMenu(album: album) }
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(["Album", album.year.map(String.init), "\(songs.count) \(songs.count == 1 ? "song" : "songs")", "\(Int(album.seconds / 60)) min"].compactMap { $0 }.joined(separator: " · ")).labelStyle()
+                            Text(["Album", album.year.map(String.init), "\(songs.count) \(songs.count == 1 ? "song" : "songs")", "\(Int(songs.reduce(0) { $0 + $1.seconds } / 60)) min"].compactMap { $0 }.joined(separator: " · ")).labelStyle()
                             Text(album.title.isEmpty ? "No album" : album.title).font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6)
                             Button { app.open(.artist(album.artist)) } label: { Text(album.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle())
                             Spacer(minLength: 8)

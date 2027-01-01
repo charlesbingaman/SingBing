@@ -43,11 +43,13 @@ enum BrowserContent: Equatable {
     var selection = Set<TrackID>()
     var sort = TrackSort.title { didSet { if sort != oldValue { reload() } } }
     var isDescending = false { didSet { if isDescending != oldValue { reload() } } }
+    /// Kept in the settings. The app hands it on.
+    var origin: TrackOrigin { didSet { if origin != oldValue { selection = []; reload() } } }
     var albumSort = AlbumSort.artist { didSet { if albumSort != oldValue { reload() } } }
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loader: Task<Void, Never>?
-    init(_ library: Library) { self.library = library }
+    init(_ library: Library, origin: TrackOrigin = .all) { (self.library, self.origin) = (library, origin) }
 
     var place: Place { path.last ?? .section(.albums) }
     var section: LibrarySection? { path.lazy.compactMap { if case .section(let s) = $0 { s } else { nil } }.first }
@@ -65,11 +67,11 @@ enum BrowserContent: Equatable {
 
     func reload() {
         loader?.cancel()
-        let (place, sort, down, albumSort) = (place, sort, isDescending, albumSort)
+        let (place, sort, down, albumSort, origin) = (place, sort, isDescending, albumSort, origin)
         loader = Task { [library, content] in
             let lists = (try? await library.playlists()) ?? []
             // Nil when it is what the page shows already, so that it isn't drawn again.
-            let new = await Self.changed(place, library, sort, down, albumSort, from: content)
+            let new = await Self.changed(place, library, sort, down, albumSort, origin, from: content)
             guard !Task.isCancelled else { return }
             if playlists != lists { playlists = lists }
             if let new { self.content = new }
@@ -77,49 +79,59 @@ enum BrowserContent: Equatable {
         }
     }
 
-    @concurrent nonisolated private static func changed(_ place: Place, _ library: Library, _ sort: TrackSort, _ down: Bool, _ albumSort: AlbumSort, from old: BrowserContent) async -> BrowserContent? {
-        let new = (try? await load(place, library, sort, down, albumSort)) ?? .empty
+    @concurrent nonisolated private static func changed(_ place: Place, _ library: Library, _ sort: TrackSort, _ down: Bool, _ albumSort: AlbumSort, _ origin: TrackOrigin, from old: BrowserContent) async -> BrowserContent? {
+        let new = (try? await load(place, library, sort, down, albumSort, origin)) ?? .empty
         return new == old ? nil : new
     }
 
     /// Away from the main thread, because it also goes through long lists.
-    @concurrent nonisolated private static func load(_ place: Place, _ library: Library, _ sort: TrackSort, _ down: Bool, _ albumSort: AlbumSort) async throws -> BrowserContent {
+    @concurrent nonisolated private static func load(_ place: Place, _ library: Library, _ sort: TrackSort, _ down: Bool, _ albumSort: AlbumSort, _ origin: TrackOrigin) async throws -> BrowserContent {
         switch place {
         case .section(let section):
             switch section {
-            case .artists: return .headings(try await library.artists(), section)
-            case .genres: return .headings(try await library.genres(), section)
-            case .composers: return .headings(try await library.composers(), section)
-            case .albums: return .albums(try await library.albums(sort: albumSort).filter { !$0.title.isEmpty })
-            case .recent: return .albums(try await library.albums(sort: .added, descending: true, limit: 120).filter { !$0.title.isEmpty })
-            case .songs: return .songs(try await library.tracks(sort: sort, descending: down), QueueSource(kind: .songs, name: "Songs"))
-            case .favorites: return .songs(try await library.tracks(TrackFilter(favoritesOnly: true), sort: sort, descending: down), QueueSource(kind: .songs, name: "Favorites"))
+            case .artists: return .headings(try await library.artists(origin: origin), section)
+            case .genres: return .headings(try await library.genres(origin: origin), section)
+            case .composers: return .headings(try await library.composers(origin: origin), section)
+            case .albums: return .albums(try await library.albums(TrackFilter(origin: origin), sort: albumSort).filter { !$0.title.isEmpty })
+            case .recent: return .albums(try await library.albums(TrackFilter(origin: origin), sort: .added, descending: true, limit: 120).filter { !$0.title.isEmpty })
+            case .songs: return .songs(try await library.tracks(TrackFilter(origin: origin), sort: sort, descending: down), QueueSource(kind: .songs, name: "Songs"))
+            case .favorites: return .songs(try await library.tracks(TrackFilter(favoritesOnly: true, origin: origin), sort: sort, descending: down), QueueSource(kind: .songs, name: "Favorites"))
             case .appleMusic: return .songs(try await library.tracks(TrackFilter(access: .protected), sort: sort, descending: down), QueueSource(kind: .songs, name: "Apple Music"))
-            case .needsReview: return .songs(try await library.tracks(sort: sort, descending: down).filter(\.needsReview), QueueSource(kind: .songs, name: "Needs review"))
+            case .needsReview: return .songs(try await library.tracks(TrackFilter(origin: origin), sort: sort, descending: down).filter(\.needsReview), QueueSource(kind: .songs, name: "Needs review"))
             }
         case .album(let id):
-            guard let album = try await library.album(id) else { return .empty }
-            let songs = try await library.tracks(TrackFilter(album: id), sort: .album)
+            let (origin, songs) = try await shownSongs(TrackFilter(album: id), .album, library, origin)
+            guard let album = try await library.album(id, origin: origin) else { return .empty }
             // More by the artist first. If there is nothing, more of the genre.
-            var more = try await library.albums(TrackFilter(artist: album.artist), sort: .year).filter { $0.id != id && !$0.title.isEmpty }
+            var more = try await library.albums(TrackFilter(artist: album.artist, origin: origin), sort: .year).filter { $0.id != id && !$0.title.isEmpty }
             var title = "More by " + album.artist
             if more.isEmpty, !album.genre.isEmpty {
-                more = try await library.albums(TrackFilter(genre: album.genre), sort: .artist, limit: 24).filter { $0.id != id && !$0.title.isEmpty }
+                more = try await library.albums(TrackFilter(genre: album.genre, origin: origin), sort: .artist, limit: 24).filter { $0.id != id && !$0.title.isEmpty }
                 title = "More in " + album.genre
             }
             return .album(album, songs, more: more, moreTitle: title)
-        case .artist(let name):
-            let filter = TrackFilter(artist: name)
-            return .group(title: name, kind: .artists, albums: try await library.albums(filter, sort: .year, descending: true).filter { !$0.title.isEmpty }, songs: try await library.tracks(filter, sort: .album))
-        case .genre(let name):
-            let filter = TrackFilter(genre: name)
-            return .group(title: name, kind: .genres, albums: try await library.albums(filter, sort: .artist).filter { !$0.title.isEmpty }, songs: try await library.tracks(filter, sort: .artist))
-        case .composer(let name):
-            let filter = TrackFilter(composer: name)
-            return .group(title: name, kind: .composers, albums: try await library.albums(filter, sort: .artist).filter { !$0.title.isEmpty }, songs: try await library.tracks(filter, sort: .album))
+        case .artist(let name): return try await group(name, .artists, TrackFilter(artist: name), .year, down: true, .album, library, origin)
+        case .genre(let name): return try await group(name, .genres, TrackFilter(genre: name), .artist, .artist, library, origin)
+        case .composer(let name): return try await group(name, .composers, TrackFilter(composer: name), .artist, .album, library, origin)
         case .playlist(let id):
             guard let list = try await library.playlist(id) else { return .empty }
             return .playlist(list, try await library.entries(of: id))
         }
+    }
+
+    /// Somebody who goes to an album from search or from the playing song sees it, even if the library shows only the other kind.
+    nonisolated static func shownSongs(_ filter: TrackFilter, _ sort: TrackSort, _ library: Library, _ origin: TrackOrigin) async throws -> (TrackOrigin, [Track]) {
+        var some = filter
+        some.origin = origin
+        let songs = try await library.tracks(some, sort: sort)
+        return songs.isEmpty && origin != .all ? (.all, try await library.tracks(filter, sort: sort)) : (origin, songs)
+    }
+
+    nonisolated private static func group(_ name: String, _ kind: LibrarySection, _ filter: TrackFilter, _ albumSort: AlbumSort, down: Bool = false, _ sort: TrackSort,
+                                          _ library: Library, _ origin: TrackOrigin) async throws -> BrowserContent {
+        var filter = filter
+        let (shown, songs) = try await shownSongs(filter, sort, library, origin)
+        filter.origin = shown
+        return .group(title: name, kind: kind, albums: try await library.albums(filter, sort: albumSort, descending: down).filter { !$0.title.isEmpty }, songs: songs)
     }
 }

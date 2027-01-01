@@ -18,7 +18,9 @@ public actor Library {
     private var listeners: [UUID: AsyncStream<LibraryChange>.Continuation] = [:]
     private var running: Task<ScanSummary, Error>?
     private var waiting: Set<String> = []
-    private var groupCache: [NameKind: [Heading]] = [:]
+    private var groupCache: [GroupKey: [Heading]] = [:]
+
+    private struct GroupKey: Hashable { let kind: NameKind, origin: TrackOrigin }
 
     private enum NameKind: Int64 { case albumArtist = 0, artist = 1, composer = 2, genre = 3 }
 
@@ -305,7 +307,13 @@ public actor Library {
         return t
     }
 
-    private static let albumColumns = "a.title, a.artist, a.year, a.genre, a.tracks, a.open, a.seconds, a.cover, a.added, a.title_sort"
+    /// An album that is only partly of this origin counts only those songs.
+    private static func albumColumns(_ origin: TrackOrigin = .all) -> String {
+        func part(_ what: String, _ whole: String) -> String {
+            origin.condition.map { "(SELECT \(what) FROM tracks t JOIN files f ON f.id = t.id WHERE t.album_id = a.id AND t.copy_of IS NULL AND \($0))" } ?? whole
+        }
+        return "a.title, a.artist, a.year, a.genre, \(part("count(*)", "a.tracks")), \(part("coalesce(sum(f.access = 'open'), 0)", "a.open")), \(part("coalesce(sum(f.seconds), 0)", "a.seconds")), a.cover, a.added, a.title_sort"
+    }
 
     private static func album(_ r: Row) -> Album {
         Album(title: r.string(0), artist: r.string(1), year: r.intOrNil(2), genre: r.string(3), trackCount: r.int(4), openCount: r.int(5),
@@ -323,6 +331,7 @@ public actor Library {
         if let album = filter.album { parts.append("t.album_id = (SELECT id FROM albums WHERE key = ?)"); values.append(.text(album.value)) }
         if let access = filter.access { parts.append("f.access = ?"); values.append(.text(access.rawValue)) }
         if filter.favoritesOnly { parts.append("l.favorite = 1") }
+        if let origin = filter.origin.condition { parts.append(origin) }
         return (parts.joined(separator: " AND "), values)
     }
 
@@ -356,28 +365,30 @@ public actor Library {
         }
         let (condition, values) = condition(filter)
         let some = filter == .everything ? "" : "WHERE a.id IN (SELECT t.album_id FROM \(Self.trackTables) WHERE \(condition))"
-        return try db.rows("SELECT \(Self.albumColumns) FROM albums a \(some) ORDER BY \(order), a.id LIMIT ?", (some.isEmpty ? [] : values) + [Value(limit ?? -1)], Self.album)
+        return try db.rows("SELECT \(Self.albumColumns(filter.origin)) FROM albums a \(some) ORDER BY \(order), a.id LIMIT ?", (some.isEmpty ? [] : values) + [Value(limit ?? -1)], Self.album)
     }
 
     /// Artists of albums, as in Apple Music. With guests, everyone who is named on a song.
-    public func artists(includingGuests: Bool = false) throws -> [Heading] { try groups(includingGuests ? .artist : .albumArtist) }
-    public func genres() throws -> [Heading] { try groups(.genre) }
-    public func composers() throws -> [Heading] { try groups(.composer) }
+    public func artists(includingGuests: Bool = false, origin: TrackOrigin = .all) throws -> [Heading] { try groups(includingGuests ? .artist : .albumArtist, origin) }
+    public func genres(origin: TrackOrigin = .all) throws -> [Heading] { try groups(.genre, origin) }
+    public func composers(origin: TrackOrigin = .all) throws -> [Heading] { try groups(.composer, origin) }
 
-    private func groups(_ kind: NameKind) throws -> [Heading] {
-        if let known = groupCache[kind] { return known }
+    private func groups(_ kind: NameKind, _ origin: TrackOrigin = .all) throws -> [Heading] {
+        let key = GroupKey(kind: kind, origin: origin)
+        if let known = groupCache[key] { return known }
+        let some = origin.condition.map { "JOIN files f ON f.id = t.id AND \($0)" } ?? ""
         let list = try db.rows("""
-            SELECT n.name, count(*), count(DISTINCT t.album_id), max(t.cover), min(n.sort) FROM names n JOIN tracks t ON t.id = n.track
+            SELECT n.name, count(*), count(DISTINCT t.album_id), max(t.cover), min(n.sort) FROM names n JOIN tracks t ON t.id = n.track \(some)
             WHERE n.kind = ? GROUP BY n.key ORDER BY min(n.sort)
             """, [.int(kind.rawValue)]) { r in
             Heading(name: r.string(0), trackCount: r.int(1), albumCount: r.int(2), cover: r.stringOrNil(3).map(CoverID.init), section: Folding.section(ofSortKey: r.string(4)))
         }
-        groupCache[kind] = list
+        groupCache[key] = list
         return list
     }
 
-    public func album(_ id: AlbumID) throws -> Album? {
-        try db.rows("SELECT \(Self.albumColumns) FROM albums a WHERE a.key = ?", [.text(id.value)], Self.album).first
+    public func album(_ id: AlbumID, origin: TrackOrigin = .all) throws -> Album? {
+        try db.rows("SELECT \(Self.albumColumns(origin)) FROM albums a WHERE a.key = ?", [.text(id.value)], Self.album).first
     }
 
     /// In the order asked for. Ids without a song are left out.
@@ -415,7 +426,7 @@ public actor Library {
             JOIN tracks t ON t.id = hit JOIN files f ON f.id = t.id LEFT JOIN listening l ON l.id = t.id ORDER BY score, t.title_sort
             """, [.text(query), Value(limit)], Self.track)
         results.albums = try db.rows("""
-            SELECT \(Self.albumColumns) FROM albums a WHERE a.id IN (SELECT album_id FROM tracks WHERE id IN (SELECT rowid FROM search WHERE search MATCH ?))
+            SELECT \(Self.albumColumns()) FROM albums a WHERE a.id IN (SELECT album_id FROM tracks WHERE id IN (SELECT rowid FROM search WHERE search MATCH ?))
             ORDER BY a.title_sort LIMIT ?
             """, [.text("{album artist} : (\(query))"), Value(limit)], Self.album)
         let words = Folding.words(text)

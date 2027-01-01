@@ -33,6 +33,8 @@ extension AppModel {
         let c7: AppCommand = switch queue.repeatMode { case .off: .repeatOff; case .all: .repeatAll; case .one: .repeatOne }
         on(c7)
         switch queue.stopPoint { case .never: break; case .song: c.active.insert(.stopAfterSong); case .album: c.active.insert(.stopAfterAlbum) }
+        let c8: AppCommand = switch choices.origin { case .all: .showAllMusic; case .local: .showLocalOnly; case .appleMusic: .showAppleMusicOnly }
+        on(c8)
         if queueIsShown { c.active.insert(.toggleQueue) }
         if panel == .appearance { c.active.insert(.toggleAppearance) }
         if player.volume.isMuted { c.active.insert(.mute) }
@@ -54,6 +56,10 @@ extension AppModel {
         case .chooseFolder: chooseFolder()
         case .rescan: Task { await openFolder(); say("The library is up to date.") }
         case .newPlaylist: panel = .newPlaylist([])
+        case .importPlaylists: withAnimation(DS.Motion.move) { panel = .importPlaylists }
+        case .showAllMusic: show(only: .all)
+        case .showLocalOnly: show(only: .local)
+        case .showAppleMusicOnly: show(only: .appleMusic)
         case .commandSearch: panel = panel == .search ? nil : .search
         case .undoQueue: if !textEditing(Selector(("undo:"))) { undo() }
         case .redoQueue: if !textEditing(Selector(("redo:"))) { redo() }
@@ -130,6 +136,11 @@ extension AppModel {
     }
 
     private func show(_ new: Page) { withAnimation(DS.Motion.move) { page = new; visualizerIsFull = false }; enter(new) }
+    /// The library comes into view, so that the choice can be seen.
+    private func show(only origin: TrackOrigin) {
+        settings.choices.origin = origin
+        if page != .library { show(.library) }
+    }
     /// Playlists show the first list, and the library leaves a playlist that is open.
     func enter(_ new: Page) {
         let isList = if case .playlist = browser.place { true } else { false }
@@ -210,14 +221,16 @@ extension AppModel {
     }
     private func withAlbum(_ song: Track) async -> ([Track], QueueSource) { ([song], QueueSource(kind: .search, name: song.title)) }
 
-    func songs(in place: Place) async -> ([Track], QueueSource)? {
+    /// Everything there, or only what the library shows at the moment.
+    func songs(in place: Place, origin: TrackOrigin = .all) async -> ([Track], QueueSource)? {
+        func list(_ filter: TrackFilter, _ sort: TrackSort) async -> [Track]? { try? await Browser.shownSongs(filter, sort, library, origin).1 }
         switch place {
         case .album(let id):
-            guard let songs = try? await library.tracks(TrackFilter(album: id), sort: .album), let first = songs.first else { return nil }
+            guard let songs = await list(TrackFilter(album: id), .album), let first = songs.first else { return nil }
             return (songs, QueueSource(kind: .album, name: first.album, key: id.value))
-        case .artist(let name): return (try? await library.tracks(TrackFilter(artist: name), sort: .album)).map { ($0, QueueSource(kind: .artist, name: name)) }
-        case .genre(let name): return (try? await library.tracks(TrackFilter(genre: name), sort: .artist)).map { ($0, QueueSource(kind: .genre, name: name)) }
-        case .composer(let name): return (try? await library.tracks(TrackFilter(composer: name), sort: .album)).map { ($0, QueueSource(kind: .composer, name: name)) }
+        case .artist(let name): return await list(TrackFilter(artist: name), .album).map { ($0, QueueSource(kind: .artist, name: name)) }
+        case .genre(let name): return await list(TrackFilter(genre: name), .artist).map { ($0, QueueSource(kind: .genre, name: name)) }
+        case .composer(let name): return await list(TrackFilter(composer: name), .album).map { ($0, QueueSource(kind: .composer, name: name)) }
         case .playlist(let id):
             guard let entries = try? await library.entries(of: id), let list = (try? await library.playlist(id)) ?? nil else { return nil }
             return (entries.map(\.track), QueueSource(kind: .playlist, name: list.name, key: id.value.uuidString))
