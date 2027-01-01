@@ -1,7 +1,7 @@
 import Foundation
 
 public enum CommandMenu: String, CaseIterable, Codable, Sendable {
-    case app = "SingBing", file = "File", edit = "Edit", view = "View", controls = "Controls", library = "Library", window = "Window", help = "Help"
+    case app = "SingBing", edit = "Edit", view = "View", controls = "Controls", library = "Library", window = "Window", help = "Help"
 }
 
 /// Everything the app can be told to do without naming a song. Menus, keys, Command+K and help all read this one list.
@@ -45,9 +45,9 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     var info: Info {
         switch self {
         case .settings: Info("Settings…", .app, .init(",", .command), "open go preferences options configure", "Opens the settings.")
-        case .chooseFolder: Info("Choose Music Folder…", .file, .init("o", .command), "open directory location library source", "Picks the folder SingBing plays from, which is only ever read.")
-        case .rescan: Info("Look for New Music", .file, .init("r", .command), "rescan refresh reload update scan sync library", "Checks the music folder for new, changed and missing songs.")
-        case .newPlaylist: Info("New Playlist", .file, .init("n", .command), "create make add list", "Makes an empty playlist and lets you name it.")
+        case .chooseFolder: Info("Choose Music Folder…", .library, .init("o", .command), "open directory location library source", "Picks the folder SingBing plays from, which is only ever read.")
+        case .rescan: Info("Look for New Music", .library, .init("r", .command), "rescan refresh reload update scan sync library", "Checks the music folder for new, changed and missing songs.")
+        case .newPlaylist: Info("New Playlist", .library, .init("n", .command), "create make add list", "Makes an empty playlist and lets you name it.")
         case .commandSearch: Info("Search and Commands", .edit, .init("k", .command), "find command palette spotlight", "Opens the search field, which finds music and runs every command.")
         case .undoQueue: Info("Undo Queue Change", .edit, .init("z", .command), "revert back restore mistake", "Takes back the last change to the queue.")
         case .redoQueue: Info("Redo Queue Change", .edit, .init("z", [.command, .shift]), "repeat again restore", "Brings back the queue change you just undid.")

@@ -46,6 +46,7 @@ var found: NSRunningApplication?
 for _ in 0..<60 where found == nil { wait(0.5); found = NSRunningApplication.runningApplications(withBundleIdentifier: id).first }
 guard let app = found else { print("FAIL The app didn't start"); exit(1) }
 let root = AXUIElementCreateApplication(app.processIdentifier)
+print("Reduce Motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
 print("May use accessibility:", AXIsProcessTrusted(), "| screen:", NSScreen.main?.frame ?? .zero, "scale", NSScreen.main?.backingScaleFactor ?? 0)
 
 func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
@@ -221,6 +222,8 @@ func seconds() -> (at: Double, of: Double) {
     let numbers = says("Progress").split(separator: " ").compactMap { Double($0) }
     return numbers.count == 2 ? (numbers[0], numbers[1]) : (-1, -1)
 }
+/// The strip's key, not a button of the same name on a page.
+func mode(_ name: String) -> String { find(name, role: "AXCheckBox").flatMap { value($0, "AXValue") ?? value($0, "AXValueDescription") }.map { "\($0)" } ?? "nothing" }
 func percent() -> Int { says("Volume").split(separator: " ").first.flatMap { Int($0) } ?? -1 }
 func center(_ name: String) -> CGPoint { find(name).map { let b = frame($0); return CGPoint(x: b.midX, y: b.midY) } ?? .zero }
 func has(_ text: String) -> Bool { find(text, whole: false) != nil }
@@ -255,8 +258,8 @@ loud = percent()
 press("Command+Down", down, cmd) { percent() < loud }
 press("Option+Command+Down", down, [cmd, option]) { says("Volume") == "Muted" }
 press("Option+Command+Down again", down, [cmd, option]) { says("Volume") != "Muted" }
-press("Shift+Command+S", 1, [cmd, shift]) { says("Shuffle") == "Songs" }
-click("Shuffle")
+press("Shift+Command+S", 1, [cmd, shift]) { mode("Shuffle") == "Songs" }
+click("Shuffle", role: "AXCheckBox")
 press("Option+Command+S", 1, [cmd, option]) { says("Stop after") == "This song" }
 press("Option+Shift+Command+S", 1, [cmd, option, shift]) { says("Stop after").lowercased().contains("album") }
 press("Option+Shift+Command+S again", 1, [cmd, option, shift]) { says("Stop after") == "Off" }
@@ -272,7 +275,7 @@ press("Shift+Command+F", 3, [cmd, shift]) { find("Appearance") == nil }
 press("Shift+Command+F again", 3, [cmd, shift]) { find("Appearance") != nil }
 key(digits[0], [cmd, control])
 picture("before another pairing"); key(35, [cmd, option]); picture("after Option+Command+P", after: 2)
-press("Shift+Command+P", 35, [cmd, shift]) { has("Add to Playlist") }
+press("Shift+Command+P", 35, [cmd, shift]) { has("Add Song to") }
 key(escape)
 press("Command+L", 37, cmd) { has("Play last") }
 press("Shift+Command+L", 37, [cmd, shift]) { isMarked("Library") && has("Artists") && find("Loose songs, Dolores Vane") != nil }
@@ -283,8 +286,8 @@ if let window = main.map(frame) {
     press("Control+Command+Right", right, [cmd, control]) { center("Volume").x > window.midX && center("Progress").x > window.midX }
     press("Control+Command+Down", down, [cmd, control]) { center("Progress").y > window.midY }
 }
-press("Option+Command+A", 0, [cmd, option]) { has("Control strip, in a window") }
-press("Option+Command+A again", 0, [cmd, option]) { !has("Control strip, in a window") }
+press("Option+Command+A", 0, [cmd, option]) { has("Chosen for each cover") }
+press("Option+Command+A again", 0, [cmd, option]) { !has("Chosen for each cover") }
 press("Command+/", 44, cmd) { has("Space and single letters work") }
 press("Command+/ again", 44, cmd) { !has("Space and single letters work") }
 press("Command+N", 45, cmd) { isInField() }
