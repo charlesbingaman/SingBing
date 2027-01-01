@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-/// One Metal layer and the clock that drives it. The clock only runs while something moves and can be seen.
+/// One Metal layer. Its drawer only runs while something moves and can be seen.
 @MainActor final class Surface: NSView {
     var input: LivingInput { didSet { wake() } }
     var subject: Painter.Subject { didSet { if subject != oldValue { prepare(); wake() } } }
@@ -12,13 +12,9 @@ import QuartzCore
     /// From the system's Reduce Motion.
     var isStill = false { didSet { if isStill != oldValue { wake() } } }
 
-    private(set) var framesDrawn = 0
-    private var clockwork = Clockwork()
+    var framesDrawn: Int { drawer?.framesDrawn ?? 0 }
     private var painter: Painter?
-    private var link: CAMetalDisplayLink?
-    private var last: Double?
-    /// How bright the screen can be now, beside white. It changes in steps, the picture follows smoothly.
-    private(set) var headroom = 1.0
+    private var drawer: Drawer?
     private var watching: [any NSObjectProtocol] = []
     private var metal: CAMetalLayer { layer as! CAMetalLayer }
 
@@ -79,15 +75,14 @@ import QuartzCore
         prepare()
         wake()
     }
-    override func viewDidHide() { super.viewDidHide(); rest() }
+    override func viewDidHide() { super.viewDidHide(); drawer?.rest() }
     override func viewDidUnhide() { super.viewDidUnhide(); wake() }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         for token in watching { NotificationCenter.default.removeObserver(token) }
         watching = []
-        link?.invalidate()
-        link = nil
+        drawer?.detach()
         guard let window else { return }
         func watch(_ name: Notification.Name, _ object: Any?) {
             watching.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
@@ -96,58 +91,49 @@ import QuartzCore
         }
         watch(NSWindow.didChangeOcclusionStateNotification, window)
         watch(.NSProcessInfoPowerStateDidChange, nil)
+        // The screen's headroom changes with its brightness and the light in the room.
+        watch(NSApplication.didChangeScreenParametersNotification, nil)
         connect()
     }
 
     private func connect() {
-        guard link == nil, painter != nil, window != nil else { return }
+        guard let painter, window != nil else { return }
         prepare()
-        let link = CAMetalDisplayLink(metalLayer: metal)
-        link.delegate = self
-        link.preferredFrameLatency = 2
-        link.add(to: .main, forMode: .common)
-        self.link = link
+        if drawer == nil {
+            drawer = Drawer(painter, scene) { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.answer() } }
+            }
+        }
+        drawer?.attach(to: metal)
         wake()
+    }
+
+    private var scene: Drawer.Scene {
+        .init(input: input, subject: subject, isBehindText: isBehindText, isStill: isStill, scale: Float(metal.contentsScale),
+              possible: Double(window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1))
+    }
+
+    private func answer() {
+        drawer?.hear(levels())
+        if let possible = window?.screen?.maximumExtendedDynamicRangeColorComponentValue { drawer?.scene.withLock { $0.possible = Double(possible) } }
     }
 
     private var isSeen: Bool { window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor && bounds.width > 1 && bounds.height > 1 }
 
     private func wake() {
-        guard let link else { return }
-        guard isSeen else { return rest() }
+        guard let drawer, window != nil else { return }
+        drawer.scene.withLock { $0 = scene }
+        guard isSeen else { return drawer.rest() }
         if (metal.pixelFormat == Painter.bright) != wantsHDR { prepare() }
         // Full smoothness while it can be seen, also on battery. Only Low Power Mode asks for less.
         let saves = ProcessInfo.processInfo.isLowPowerModeEnabled
-        link.preferredFrameRateRange = switch (subject == .field, saves) {
+        let rate = switch (subject == .field, saves) {
         case _ where isMiniature: CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         case (true, true): CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
         // The background is slow and soft, where 60 and 120 look the same.
         case (true, false), (false, true): CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         case (false, false): CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         }
-        if link.isPaused { last = nil }
-        link.isPaused = false
-    }
-    private func rest() {
-        link?.isPaused = true
-        last = nil
-    }
-}
-
-extension Surface: @preconcurrency CAMetalDisplayLinkDelegate {
-    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
-        guard let painter else { return }
-        guard isSeen else { return rest() }
-        let now = update.targetPresentationTimestamp
-        clockwork.step(input, time: input.position(now), elapsed: last.map { now - $0 } ?? 1 / 60, levels: subject == .field ? nil : levels(), isStill: isStill)
-        last = now
-        framesDrawn += 1
-        let drawable = update.drawable, texture = drawable.texture, hdr = texture.pixelFormat == Painter.bright
-        let possible = hdr ? max(1, window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1) : 1
-        // Up gently, down at once, so that nothing clips.
-        headroom = min(possible, headroom + (possible - headroom) * 0.03)
-        painter.draw(subject, clockwork.frame, on: .init(size: [Float(texture.width), Float(texture.height)], scale: Float(metal.contentsScale),
-                                                         headroom: Float(max(1, headroom)), isBehindText: isBehindText, isLinear: hdr), into: texture, presenting: drawable)
-        if clockwork.isSettled { rest() }
+        drawer.run(rate)
     }
 }

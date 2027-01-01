@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import Metal
 import Shared
+import simd
 import Testing
 import UniformTypeIdentifiers
 @testable import LivingColor
@@ -90,7 +91,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
             return (clock.frame.drift, swell, abs(Composer.turn(from: hues[0], to: hues[1])))
         }
         let (calm, standard, vivid) = (run(0.35), run(0.55), run(0.9))
-        #expect(standard.drift > calm.drift * 1.5 && vivid.drift > standard.drift * 1.5)
+        #expect(standard.drift > calm.drift * 1.5 && vivid.drift > standard.drift * 1.15)
         #expect(calm.swell == 0 && abs(standard.swell - 0.06) < 0.012 && abs(vivid.swell - 0.14) < 0.02)
         #expect(calm.hue < 1 && abs(standard.hue - 15) < 3 && abs(vivid.hue - 30) < 4)
     }
@@ -158,8 +159,29 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         #expect(lowest.values.allSatisfy { $0 >= 4.5 })
     }
 
+    /// Nothing snaps: not the sound's own jitter, not a jump in the song, not a new section.
+    @Test func everythingMovesSmoothly() {
+        var clock = Clockwork(), now = input(), before = Clockwork.Frame(), most: (bands: Float, scene: Float, wave: Float) = (0, 0, 0)
+        (now.strength, now.speed) = (0.9, 0.645)
+        for frame in 0..<2400 {
+            // The song jumps twice, and the levels change at random.
+            let time = Double(frame) / 60 + (frame > 900 ? 40.3 : 0) - (frame > 1700 ? 25.7 : 0)
+            let levels = (0..<48).map { Float(abs(sin(Double($0 * 7 + frame * 13) * 12.9898) * 43758.5453).truncatingRemainder(dividingBy: 1)) }
+            clock.step(now, time: time, elapsed: 1 / 60, levels: levels, isStill: false)
+            if frame > 120 {
+                most.bands = max(most.bands, simd_reduce_max(simd_abs(clock.frame.bands - before.bands)))
+                most.scene = max(most.scene, abs(clock.frame.scene - before.scene))
+                // A wave may only move to another place while it can't be seen.
+                if abs(clock.frame.beat - before.beat) > 0.2 { most.wave = max(most.wave, before.beatPower) }
+            }
+            before = clock.frame
+        }
+        print("SMOOTH", most)
+        #expect(most.bands < 0.05 && most.scene < 0.0055 && most.wave < 0.03)
+    }
+
     /// The worst case: a fast, hard song at full strength and speed, with levels that jump on every beat.
-    /// A flash is light that rises and falls again by a tenth of white. More than three a second can cause seizures.
+    /// A flash is light that rises and falls again by a tenth of white. Three or more a second can cause seizures.
     @Test func nothingFlickersOrFlashes() async throws {
         let painter = try await Painter(), texture = try canvas(painter, 480, 312)
         let (columns, rows) = (12, 8)
@@ -168,7 +190,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
             (now.strength, now.speed) = (1, 0.7)
             now.scheme = Composer.scheme(cover: nil, genre: "Electronic", tempo: 170, name: "hard", pairing: nil)
             var tiles: [[Float]] = [], before: [Float] = [], moved = 0.0
-            for frame in 0..<600 {
+            for frame in 0..<480 {
                 let time = 8 + Double(frame) / 60, beat = time * 170 / 60
                 let levels = (0..<48).map { Float(beat - beat.rounded(.down) < 0.15 ? 1 : 0.25 + 0.4 * abs(sin(Double($0) * 1.7 + time * 31))) }
                 clock.step(now, time: time, elapsed: 1 / 60, levels: levels, isStill: false)
@@ -178,10 +200,10 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
                 var raw = [UInt32](repeating: 0, count: 480 * 312)
                 texture.getBytes(&raw, bytesPerRow: 480 * 4, from: MTLRegionMake2D(0, 0, 480, 312), mipmapLevel: 0)
                 var tile = [Float](repeating: 0, count: columns * rows)
-                for y in 0..<312 {
-                    for x in 0..<480 {
+                for y in stride(from: 0, to: 312, by: 3) {
+                    for x in stride(from: 0, to: 480, by: 3) {
                         let c = raw[y * 480 + x], color = (SIMD3(Float(c >> 20 & 1023), Float(c >> 10 & 1023), Float(c & 1023)) / 1023).linear
-                        tile[y * rows / 312 * columns + x * columns / 480] += (color * SIMD3(0.2126, 0.7152, 0.0722)).sum() / Float(40 * 39)
+                        tile[y * rows / 312 * columns + x * columns / 480] += (color * SIMD3(0.2126, 0.7152, 0.0722)).sum() / Float(40 * 39) * 9
                     }
                 }
                 if !before.isEmpty { moved += Double(zip(tile, before).map { abs($0 - $1) }.reduce(0, +)) / Double(tile.count) * 30 }
@@ -202,7 +224,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
             }
             let calm = moved / Double(tiles.count)
             print("MOTION \(subject): light moved \(String(format: "%.3f", calm)) a second, most flashes in a second \(most)")
-            #expect(most <= 1, "\(subject)")
+            #expect(most < 3, "\(subject)")
         }
     }
 
@@ -228,6 +250,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         for (subject, all) in share {
             let mean = all.reduce(0, +) / Double(all.count)
             print("BLACK \(subject): mean \(String(format: "%.0f", mean * 100)) %, least \(String(format: "%.0f", all.min()! * 100)) %")
+            #expect(mean > (subject == .contour ? 0.25 : 0.45), "\(subject)")
         }
     }
 

@@ -37,6 +37,9 @@ struct Clockwork {
     private(set) var isSettled = false
 
     private var rate = 0.0
+    /// The sound as it arrives, smoothed once. The picture follows this, so it neither starts nor stops with a jerk.
+    private var heard = SIMD8<Float>(repeating: 0)
+    private var isJumping = false
     private var turn = 0.0
     private var from: [Oklab] = [], to: [Oklab] = [], fade = 1.0
     private var target: (scheme: Scheme, black: Bool)?
@@ -56,10 +59,10 @@ struct Clockwork {
         let song = analysis.flatMap { moves ? Place($0, at: time) : nil }
 
         // Drift: one slow turn every eight bars at the standard speed.
-        let tempo = input.drivers.contains(.tempo) ? min(190, max(50, analysis?.tempo ?? input.taggedTempo ?? 84)) : 84
+        let tempo = input.drivers.contains(.tempo) ? 84 * pow(min(190, max(50, analysis?.tempo ?? input.taggedTempo ?? 84)) / 84, 0.7) : 84
         let manner = input.drivers.contains(.songType) ? Self.character(genre: input.genre, analysis: analysis) : .tide
-        let pace = switch manner { case .stillWater: 0.6; case .tide: 1.0; case .pulse: 1.2 }
-        let wanted = moves ? 2 * .pi / (32 * 60 / tempo) * pace * min(3.2, pow(min(1, max(0, input.speed)) / 0.45, 2)) : 0
+        let pace = switch manner { case .stillWater: 0.6; case .tide: 1.0; case .pulse: 1.1 }
+        let wanted = moves ? 2 * .pi / (32 * 60 / tempo) * pace * Self.haste(input.speed) : 0
         rate = Self.near(rate, wanted, elapsed, 0.6)
         if wanted == 0 && rate < 0.002 { rate = 0 }
         frame.drift += rate * elapsed
@@ -72,9 +75,14 @@ struct Clockwork {
         if let song, let analysis, input.drivers.contains(.beat), song.beat != nil {
             power = min(1, analysis.beatTrust * 1.3) * min(1.3, strength) * (manner == .stillWater ? 0.5 : manner == .tide ? 0.8 : 1)
         }
-        frame.beatPower = Self.near(frame.beatPower, power, elapsed, 0.3)
         let beat = song?.beat ?? 0, phase = Float(beat - beat.rounded(.down))
-        if song?.beat != nil { frame.beat = beat }
+        // When the song jumps, its waves run on and fade before new ones start. None disappears at once.
+        if song?.beat != nil {
+            let next = frame.beat + elapsed * tempo / 84 * 1.4
+            if abs(beat - next) > 0.75, frame.beatPower > 0.02 { isJumping = true }
+            if isJumping, frame.beatPower > 0.02 { frame.beat = next } else { (frame.beat, isJumping) = (beat, false) }
+        }
+        frame.beatPower = Self.near(frame.beatPower, isJumping ? 0 : power, elapsed, isJumping ? 0.12 : 0.3)
         let plays = input.drivers.contains(.instruments)
         let drums = plays ? song?.activity(.drums) ?? 0 : 0.5
         let hit = frame.beatPower * exp(-phase * 4) * (0.35 + 0.65 * min(1, drums * 1.5))
@@ -93,13 +101,21 @@ struct Clockwork {
             if range?.fits(curve) != true { range = LoudnessRange(curve) }
             loud = range?.place(curve.value(at: song.time)) ?? 0.5
         }
-        frame.loudness = Self.near(frame.loudness, moves ? loud : 0.5, elapsed, 0.5)
+        frame.loudness = Self.near(frame.loudness, moves ? loud : 0.5, elapsed, 0.8)
         frame.bass = Self.near(frame.bass, plays ? song?.activity(.bass) ?? 0 : 0, elapsed, 0.3)
         frame.vocals = Self.near(frame.vocals, plays ? song?.activity(.vocals) ?? 0 : 0, elapsed, 0.3)
-        frame.bands = Self.bands(moves ? levels : nil, frame, before.bands, elapsed, moves: moves, apart: plays)
+        let wantedBands = Self.bands(moves ? levels : nil, frame, moves: moves, apart: plays)
+        for band in 0..<8 {
+            heard[band] = Self.near(heard[band], wantedBands[band], elapsed, wantedBands[band] > heard[band] ? 0.06 : 0.35)
+            frame.bands[band] = Self.near(frame.bands[band], heard[band], elapsed, 0.07)
+        }
 
         let section = moves && input.drivers.contains(.sections) ? song?.section : nil
-        if let section { frame.scene = Self.near(frame.scene, [0, 1.6, 0.6, 2.2][section % 4] * min(1.3, strength), elapsed, 1.6) }
+        if let section {
+            // Never faster than the shapes drift by themselves, so a new section does not lurch.
+            let way = Self.near(frame.scene, [0, 1.6, 0.6, 2.2][section % 4] * min(1.3, strength), elapsed, 1.6) - frame.scene
+            frame.scene += min(0.3 * Float(elapsed), max(-0.3 * Float(elapsed), way))
+        }
         color(input, section: section, strength: Double(chosen), elapsed: elapsed, isStill: isStill)
         isSettled = !moves && rate == 0 && fade >= 1 && Self.isClose(before, frame)
     }
@@ -143,7 +159,7 @@ struct Clockwork {
 
     // MARK: Sound
 
-    private static func bands(_ levels: [Float]?, _ frame: Frame, _ before: SIMD8<Float>, _ elapsed: Double, moves: Bool, apart: Bool) -> SIMD8<Float> {
+    private static func bands(_ levels: [Float]?, _ frame: Frame, moves: Bool, apart: Bool) -> SIMD8<Float> {
         var wanted = SIMD8<Float>(repeating: 0)
         if let levels, levels.count >= 8 {
             for band in 0..<8 {
@@ -164,10 +180,7 @@ struct Clockwork {
         }
         // Without the instruments the whole picture moves as one.
         if !apart { wanted = SIMD8(repeating: wanted.sum() / 8) }
-        wanted = simd_min(wanted * (0.45 + frame.amount), SIMD8(repeating: 1))
-        var result = before
-        for band in 0..<8 { result[band] = pulse(before[band], wanted[band], elapsed) }
-        return result
+        return simd_min(wanted * (0.45 + frame.amount), SIMD8(repeating: 1))
     }
 
     static func character(genre: String, analysis: SongAnalysis?) -> Character {
@@ -182,13 +195,19 @@ struct Clockwork {
         return has(["electro", "dance", "metal", "punk", "hip", "house", "techno"]) ? .pulse : .tide
     }
 
+    /// From standing still to half as fast again as standard. Vivid is richer, not hurried.
+    private static func haste(_ speed: Double) -> Double {
+        let speed = min(1, max(0, speed))
+        return speed < 0.45 ? pow(speed / 0.45, 2) : 1 + (speed - 0.45) * 1.3
+    }
+
     // MARK: Smoothing
 
     /// Comes closer in about `span` seconds, whatever the frame rate.
     private static func near(_ value: Double, _ goal: Double, _ elapsed: Double, _ span: Double) -> Double { value + (goal - value) * (1 - exp(-elapsed / span)) }
     private static func near(_ value: Float, _ goal: Float, _ elapsed: Double, _ span: Double) -> Float { Float(near(Double(value), Double(goal), elapsed, span)) }
-    /// Rises in a few hundredths of a second and falls slowly.
-    private static func pulse(_ value: Float, _ goal: Float, _ elapsed: Double) -> Float { near(value, goal, elapsed, goal > value ? 0.035 : 0.22) }
+    /// A beat is quick and clear, but it takes a few frames to rise, and it falls slowly.
+    private static func pulse(_ value: Float, _ goal: Float, _ elapsed: Double) -> Float { near(value, goal, elapsed, goal > value ? 0.05 : 0.30) }
 
     private static func isClose(_ one: Frame, _ two: Frame) -> Bool {
         let small: Float = 0.0005

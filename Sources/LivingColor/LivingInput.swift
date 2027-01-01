@@ -15,7 +15,7 @@ public struct LivingInput: Sendable {
 
     public var scheme: Scheme
     public var isPlaying = false
-    /// The playing position in seconds at a time of `CACurrentMediaTime`. Called once a frame on the main thread.
+    /// The playing position in seconds at a time of `CACurrentMediaTime`. Called once a frame, not on the main thread.
     public var position: @Sendable (Double) -> Double = { _ in 0 }
     /// Nil for protected songs, and until it is ready. Then nothing pretends to follow a beat.
     public var analysis: SongAnalysis?

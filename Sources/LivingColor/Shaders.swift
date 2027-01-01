@@ -60,7 +60,6 @@ enum Shaders {
         c = decode(max(shown, 0));
         return float4(u.more.z > 1.5 ? narrow(c) : c, 1);
     }
-    static float band(constant Uniforms &u, int i) { return i < 4 ? u.low[i] : u.high[i - 4]; }
 
     // ---- Background: three very large soft shapes that drift, stretch and turn.
 
@@ -125,6 +124,8 @@ enum Shaders {
         float cell = clamp(size.x / 150, 5 * u.screen.z, 11.5 * u.screen.z);
         float aspect = size.x / size.y, t = u.clock.x, beat = u.clock.y, power = u.clock.z, amount = u.voices.w, place_ = t + u.more.y;
         float tight = mix(0.75, 1.3, u.more.x), swing = (0.82 + 0.40 * amount) * (0.78 + 0.35 * u.sound.z) + u.more.w;
+        // Calm has little light, so less of it goes out.
+        float empty = mix(0.35, 1.0, smoothstep(0.30, 0.55, amount));
         float2 one = float2(0.5 + 0.34 * sin(place_ * 0.71), 0.5 + 0.28 * cos(place_ * 0.53));
         float2 two = float2(0.5 + 0.38 * cos(place_ * 0.43 + 2), 0.5 + 0.32 * sin(place_ * 0.79 + 1));
         float3 color = u.ground.rgb;
@@ -133,9 +134,12 @@ enum Shaders {
         {
             float2 corner = (floor(pixel / cell - 0.5) + 1) * cell, v = corner / size;
             float d = length((v - two) * float2(aspect, 1));
-            int part = 4 + int(hash(floor(corner / (cell * 5))) * 3.99);
-            float a = (0.5 + 0.5 * sin(d * 12 * tight + t * 2.6)) * (0.16 + 0.30 * u.low.w) + 0.55 * band(u, part) * (0.5 + 0.5 * sin(v.y * 22 - t * 5));
-            a = smoothstep(0.04, 1.0, quiet(a * swing, 0.20));
+            // The high notes lie in soft places that flow into each other, each with its own part.
+            float2 w = bend(v * float2(aspect, 1), t + 4);
+            float4 parts = pow(0.5 + 0.5 * sin(float4(w.x * 3.1, w.y * 4.3, w.x * 2.3 + w.y * 3.7, w.y * 2.9 - w.x * 3.9) + float4(0, 2, 4, 1) + t * 0.5), 3);
+            float high = dot(parts, u.high) / (0.35 + dot(parts, float4(1)));
+            float a = (0.5 + 0.5 * sin(d * 12 * tight + t * 1.4)) * (0.16 + 0.30 * u.low.w) + 0.55 * high * (0.6 + 0.4 * sin(w.y * 9 - t * 1.6));
+            a = smoothstep(0.04, 1.0, quiet(a * swing, 0.20 * empty));
             float r = cell * 0.25 * sqrt(a);
             float2 s = spot(length(pixel - corner), r);
             color = mix(color, bright(u.field2.rgb) * (0.35 + 0.75 * a) * s.x, s.y * step(0.6, r));
@@ -144,20 +148,21 @@ enum Shaders {
             float2 center = (floor(pixel / cell) + 0.5) * cell, v = center / size;
             float2 from = bend((v - one) * float2(aspect, 1), t);
             float d = length(from * float2(0.72, 1.12)), e = length(bend((v - two) * float2(aspect, 1), t + 9) * float2(1.1, 0.75));
-            float a = (0.5 + 0.5 * sin(d * 9 * tight - t * 3.6)) * (0.18 + 0.42 * u.low.z) + 0.22 * u.low.y * (0.5 + 0.5 * sin(v.x * 9 + t * 2));
+            float a = (0.5 + 0.5 * sin(d * 9 * tight - t * 2.0)) * (0.18 + 0.42 * u.low.z) + 0.22 * u.low.y * (0.5 + 0.5 * sin(v.x * 9 + t * 1.3));
             // Small ripples ride on the large waves. They need the fine dots to be seen.
-            a += 0.16 * (0.3 + u.high.y) * sin(d * 31 * tight - t * 6) * sin(e * 23 + t * 4);
-            // Each beat sends out a wave, from one place and then the other. Older ones travel on and fade.
-            float ring = 0;
-            for (int k = 0; k < 4; k++) {
-                float age = fract(beat) + k;
-                float strong = fmod(floor(beat) - k, 4) == 0 ? 1.0 : 0.72;
-                float gap = ((fmod(floor(beat) - k + 4, 2) == 0 ? d : e) - age * 0.36 - 0.02) * (8.5 - age);
-                ring += exp(-gap * gap) * strong * exp(-age * 0.62) * min(1.0, age * 6);
+            a += 0.10 * (0.3 + u.high.y) * sin(d * 31 * tight - t * 2.4) * sin(e * 23 - t * 1.3);
+            // Every second beat sends out a wave, always from the same place, so the eye can follow it all the way.
+            float ring = 0, pair = beat * 0.5;
+            for (int k = 0; k < 3; k++) {
+                float age = fract(pair) + k, strong = fmod(floor(pair) - k + 4, 2) == 0 ? 1.0 : 0.75;
+                float gap = (d - age * 0.46) * (6.5 - age);
+                ring += exp(-gap * gap) * strong * exp(-age * 0.8) * smoothstep(0.0, 0.22, age) * (1 - smoothstep(2.0, 3.0, age));
             }
-            a += ring * power * 0.95;
+            // A long arc that sweeps across, not a closed circle.
+            float arc = dot(from / (d + 0.10), float2(cos(t * 0.3), sin(t * 0.3)));
+            a += ring * power * 1.05 * smoothstep(-0.55, 0.65, arc);
             a += 0.22 * u.sound.y * (0.5 + 0.5 * sin(e * 14 + t));
-            a = clamp(quiet(a * swing, 0.24), 0.0, 1.25);
+            a = clamp(quiet(a * swing, 0.24 * empty), 0.0, 1.25);
             float r = cell * 0.48 * sqrt(min(a, 1.0));
             float3 ink = mix(bright(u.field1.rgb), u.accent.rgb, smoothstep(0.38, 0.85, a));
             ink = mix(ink, float3(1), 0.18 * smoothstep(1.05, 1.25, a));
@@ -165,7 +170,7 @@ enum Shaders {
             float away = length(pixel - center);
             float2 s = spot(away, r);
             // The brightest dots burn in the middle: much light from few pixels.
-            ink *= 1 + (u.sound.w - 1) * smoothstep(0.55, 1.1, a) * exp(-3.0 * away * away / max(r * r, 1.0)) * (0.7 + 0.3 * u.sound.x);
+            ink *= 1 + (u.sound.w - 1) * smoothstep(0.7, 1.2, a) * exp(-3.0 * away * away / max(r * r, 1.0)) * (0.7 + 0.3 * u.sound.x);
             color = mix(color, ink * s.x, s.y * smoothstep(0.02, 0.10, r / cell));
         }
         return finish(color, pixel, u);
@@ -183,11 +188,11 @@ enum Shaders {
         float tight = mix(0.8, 1.25, u.more.x), swing = (0.5 + 0.91 * amount) * (0.7 + 0.6 * u.sound.z);
         float parts[8] = { max(u.low.x, u.sound.x), u.low.z, max(u.high.x, u.sound.y), u.low.y, u.high.z, u.low.w, u.high.y, u.high.w };
         float e = parts[i], n = i, pace = 0.32 + 0.11 * n;
-        float a1 = x * 2.2 * tight + n * 0.9 + t * pace, a2 = x * 5.1 * tight - n * 1.3 + t * pace * 1.6, a3 = x * 9 + t * 1.3 + n;
+        float a1 = x * 2.2 * tight + n * 0.9 + t * pace, a2 = x * 5.1 * tight - n * 1.3 + t * pace * 1.6, a3 = x * 9 + t * 0.9 + n;
         float tall = 0.75 + 0.45 * amount, h3 = 0.02 + 0.03 * e;
         float middle = 0.5 + tall * (0.29 * sin(a1) + 0.13 * sin(a2)) + h3 * sin(a3);
         float slope = (tall * tight * (0.29 * 2.2 * cos(a1) + 0.13 * 5.1 * cos(a2)) + h3 * 9 * cos(a3)) / aspect;
-        float swell = pow(0.5 + 0.5 * sin(x * (3 + n * 0.6) - t * (1.5 + 0.25 * n) + n * 2), 2);
+        float swell = pow(0.5 + 0.5 * sin(x * (3 + n * 0.6) - t * (0.9 + 0.12 * n) + n * 2), 2);
         float wide = (0.008 + 0.085 * e * swing) * (0.30 + 0.70 * swell) * (1 + 2 * u.more.w);
         // The band turns around its own length: wide, then thin, then its other side.
         float twist = x * (2.4 + 0.5 * n) * tight - t * (0.55 + 0.08 * n) + n * 1.7, face = cos(twist);
@@ -249,7 +254,7 @@ enum Shaders {
         float2 w = float2(q.x * 3.1 + t * 0.6, q.y * 4 - t * 0.45);
         float f = 0.16 * sin(w.x) * cos(w.y);
         float2 slope = 0.16 * float2(3.1 * cos(w.x) * cos(w.y), -4 * sin(w.x) * sin(w.y));
-        float ripple = (0.006 + 0.026 * u.high.z) * amount, r1 = q.x * 11.9 + q.y * 13 + t * 4, r2 = q.x * 17 - q.y * 9 - t * 3;
+        float ripple = (0.006 + 0.026 * u.high.z) * amount, r1 = q.x * 11.9 + q.y * 13 + t * 1.8, r2 = q.x * 17 - q.y * 9 - t * 1.4;
         f += ripple * (sin(r1) + sin(r2));
         slope += ripple * (cos(r1) * float2(11.9, 13) + cos(r2) * float2(17, -9));
         float warm = 0, cool = 0;
