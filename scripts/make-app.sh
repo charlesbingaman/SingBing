@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds dist/SingBing.app, with the helper that measures songs inside it, both in Apple's sandbox.
+# Builds dist/SingBing.app, or <folder>/SingBing.app if a folder is named, with the helper that measures songs inside it, both in Apple's sandbox.
 # Nothing leaves this Mac: no notarizing, no time stamp from Apple.
 # It brings the same lock as test.sh.
 set -euo pipefail
@@ -10,9 +10,10 @@ for product in SingBing Measurer; do sandbox-exec -p "$lock" swift build "${buil
 made=$(sandbox-exec -p "$lock" swift build "${build[@]}" --show-bin-path)
 
 # Made beside the old one and swapped in at the end, so that a running SingBing isn't changed under its feet.
-new=dist/new/SingBing.app
+out=${1:-dist}
+new=$out/new/SingBing.app
 helper=$new/Contents/XPCServices/Measurer.xpc
-rm -rf dist/new
+rm -rf "$out/new"
 mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources" "$helper/Contents/MacOS"
 cp "$made/SingBing" "$new/Contents/MacOS/"
 cp "$made/Measurer" "$helper/Contents/MacOS/"
@@ -33,7 +34,7 @@ sign=(codesign --force --timestamp=none --options runtime --sign "${identity:--}
 "${sign[@]}" --entitlements Config/SingBing.entitlements "$new"
 codesign --verify --deep --strict "$new"
 
-rm -rf dist/SingBing.app
-mv "$new" dist/SingBing.app
-rmdir dist/new
-echo "Built dist/SingBing.app"
+rm -rf "$out/SingBing.app"
+mv "$new" "$out/SingBing.app"
+rmdir "$out/new"
+echo "Built $out/SingBing.app"

@@ -108,7 +108,7 @@ extension AppCommand {
         case .toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintpalette"
         case .layoutReading, .layoutStage, .layoutParty: "rectangle.3.group"
         case .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour: "waveform"
-        case .fullScreenVisualizer: "arrow.up.left.and.arrow.down.right"
+        case .fullScreenVisualizer, .fullScreen: "arrow.up.left.and.arrow.down.right"
         case .stripBottom: "rectangle.bottomthird.inset.filled"
         case .stripTop: "rectangle.topthird.inset.filled"
         case .stripLeft: "rectangle.leftthird.inset.filled"

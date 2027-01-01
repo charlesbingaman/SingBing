@@ -4,10 +4,9 @@ import SwiftUI
 /// The menu bar, drawn from the one list of commands.
 struct AppMenus: SwiftUI.Commands {
     let app: AppModel
-    private static let fileGroups: [[AppCommand]] = [[.chooseFolder, .rescan], [.newPlaylist]]
 
     var body: some SwiftUI.Commands {
-        CommandGroup(replacing: .newItem) { MenuItems(app: app, groups: Self.fileGroups) }
+        // An app with a single window has no File menu, so the folder and new playlists are in Library.
         CommandGroup(replacing: .undoRedo) { MenuItems(app: app, groups: [[.undoQueue, .redoQueue], [.clearUpNext]]) }
         CommandGroup(after: .textEditing) { MenuItems(app: app, groups: [[.commandSearch]]) }
         CommandGroup(before: .toolbar) {
@@ -28,7 +27,7 @@ struct AppMenus: SwiftUI.Commands {
             Menu("Sleep Timer") { MenuItems(app: app, groups: [[.sleep15, .sleep30, .sleep60], [.sleepOff]]) }
             OutputMenu(app: app)
         }
-        CommandMenu("Library") { MenuItems(app: app, groups: [[.favorite, .addToPlaylist], [.goToAlbum, .goToArtist]]) }
+        CommandMenu("Library") { MenuItems(app: app, groups: [[.newPlaylist], [.favorite, .addToPlaylist], [.goToAlbum, .goToArtist], [.rescan, .chooseFolder]]) }
         CommandGroup(before: .windowArrangement) { MenuItems(app: app, groups: [[.miniPlayer]]) }
         CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts]]) }
     }

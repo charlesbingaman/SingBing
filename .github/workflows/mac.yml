@@ -39,9 +39,11 @@ jobs:
       - name: Use it
         run: |
           set -o pipefail
+          # GitHub's Macs have Reduce Motion on, which makes the colors stand still.
+          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
           system_profiler SPAudioDataType SPDisplaysDataType
           swiftc scripts/drive.swift -o "$RUNNER_TEMP/drive"
-          screencapture -v -V 150 pictures.mov >/dev/null 2>&1 &
+          screencapture -v -V 240 pictures.mov >/dev/null 2>&1 &
           "$RUNNER_TEMP/drive" dist/SingBing.app pictures 2>&1 | tee result.txt
       - name: Keep what went wrong
         if: always()

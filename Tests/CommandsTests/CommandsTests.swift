@@ -29,7 +29,9 @@ private func first(_ text: String) -> TypedCommand? { search.results(for: text).
             .init("3", [.command, .shift]), .init("4", [.command, .shift]), .init("5", [.command, .shift]), .init("q", [.command, .shift]),
             .init("a", .command), .init("c", .command), .init("v", .command), .init("x", .command), .init(.space, .command), .init(.space, [.command, .control]),
         ]
-        #expect(Set(keys).isDisjoint(with: system))
+        // Full screen has the key that the Mac gives it. Nothing else may take it.
+        let others = AppCommand.allCases.filter { $0 != .fullScreen }.compactMap(\.defaultKey)
+        #expect(Set(others).isDisjoint(with: system))
     }
 
     @Test func keysReadAsInMenus() {
@@ -80,7 +82,7 @@ private func first(_ text: String) -> TypedCommand? { search.results(for: text).
 @Suite struct Finding {
     @Test(arguments: [
         (">setings", AppCommand.settings), (">shufle songs", .shuffleSongs), (">songs shuffle", .shuffleSongs), (">visualiser halftone", .visualizerHalftone),
-        (">viz rib", .visualizerRibbons), (">left strip", .stripLeft), (">louder", .volumeUp), (">preferences", .settings), (">fullscreen", .fullScreenVisualizer),
+        (">viz rib", .visualizerRibbons), (">left strip", .stripLeft), (">louder", .volumeUp), (">preferences", .settings), (">fullscreen", .fullScreen), (">fullscreen viz", .fullScreenVisualizer),
         (">loop", .repeatAll), (">paly", .playPause), (">keys", .allShortcuts), (">vivid", .presetVivid), (">clear queue", .clearUpNext),
     ]) func findsCommands(text: String, wanted: AppCommand) {
         let found = search.results(for: text).prefix(3).map(\.action)

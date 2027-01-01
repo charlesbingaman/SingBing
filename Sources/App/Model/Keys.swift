@@ -19,6 +19,8 @@ import Commands
         if event.keyCode == 53 { return app.panel == .search ? false : app.escape() }
         // A second key for search, unless somebody gave it to a command.
         if KeyPress(event) == KeyPress("f", .command), !AppCommand.allCases.contains(where: { app.key(of: $0) == KeyPress("f", .command) }) { app.perform(.commandSearch); return true }
+        // The menu's own item for this has another key, so this one is answered here, also while somebody types.
+        if let press = KeyPress(event), press == app.key(of: .fullScreen), !press.yieldsToTyping { app.perform(.fullScreen); return true }
         guard !isTyping, app.panel == nil || app.panel == .appearance || app.panel == .shortcuts, let press = KeyPress(event), press.yieldsToTyping else { return false }
         guard let command = AppCommand.allCases.first(where: { app.key(of: $0) == press }), app.commandContext.isAvailable(command) else { return false }
         app.perform(command)
