@@ -12,6 +12,10 @@ import Testing
 
 /// The whole app without its windows: the real model on the demo library, and the pages drawn to images.
 /// SINGBING_PICTURES names a folder for the images.
+/// The tests share the one app there is, so they wait for each other.
+@Suite(.serialized) enum OneApp {}
+typealias AppTests = OneApp.AppTests
+extension OneApp {
 @MainActor @Suite(.serialized, .timeLimit(.minutes(2))) struct AppTests {
     static var made: AppModel?
 
@@ -284,4 +288,5 @@ import Testing
         try #require(bitmap.representation(using: .png, properties: [:])).write(to: URL(filePath: folder).appending(path: name + ".png"))
         window.contentView = nil
     }
+}
 }

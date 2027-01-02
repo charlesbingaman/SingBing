@@ -32,7 +32,7 @@ struct NowPlayingPage: View {
                 WordsCard(isSmall: isNarrow)
                 if !app.now.credits.isEmpty, size.height > 560 { CreditsCard() }
             }.frame(maxWidth: .infinity)
-            if app.queueIsShown { QueueList().padding(DS.Space.n).glassPanel().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
+            if app.queueIsShown { QueueList().queueCard().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
         }
     }
 
@@ -45,7 +45,7 @@ struct NowPlayingPage: View {
             }
             .shadow(color: .black.opacity(0.6), radius: 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(DS.Space.s)
-            if app.queueIsShown { QueueList().padding(DS.Space.n).glassPanel().frame(width: max(340, size.width * 0.27)) }
+            if app.queueIsShown { QueueList().queueCard().frame(width: max(340, size.width * 0.27)) }
         }
     }
 
@@ -57,7 +57,7 @@ struct NowPlayingPage: View {
                 SongTitle(font: DS.Font.title)
                 Spacer(minLength: 0)
             }.frame(width: side, alignment: .leading)
-            if app.queueIsShown { QueueList(showsHistory: false).padding(DS.Space.n).glassPanel().frame(maxWidth: .infinity) }
+            if app.queueIsShown { QueueList(showsHistory: false).queueCard().frame(maxWidth: .infinity).zIndex(1) }
             VStack(spacing: DS.Space.l) {
                 VisualizerCard()
                 TimelineView(.everyMinute) { time in
@@ -91,10 +91,10 @@ private struct LargeCover: View {
                     .overlay(RoundedRectangle(DS.Radius.cover).strokeBorder(.white.opacity(isHovered ? 0.55 : 0.1), lineWidth: isHovered ? 2 : 1))
                     .shadow(color: .black.opacity(0.6), radius: 30, y: 24)
             }
-            .buttonStyle(PressStyle(depth: 0.985, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
+            .buttonStyle(PressStyle(depth: 0.985, kind: .bare, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
             .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
-            .help("Go to the album").accessibilityLabel("Go to the album")
-                .contextMenu { SongPlaces(track: track) }
+            .tip("Go to the album").accessibilityLabel("Go to the album")
+                .popMenu(light: DS.Radius.cover) { app.places(of: track) }
         }
     }
 }
@@ -107,13 +107,13 @@ private struct SongTitle: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(track.title).font(font).foregroundStyle(DS.Ink.primary).lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Button { app.perform(.goToArtist) } label: { Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).help("Go to \(track.artist)")
+                    Button { app.perform(.goToArtist) } label: { Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)")
                     Button { app.perform(.favorite) } label: {
                         Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
                             .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: app.now.isFavorite)
                     }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).sensoryFeedback(.levelChange, trigger: app.now.isFavorite)
-                        .help(app.now.isFavorite ? "Remove from favorites (F)" : "Add to favorites (F)").accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
+                        .tip(app.now.isFavorite ? "Remove from favorites (F)" : "Add to favorites (F)").accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
                 }
             }
         }
@@ -180,7 +180,7 @@ private struct WordsCard: View {
                     SongRow(track: track, style: .numbered) { if let at = app.now.album.firstIndex(of: track) { app.play(app.now.album, from: QueueSource(kind: .album, name: track.album, key: track.albumID.value), at: at) } }
                 }
             }
-        }.scrollIndicators(.never)
+        }.ownScrollBar(outset: DS.Space.l)
     }
 
     private var about: some View {
@@ -199,7 +199,7 @@ private struct WordsCard: View {
                     Text(app.now.isLooking ? "Looking it up…" : "Nothing found about this album or artist.").font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-        }.scrollIndicators(.never)
+        }.ownScrollBar(outset: DS.Space.l)
     }
 }
 
@@ -224,7 +224,7 @@ private struct LyricsView: View {
                     Text("Lyrics: \(lyrics?.source ?? "")").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).padding(.top, 20)
                 }.padding(.vertical, 20)
             }
-            .scrollIndicators(.never)
+            .ownScrollBar(outset: DS.Space.l)
             .onChange(of: line) { old, new in
                 guard let new else { return }
                 // Opened in the middle of a song, it starts at the right place.
@@ -249,7 +249,7 @@ private struct LineTap: ViewModifier {
     func body(content: Content) -> some View {
         if let start {
             Button { app.player.seek(to: start); app.player.play() } label: { content.multilineTextAlignment(.leading) }
-                .buttonStyle(PressStyle(depth: 0.99, kind: .link)).help("Play from here")
+                .buttonStyle(PressStyle(depth: 0.99, kind: .link)).tip("Play from here")
         } else { content }
     }
 }
@@ -292,7 +292,7 @@ private struct CreditsCard: View {
                             Text(credit.name).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
                             Text(credit.role).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                         }.lineLimit(1)
-                    }.buttonStyle(PressStyle(kind: .link)).help("Show everything by \(credit.name)")
+                    }.buttonStyle(PressStyle(kind: .link)).tip("Show everything by \(credit.name)")
                 }
             }
         }

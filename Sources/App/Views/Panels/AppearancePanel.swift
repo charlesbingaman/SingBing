@@ -1,10 +1,13 @@
+import Commands
 import LivingColor
 import Shared
 import SwiftUI
 
 /// Everything about the look, live. Three choices in view and the rest below them under More.
-/// It stands beside the page, so that each change can be seen.
+/// It stands beside the page, so that each change can be seen. What would change nothing on the page isn't offered.
 struct AppearancePanel: View {
+    /// The window's three buttons lie above its corner.
+    var makesRoomForLights = false
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var swatches: [Swatch] = []
@@ -15,24 +18,22 @@ struct AppearancePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            head.padding(.leading, DS.Space.l).padding(.trailing, DS.Space.m).padding(.top, DS.Space.m)
+            head.padding(.leading, makesRoomForLights ? 84 : DS.Space.l).padding(.trailing, DS.Space.m).padding(.top, DS.Space.m)
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
                     part("Visualizer") { visualizers }
                     part("Colors for this album") { colors }
-                    part("Energy") { EnergySlider(); if let energyNote { note(energyNote) } }
+                    part("Intensity") { IntensitySlider(); if let energyNote { note(energyNote) } }
                     Rectangle().fill(DS.Ink.line).frame(height: 1)
                     MoreHead()
                     if app.settings.choices.showsMore { MoreParts().transition(.opacity) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.s).padding(.bottom, DS.Space.l)
-            }.scrollIndicators(.automatic)
+                .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.n).padding(.bottom, DS.Space.l)
+            }.ownScrollBar()
         }
         .overlay(alignment: .bottom) { if wasReset, app.canUndoLook { resetNotice } }
         .animation(DS.Motion.move, value: wasReset)
-        .frame(width: PanelSize.appearance)
-        .overlayPanel()
         .task(id: Sampled(scheme: app.now.scheme, pairing: app.settings.choices.pairing)) { await sample() }
         .task(id: wasReset) {
             guard wasReset, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
@@ -50,7 +51,7 @@ struct AppearancePanel: View {
             Button { app.resetLook(); wasReset = true } label: {
                 Text("Reset").font(DS.Font.strong).foregroundStyle(DS.Ink.primary).padding(.horizontal, DS.Space.n).frame(height: DS.Size.touch)
             }
-            .buttonStyle(PressStyle(shape: AnyShape(Capsule()))).disabled(!app.settings.choices.hasOwnLook).help("Set everything here back to how it came")
+            .buttonStyle(PressStyle(shape: AnyShape(Capsule()))).disabled(!app.settings.choices.hasOwnLook).tip("Set everything here back to how it came")
             CloseButton()
         }
     }
@@ -73,7 +74,7 @@ struct AppearancePanel: View {
         // Without a beat to follow, the small pictures move to a made-up one.
         let input = living.isPlaying && living.analysis != nil ? living : living.preview
         return VStack(alignment: .leading, spacing: DS.Space.m) {
-            HStack(spacing: DS.Space.m) {
+            HStack(spacing: app.menuGap) {
                 ForEach([VisualizerStyle?.none] + VisualizerStyle.allCases, id: \.self) { style in
                     ChoiceTile(title: style?.rawValue.capitalized ?? "Off", isOn: chosen == style) { app.settings.choices.visualizer = style } picture: {
                         if let style { Visualizer(input, style: style, isMiniature: true) { [levels = app.levels] in levels.now() } } else { LivingBackground(input, isMiniature: true) }
@@ -86,17 +87,14 @@ struct AppearancePanel: View {
     private var stillNote: String? {
         if isStill { return "Reduce Motion is on in System Settings, so the colors stand still." }
         if app.player.current == nil { return "Play something to see it move." }
-        if app.settings.choices.visualizer != nil, app.settings.choices.visualizerPlace == .stage, !(app.page == .nowPlaying && app.settings.choices.layout == .stage) {
-            return "It shows on Now Playing in the Stage layout. “Visualizer place” below changes that."
-        }
         return nil
     }
     private var energyNote: String? {
         guard !isStill, app.player.current != nil else { return nil }
         if app.settings.choices.energy < 0.005 { return "The colors stand still." }
         guard app.settings.choices.drivers.contains(.beat) else { return nil }
-        guard let analysis = app.now.analysis else { return "This song has no beat data, so it drifts without a pulse." }
-        return analysis.beatTrust < 0.35 ? "This song has no clear beat, so it drifts without a pulse." : nil
+        if Heard.beat(app) { return nil }
+        return app.settings.choices.visualizer == .strings ? "The ball has no beat to bounce to in this song, so it drifts." : "This song's sound can't be read, so the colors drift without a pulse."
     }
 
     // MARK: Colors
@@ -106,7 +104,7 @@ struct AppearancePanel: View {
     @ViewBuilder private var colors: some View {
         if let album {
             let chosen = app.settings.choices.albumPairings[album]
-            HStack(spacing: DS.Space.m) {
+            HStack(spacing: app.menuGap) {
                 ForEach(swatches) { one in
                     SwatchButton(scheme: one.scheme, isOn: chosen == one.pairing, name: Self.words(one.pairing)) { app.settings.choices.albumPairings[album] = one.pairing }
                 }
@@ -152,6 +150,16 @@ struct AppearancePanel: View {
     }
 }
 
+/// What is known about the sound of the playing song, and so what can move the colors.
+@MainActor private enum Heard {
+    /// Apple's player keeps the sound of its songs to itself.
+    static func sound(_ app: AppModel) -> Bool { app.now.track.map { $0.access != .protected } ?? false }
+    static func beat(_ app: AppModel) -> Bool {
+        let isCounted = (app.now.analysis?.beatTrust ?? 0) >= 0.35
+        return app.settings.choices.visualizer == .strings ? isCounted : isCounted || sound(app)
+    }
+}
+
 /// Whether the eye can tell two sets of colors apart, by the distance in CIELAB.
 enum Likeness {
     static func isNear(_ a: Scheme, _ b: Scheme, within limit: Double = 6) -> Bool {
@@ -189,10 +197,10 @@ private struct ChoiceTile<Picture: View>: View {
             VStack(spacing: DS.Space.s) {
                 picture.frame(maxWidth: .infinity).frame(height: 84).clipShape(RoundedRectangle(DS.Radius.tile))
                     .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(isOn ? scheme.accentColor : DS.Ink.edge, lineWidth: isOn ? 2 : 1))
-                Text(title).font(DS.Font.small).foregroundStyle(isOn ? DS.Ink.primary : DS.Ink.secondary).lineLimit(1)
+                Text(title).font(DS.Font.small).foregroundStyle(isOn ? DS.Ink.primary : DS.Ink.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
-        .buttonStyle(PressStyle(depth: 0.96, outset: 5)).accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
+        .buttonStyle(PressStyle(depth: 0.96, kind: .bare, outset: 3)).accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
         .sensoryFeedback(.levelChange, trigger: isOn)
     }
 }
@@ -205,40 +213,57 @@ private struct SwatchButton: View {
     var body: some View {
         Button(action: action) {
             Circle().fill(LinearGradient(colors: [scheme.field1Color, scheme.field2Color], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay { Circle().fill(scheme.accentColor).frame(width: 18, height: 18) }
-                .frame(width: 52, height: 52)
+                .overlay { Circle().fill(scheme.accentColor).padding(17).aspectRatio(1, contentMode: .fit) }
+                .aspectRatio(1, contentMode: .fit).frame(maxWidth: 52)
                 .overlay { Circle().strokeBorder(isOn ? DS.Ink.primary : DS.Ink.edge, lineWidth: isOn ? 3 : 1).padding(isOn ? -4 : 0) }
         }
-        .buttonStyle(PressStyle(shape: AnyShape(Circle()), outset: 3)).help(name).accessibilityLabel(name).accessibilityAddTraits(isOn ? .isSelected : [])
+        .buttonStyle(PressStyle(kind: .bare, shape: AnyShape(Circle()), outset: 4)).tip(name).accessibilityLabel(name).accessibilityAddTraits(isOn ? .isSelected : [])
         .sensoryFeedback(.levelChange, trigger: isOn)
     }
 }
 
-/// From standing still to vivid, with four names to jump to.
-private struct EnergySlider: View {
+/// From standing still to vivid, with four names under their places to jump to.
+private struct IntensitySlider: View {
     @Environment(AppModel.self) private var app
-    /// Half the slider's knob: where its middle is at both ends.
-    private static let inset = 12.0
+    private static let points = 3.0
+    @State private var width = 0.0
     var body: some View {
         @Bindable var settings = app.settings
-        let energy = settings.choices.energy
+        let energy = settings.choices.energy, run = max(width - 2 * GlideSlider.inset, 1)
         let near = Preset.allCases.min { abs($0.energy - energy) < abs($1.energy - energy) }
         VStack(spacing: 0) {
-            Slider(value: $settings.choices.energy, in: 0...1) { Text("Energy") }.labelsHidden().tint(app.now.scheme.accentColor).controlSize(.large).frame(minHeight: DS.Size.touch)
-                .accessibilityValue(near?.title ?? "")
-            GeometryReader { space in
+            GlideSlider(title: "Intensity", value: $settings.choices.energy, in: 0...1) { value in
+                Preset.allCases.first { abs($0.energy - value) * run <= Self.points }?.energy ?? value
+            }
+            .accessibilityValue(near?.title ?? "")
+            .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+            ZStack(alignment: .topLeading) {
                 ForEach(Preset.allCases, id: \.self) { one in
+                    let x = GlideSlider.inset + one.energy * run
+                    Rectangle().fill(.white.opacity(0.3)).frame(width: 1, height: 6).offset(x: x - 0.5)
                     Button { withAnimation(DS.Motion.move) { settings.choices.use(one) } } label: {
-                        Text(one.title).font(DS.Font.small).foregroundStyle(one == near ? DS.Ink.primary : DS.Ink.tertiary).lineLimit(1).fixedSize()
-                            .padding(.horizontal, DS.Space.s).frame(height: DS.Size.touch)
+                        // As wide as in semibold, so that no name moves when it is chosen.
+                        ZStack { Text(one.title).fontWeight(.semibold).hidden(); Text(one.title).fontWeight(one == near ? .semibold : .regular) }
+                            .font(DS.Font.small).foregroundStyle(one == near ? DS.Ink.primary : DS.Ink.tertiary).lineLimit(1).fixedSize()
+                            .padding(.horizontal, 6).padding(.vertical, 6)
                     }
-                    .buttonStyle(PressStyle(shape: AnyShape(Capsule()))).accessibilityAddTraits(one == near ? .isSelected : [])
-                    // The first and the last name stay inside the panel.
-                    .position(x: min(max(Self.inset + one.energy * (space.size.width - 2 * Self.inset), 20), space.size.width - 24), y: DS.Size.touch / 2)
+                    .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).accessibilityAddTraits(one == near ? .isSelected : [])
+                    .modifier(Under(x: x, width: width)).offset(y: 6)
                 }
-            }.frame(height: DS.Size.touch)
+            }.frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading).accessibilityElement(children: .contain)
         }
         .sensoryFeedback(.levelChange, trigger: near)
+    }
+
+    /// Its middle at x, or as near to it as it stays whole.
+    private struct Under: ViewModifier {
+        let x: Double, width: Double
+        @State private var own = 0.0
+        func body(content: Content) -> some View {
+            content.onGeometryChange(for: Double.self) { $0.size.width } action: { own = $0 }
+                // Its light may reach over the edge, its letters don't.
+                .offset(x: min(max(x - own / 2, -6), max(width - own + 6, 0)))
+        }
     }
 }
 
@@ -263,24 +288,26 @@ private struct MoreParts: View {
 
     var body: some View {
         @Bindable var settings = app.settings
-        let choices = settings.choices, place = app.isFullScreen ? "in full screen" : "in a window"
+        let choices = settings.choices, place = app.isFullScreen ? "in full screen" : "in a window", isPlaying = app.player.current != nil
         VStack(alignment: .leading, spacing: DS.Space.l) {
             part("Layout") {
-                name("Now Playing")
-                HStack(spacing: DS.Space.m) {
+                name("Now Playing layout", app.page == .nowPlaying ? "" : "opens Now Playing")
+                HStack(spacing: app.menuGap) {
                     ForEach(CardLayout.allCases, id: \.self) { one in
-                        ChoiceTile(title: one.title, isOn: choices.layout == one) { withAnimation(DS.Motion.move) { settings.choices.layout = one } } picture: { LayoutSketch(layout: one) }
+                        ChoiceTile(title: one.title, isOn: choices.layout == one) { app.perform(one.command) } picture: { LayoutSketch(layout: one) }
                     }
-                }
+                }.disabled(!isPlaying)
+                if !isPlaying { note("Play something to see its layouts.") }
                 name("Control strip", place)
-                SegmentBar(options: [(Edge.bottom, "Bottom"), (.top, "Top"), (.left, "Left"), (.right, "Right")], selected: app.edge, isGlass: false) { app.dock($0) }
+                SegmentBar(options: [(Edge.bottom, "Bottom"), (.top, "Top"), (.left, "Left"), (.right, "Right")], selected: app.edge, isGlass: false, isWide: true) { app.dock($0) }
                 name("Space between", place)
-                SegmentBar(options: [(GapStyle.black, "Black"), (.scheme, "Song colors"), (.desktop, "Behind the app")], selected: app.gap, isGlass: false) { new in
+                // In full screen nothing is behind the app.
+                SegmentBar(options: [(GapStyle.black, "Black"), (.scheme, "Song colors")] + (app.isFullScreen ? [] : [(.desktop, "Behind the app")]), selected: app.gap, isGlass: false, isWide: true) { new in
                     if app.isFullScreen { settings.choices.fullScreenGap = new } else { settings.choices.windowGap = new }
                 }
                 HStack(spacing: DS.Space.m) {
                     Text("Width").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
-                    Slider(value: $settings.choices.gapWidth, in: 8...24) { Text("Width") }.labelsHidden().tint(app.now.scheme.accentColor).controlSize(.large)
+                    GlideSlider(title: "Width", value: $settings.choices.gapWidth, in: 8...24)
                     Text("\(Int(choices.gapWidth)) pt").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 52, alignment: .trailing)
                 }.frame(minHeight: DS.Size.touch)
                 name("Top bar order", "drag to change")
@@ -290,37 +317,73 @@ private struct MoreParts: View {
                 HStack {
                     name("Colors for all music")
                     Spacer()
-                    Menu {
-                        Picker("Colors for all music", selection: $settings.choices.pairing) {
-                            Text("Auto: chosen for each cover").tag(Pairing?.none)
-                            ForEach(Pairing.allCases, id: \.self) { Text("\($0.rawValue.capitalized): \(AppearancePanel.words($0))").tag(Pairing?.some($0)) }
-                        }.pickerStyle(.inline).labelsHidden()
-                    } label: { Text(choices.pairing?.rawValue.capitalized ?? "Auto").font(DS.Font.strong) }
-                        .menuStyle(.button).buttonStyle(.bordered).controlSize(.large).fixedSize()
+                    PopUpButton(title: "Colors for all music", options: [(Pairing?.none, "Auto")] + Pairing.allCases.map { ($0, $0.rawValue.capitalized) }, selected: choices.pairing) { settings.choices.pairing = $0 }
+                        .disabled(!isPlaying || hasOwnColors)
                 }
+                if !isPlaying { note("Play something to choose them.") } else if hasOwnColors { note("This album has colors of its own. Choose the first circle above to see the ones for all music.") } else { note(AppearancePanel.words(choices.pairing)) }
                 name("Surfaces")
-                SegmentBar(options: [(GlassStyle.clear, "Clear glass"), (.frosted, "Frosted"), (.solid, "Solid")], selected: choices.glass, isGlass: false) { settings.choices.glass = $0 }
+                SegmentBar(options: [(GlassStyle.clear, "Clear glass"), (.frosted, "Frosted"), (.solid, "Solid")], selected: choices.glass, isGlass: false, isWide: true) { settings.choices.glass = $0 }
                 VStack(alignment: .leading, spacing: 0) {
                     LampSwitch(name: "Tinted background", isOn: choices.tintedGround) { settings.choices.tintedGround.toggle() }
-                    if Self.hasHighlights { LampSwitch(name: "Brighter highlights", isOn: choices.highlights) { settings.choices.highlights.toggle() } }
-                }
-                if !choices.albumPairings.isEmpty {
-                    ActionButton(title: "Forget colors of \(choices.albumPairings.count) \(choices.albumPairings.count == 1 ? "album" : "albums")", help: "Let SingBing choose again for albums you chose colors for") { settings.choices.albumPairings = [:] }
+                    if showsHighlights { LampSwitch(name: "Brighter highlights", isOn: choices.highlights) { settings.choices.highlights.toggle() } }
                 }
             }
             part("What moves the colors") {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 0) {
-                    driver("Tempo", .tempo); driver("Beat", .beat); driver("Sections", .sections)
-                    driver("Loudness", .loudness); driver("Instruments", .instruments); driver("Song type", .songType)
+                    ForEach(Driver.allCases, id: \.self) { one in
+                        LampSwitch(name: one.title, isOn: choices.drivers.contains(one.driver)) {
+                            settings.choices.set(one.driver, !choices.drivers.contains(one.driver))
+                            last = one
+                        }.disabled(!works(one))
+                    }
                 }
-                name("Visualizer place")
-                SegmentBar(options: [(VisualizerPlace.behind, "Behind everything"), (.stage, "On the stage")], selected: choices.visualizerPlace, isGlass: false) { settings.choices.visualizerPlace = $0 }
-                if choices.visualizer == nil { note("Choose a visualizer above to see it.") }
+                if let driverNote { note(driverNote) }
             }
         }
     }
 
-    private static var hasHighlights: Bool { NSScreen.screens.contains { $0.maximumPotentialExtendedDynamicRangeColorComponentValue > 1 } }
+    private enum Driver: CaseIterable {
+        case tempo, beat, sections, loudness, instruments, songType
+        var title: String { switch self { case .tempo: "Tempo"; case .beat: "Beat"; case .sections: "Sections"; case .loudness: "Loudness"; case .instruments: "Instruments"; case .songType: "Song type" } }
+        var driver: LivingInput.Drivers { switch self { case .tempo: .tempo; case .beat: .beat; case .sections: .sections; case .loudness: .loudness; case .instruments: .instruments; case .songType: .songType } }
+        var words: String {
+            switch self {
+            case .tempo: "Faster songs drift faster."
+            case .beat: "The colors pulse on each beat."
+            case .sections: "The colors turn when a new part of the song begins."
+            case .loudness: "Loud passages glow more than quiet ones."
+            case .instruments: "Drums, bass and voices each move a part of their own."
+            case .songType: "Calm and lively kinds of music move in their own way."
+            }
+        }
+    }
+    /// The switch that was used last, which is explained below them.
+    @State private var last: Driver?
+
+    private var moves: Bool { !isStill && app.player.current != nil && app.settings.choices.energy >= 0.005 }
+    private func works(_ one: Driver) -> Bool {
+        guard moves else { return false }
+        return switch one {
+        case .tempo, .songType: true
+        case .beat: Heard.beat(app)
+        case .sections, .loudness: app.now.analysis != nil
+        case .instruments: app.now.analysis != nil || Heard.sound(app)
+        }
+    }
+    private var driverNote: String? {
+        if app.player.current == nil { return "Play something to see them." }
+        if isStill || !moves { return "The colors stand still." }
+        if let last { return "\(last.title): \(last.words)" }
+        return Driver.allCases.allSatisfy(works) ? nil : "This song has no data for the switches that are dimmed."
+    }
+
+    /// The playing album keeps the colors that were chosen for it.
+    private var hasOwnColors: Bool { app.now.track.map { app.settings.choices.albumPairings[$0.albumID.value] != nil } ?? false }
+    /// Only a visualizer with no text above it gets brighter than white, and only where the screen can show that.
+    private var showsHighlights: Bool {
+        app.settings.choices.visualizer != nil && (app.visualizerIsFull || (app.page == .nowPlaying && app.settings.choices.layout == .party))
+            && NSScreen.screens.contains { $0.maximumPotentialExtendedDynamicRangeColorComponentValue > 1 }
+    }
 
     private func name(_ text: String, _ detail: String = "") -> some View {
         HStack(spacing: DS.Space.s) {
@@ -328,10 +391,10 @@ private struct MoreParts: View {
             if !detail.isEmpty { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary) }
         }
     }
-    private func driver(_ name: String, _ one: LivingInput.Drivers) -> some View {
-        let isOn = app.settings.choices.drivers.contains(one)
-        return LampSwitch(name: name, isOn: isOn) { app.settings.choices.set(one, !isOn) }
-    }
+}
+
+private extension CardLayout {
+    var command: AppCommand { switch self { case .reading: .layoutReading; case .stage: .layoutStage; case .party: .layoutParty } }
 }
 
 /// Where cover, words and queue are in each layout.
@@ -348,9 +411,9 @@ private struct LayoutSketch: View {
                 VStack(alignment: .leading, spacing: 5) { Spacer(minLength: 0); block(0.3).frame(width: 46, height: 5); block(0.6).frame(height: 14) }
                 block(0.18).frame(width: 30)
             case .party:
-                block(0.5).frame(width: 42, height: 42).frame(maxHeight: .infinity, alignment: .top)
+                block(0.5).frame(width: 32, height: 32).frame(maxHeight: .infinity, alignment: .top)
                 block(0.18)
-                VStack(spacing: 5) { block(0.3); block(0.18).frame(height: 16) }.frame(width: 28)
+                VStack(spacing: 5) { block(0.3); block(0.18).frame(height: 16) }.frame(width: 22)
             }
         }
         .padding(10).background(.black)
@@ -365,16 +428,16 @@ private struct PageOrder: View {
     @State private var way = 0.0
     @State private var widths: [Page: Double] = [:]
     var body: some View {
-        let pages = app.settings.choices.pageOrder
+        let pages = app.settings.choices.pageOrder, isTight = app.menuWidth < PanelSize.appearance
         HStack(spacing: DS.Space.s) {
             ForEach(pages) { page in
-                HStack(spacing: DS.Space.s) {
+                HStack(spacing: isTight ? 4 : DS.Space.s) {
                     Image(systemName: "line.3.horizontal").foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true)
                     Text(page.title).lineLimit(1).fixedSize()
                 }
                 .font(DS.Font.small).foregroundStyle(DS.Ink.primary)
-                .padding(.horizontal, DS.Space.m).frame(height: DS.Size.touch)
-                .background(Capsule().fill(dragged == page ? DS.Ink.fillPressed : DS.Ink.fill))
+                .padding(.horizontal, isTight ? 8 : DS.Space.m).frame(height: DS.Size.touch)
+                .background(Capsule().fill(dragged == page ? DS.Ink.fillStrong : DS.Ink.fill))
                 .contentShape(Capsule()).pointerStyle(dragged == page ? .grabActive : .grabIdle)
                 .onGeometryChange(for: Double.self) { $0.size.width } action: { widths[page] = $0 }
                 .offset(x: dragged == page ? way : 0).zIndex(dragged == page ? 1 : 0)

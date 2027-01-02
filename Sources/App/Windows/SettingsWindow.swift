@@ -299,7 +299,7 @@ private struct AppearancePane: View {
             if let album = app.now.track?.albumID.value {
                 Picker("Colors for this album", selection: Binding { choices.albumPairings[album] } set: { choices.albumPairings[album] = $0 }) { pairings }
             }
-            PartSlider(title: "Energy", value: $choices.energy, range: 0...1) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
+            PartSlider(title: "Intensity", value: $choices.energy, range: 0...1) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
         } footer: { if reduceMotion { Text("Reduce Motion is on in System Settings, so the colors stand still whatever is chosen here.") } }
         SwiftUI.Section("Layout") {
             Picker("Now Playing", selection: $choices.layout) { ForEach(CardLayout.allCases, id: \.self) { Text($0.title).tag($0) } }
@@ -327,10 +327,6 @@ private struct AppearancePane: View {
             driver("Loudness", .loudness)
             driver("Instruments", .instruments)
             driver("Song type", .songType)
-            Picker("Visualizer place", selection: $choices.visualizerPlace) {
-                Text("Behind everything").tag(VisualizerPlace.behind)
-                Text("On the stage").tag(VisualizerPlace.stage)
-            }
         }
         DefaultsRow(isDefault: !choices.hasOwnLook) { app.resetLook() }
     }

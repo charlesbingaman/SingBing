@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What the panels share. Widths and heights from the design's page on Command+K.
 enum PanelSize {
-    static let search = 760.0, appearance = 480.0, shortcuts = 1120.0, shortcutsHeight = 750.0, name = 480.0, importing = 620.0
+    static let search = 760.0, appearance = 480.0, appearanceNarrow = 400.0, appearanceNarrowest = 364.0, shortcuts = 1120.0, shortcutsHeight = 750.0, name = 480.0, importing = 620.0
     static let field = 68.0, foot = 46.0, tile = 36.0, results = 560.0, list = 380.0
 }
 
@@ -25,7 +25,7 @@ struct CloseButton: View {
         Button { withAnimation(DS.Motion.move) { app.panel = nil } } label: {
             Image(systemName: "xmark").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch)
         }
-        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).accessibilityLabel("Close").help("Close (esc)")
+        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).accessibilityLabel("Close").tip("Close (esc)")
     }
 }
 
@@ -56,9 +56,8 @@ struct PanelRow<Front: View, End: View>: View {
                 end
             }
             .padding(.horizontal, DS.Space.m).frame(height: DS.Size.row)
-            .background(RoundedRectangle(DS.Radius.row).fill(isSelected ? DS.Ink.fillStrong : .clear))
         }
-        .buttonStyle(PressStyle(depth: 0.985))
+        .buttonStyle(PressStyle(depth: 0.985, isSelected: isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

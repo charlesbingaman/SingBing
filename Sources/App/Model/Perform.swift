@@ -69,7 +69,11 @@ extension AppModel {
         case .showLibrary: show(.library)
         case .showPlaylists: show(.playlists)
         case .showNowPlaying: show(.nowPlaying)
-        case .toggleQueue: withAnimation(DS.Motion.move) { settings.choices.queueShown[page] = !queueIsShown }
+        case .toggleQueue:
+            withAnimation(DS.Motion.move) {
+                // There isn't room for both. Asking for the queue closes the menu.
+                if queueIsFolded { panel = nil; settings.choices.queueShown[page] = true } else { settings.choices.queueShown[page] = !queueIsShown }
+            }
         case .toggleAppearance: withAnimation(DS.Motion.move) { panel = panel == .appearance ? nil : .appearance }
         case .layoutReading: use(.reading)
         case .layoutStage: use(.stage)

@@ -91,22 +91,14 @@ struct SearchPanel: View {
     // MARK: Parts
 
     private var field: some View {
-        HStack(spacing: DS.Space.m) {
-            Image(systemName: "magnifyingglass").font(DS.Font.search).foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true)
-            TextField("Search", text: $text, selection: $caret, prompt: Text("Music or a command").foregroundStyle(DS.Ink.tertiary))
-                .textFieldStyle(.plain).font(DS.Font.search).foregroundStyle(DS.Ink.primary).tint(scheme.accentColor)
-                .focused($isFocused).autocorrectionDisabled()
-                .onSubmit { submit(.play) }
-                .onKeyPress(.upArrow) { step(-1); return .handled }
-                .onKeyPress(.downArrow) { step(1); return .handled }
-                .onKeyPress(.rightArrow) { caretIsAtEnd && showSelected() ? .handled : .ignored }
-            if !text.isEmpty {
-                Button { text = ""; isFocused = true } label: {
-                    Image(systemName: "xmark.circle.fill").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
-                }.buttonStyle(PressStyle()).accessibilityLabel("Clear")
-            }
-        }
-        .padding(.horizontal, DS.Space.l).frame(height: PanelSize.field)
+        TextField("Search", text: $text, selection: $caret, prompt: Text("Music or a command").foregroundStyle(DS.Ink.tertiary))
+            .focused($isFocused).autocorrectionDisabled()
+            .onSubmit { submit(.play) }
+            .onKeyPress(.upArrow) { step(-1); return .handled }
+            .onKeyPress(.downArrow) { step(1); return .handled }
+            .onKeyPress(.rightArrow) { caretIsAtEnd && showSelected() ? .handled : .ignored }
+            .ownField($text, focus: $isFocused, symbol: "magnifyingglass", font: DS.Font.search)
+        .padding(.horizontal, DS.Space.m).frame(height: PanelSize.field)
         .background {
             // A field doesn't get these as key presses.
             SwiftUI.Group {
@@ -132,7 +124,7 @@ struct SearchPanel: View {
                     }
                 }.padding(DS.Space.s)
             }
-            .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+            .ownScrollBar().scrollBounceBehavior(.basedOnSize)
             .frame(height: max(120, min(height, PanelSize.results, app.windowSize.height - 290)))
             .onChange(of: selected?.id) { if let picked { scroller.scrollTo(picked) } }
         }

@@ -32,16 +32,13 @@ private struct NamePanel: View {
     @State var name = ""
     let use: (String) -> Void
     @Environment(AppModel.self) private var app
-    @Environment(\.scheme) private var scheme
     @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
             Text(title).font(DS.Font.heading).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
             TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(DS.Ink.tertiary))
-                .textFieldStyle(.plain).font(DS.Font.body).foregroundStyle(DS.Ink.primary).tint(scheme.accentColor)
-                .focused($isFocused).onSubmit(finish)
-                .padding(.horizontal, DS.Space.n).frame(height: DS.Size.touch).background(RoundedRectangle(DS.Radius.row).fill(DS.Ink.fill))
+                .focused($isFocused).onSubmit(finish).ownField($name, focus: $isFocused)
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(2) }
             HStack {
                 Spacer()
@@ -88,7 +85,7 @@ struct AddToPlaylistPanel: View {
                         }
                     }
                 }
-                .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+                .ownScrollBar(outset: DS.Space.m).scrollBounceBehavior(.basedOnSize)
                 .frame(height: min(Double(lists.count) * DS.Size.row, PanelSize.list))
             }
         }

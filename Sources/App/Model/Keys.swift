@@ -14,6 +14,8 @@ import Commands
 
     private static func answer(_ event: NSEvent, _ app: AppModel) -> Bool {
         guard let window = event.window, window.identifier?.rawValue.hasPrefix("main") == true else { return false }
+        // An open menu takes the keys itself.
+        if PopMenu.shared.isOpen { return false }
         let isTyping = window.firstResponder is NSText
         // The search panel clears its text first.
         if event.keyCode == 53 { return app.panel == .search ? false : app.escape() }
@@ -21,8 +23,11 @@ import Commands
         if KeyPress(event) == KeyPress("f", .command), !AppCommand.allCases.contains(where: { app.key(of: $0) == KeyPress("f", .command) }) { app.perform(.commandSearch); return true }
         // The menu's own item for this has another key, so this one is answered here, also while somebody types.
         if let press = KeyPress(event), press == app.key(of: .fullScreen), !press.yieldsToTyping { app.perform(.fullScreen); return true }
-        if !isTyping, app.panel == nil, app.page != .nowPlaying, !(window.firstResponder is NSTableView), pick(event, app.picks) { return true }
+        // The queue and the playlists answer the arrow keys, Return and Escape themselves while the keyboard is in them.
+        if !isTyping, app.panel == nil, app.page != .nowPlaying, !ListFocus.isOn, pick(event, app.picks) { return true }
         guard !isTyping, app.panel == nil || app.panel == .appearance || app.panel == .shortcuts, let press = KeyPress(event), press.yieldsToTyping else { return false }
+        // The arrow keys belong to the slider the keyboard is on.
+        if SliderFocus.isOn, (123...126).contains(event.keyCode) { return false }
         // Space and Return belong to the button the keyboard is on.
         if ButtonFocus.count > 0, event.keyCode == 49 || event.keyCode == 36 { return false }
         guard let command = AppCommand.allCases.first(where: { app.key(of: $0) == press }), app.commandContext.isAvailable(command) else { return false }
@@ -32,7 +37,7 @@ import Commands
 }
 
 extension Keys {
-    /// Arrow keys, Return, Escape and Command+A in a list of songs. The queue and the playlists are lists of the Mac and have their own.
+    /// Arrow keys, Return, Escape and Command+A in a list of songs. The queue and the playlists have their own.
     private static func pick(_ event: NSEvent, _ picks: Picks) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch event.keyCode {

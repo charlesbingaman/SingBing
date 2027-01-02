@@ -10,13 +10,15 @@ struct MiniPlayer: View {
     @Environment(\.dismissWindow) private var dismissWindow
     /// The title bar lies over the top of the picture, and the window must not grow by it.
     @State private var bar = 0.0
+    /// Its own, because the other window's are drawn there.
+    @State private var tips = Tips()
 
     var body: some View {
         let track = app.player.current
         HStack(spacing: DS.Space.m) {
             Group {
                 if let track { CoverArt(cover: track.cover, name: track.coverName, size: .row) } else {
-                    RoundedRectangle(DS.Radius.thumb).fill(DS.Ink.hover).aspectRatio(1, contentMode: .fit)
+                    RoundedRectangle(DS.Radius.thumb).fill(DS.Ink.fillFaint).aspectRatio(1, contentMode: .fit)
                 }
             }
             .frame(width: 104, height: 104)
@@ -45,7 +47,8 @@ struct MiniPlayer: View {
             LinearGradient(colors: [DS.Ink.stripTop, DS.Ink.stripBottom], startPoint: .top, endPoint: .bottom)
                 .gesture(WindowDragGesture()).ignoresSafeArea()
         }
-        .environment(\.scheme, app.now.scheme)
+        .overlay { TipLayer(tips: tips).padding(.top, -bar) }
+        .environment(\.scheme, app.now.scheme).environment(\.tips, tips)
     }
 
     /// The strip's own keys at 55 percent: 44 points high, so still easy to touch.

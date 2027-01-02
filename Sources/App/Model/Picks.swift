@@ -7,6 +7,8 @@ import Shared
     private(set) var ids: Set<TrackID> = []
     /// Where the arrow keys are.
     private(set) var cursor: TrackID?
+    /// The arrow keys were used last, and not the mouse. Then their place has a ring.
+    private(set) var isByKeys = false
     @ObservationIgnored private(set) var songs: [Track] = []
     @ObservationIgnored private var anchor: Int?
     @ObservationIgnored private var start: (Int) -> Void = { _ in }
@@ -21,6 +23,7 @@ import Shared
     func withdraw(_ old: [Track]) { if songs == old { offer([]) { _ in } } }
     func clear() {
         anchor = nil
+        if isByKeys { isByKeys = false }
         if !ids.isEmpty { ids = [] }
         if cursor != nil { cursor = nil }
     }
@@ -33,17 +36,19 @@ import Shared
     func toggle(_ id: TrackID) {
         guard let at = songs.firstIndex(where: { $0.id == id }) else { return }
         if ids.remove(id) == nil { ids.insert(id) }
-        (anchor, cursor) = (at, id)
+        (anchor, cursor, isByKeys) = (at, id, false)
     }
     func extend(to id: TrackID) {
         guard let at = songs.firstIndex(where: { $0.id == id }) else { return }
         select(from: anchor ?? at, to: at)
+        isByKeys = false
     }
     func step(_ by: Int, extends: Bool) -> Bool {
         guard !songs.isEmpty else { return false }
         let at = cursor.flatMap { id in songs.firstIndex { $0.id == id } }
         let next = at.map { min(max($0 + by, 0), songs.count - 1) } ?? (by > 0 ? 0 : songs.count - 1)
         select(from: extends ? anchor ?? next : next, to: next)
+        isByKeys = true
         return true
     }
     func selectAll() -> Bool {

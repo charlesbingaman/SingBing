@@ -21,7 +21,7 @@ struct CoverArt: View {
             .overlay {
                 if let image = ready ?? cover.flatMap({ app.covers.ready($0, size) }) {
                     Image(decorative: image, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fill).transition(.opacity)
-                } else if cover == nil || loaded == cover { MadeCover(name: name) } else { DS.Ink.hover }
+                } else if cover == nil || loaded == cover { MadeCover(name: name) } else { DS.Ink.fillFaint }
             }
             .clipShape(RoundedRectangle(radius))
             .animation(.easeOut(duration: 0.4), value: ready == nil)
@@ -52,7 +52,7 @@ private struct CoverSearch: ViewModifier {
                     Image(systemName: "magnifyingglass").font(DS.Font.small).foregroundStyle(DS.Ink.primary)
                         .symbolEffect(.pulse, options: .repeating).frame(width: 30, height: 30)
                         .background(.black.opacity(0.45), in: Circle()).padding(8).transition(.opacity)
-                        .help("Looking for the cover").accessibilityLabel("Looking for the cover")
+                        .tip("Looking for the cover").accessibilityLabel("Looking for the cover")
                 }
             }
             .animation(.easeOut(duration: 0.25), value: isLooking)

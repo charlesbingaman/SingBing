@@ -84,7 +84,7 @@ struct ImportPanel: View {
                     }
                 }
             }
-            .scrollBounceBehavior(.basedOnSize).frame(height: min(Double(lists.count) * DS.Size.row, PanelSize.list))
+            .ownScrollBar(outset: DS.Space.l).scrollBounceBehavior(.basedOnSize).frame(height: min(Double(lists.count) * DS.Size.row, PanelSize.list))
             HStack {
                 Text("\(songs.formatted()) \(songs == 1 ? "song" : "songs") to import").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                 Spacer()
@@ -129,7 +129,7 @@ struct ImportPanel: View {
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: PanelSize.list)
+            }.ownScrollBar(outset: DS.Space.l).scrollBounceBehavior(.basedOnSize).frame(maxHeight: PanelSize.list)
         }
         let left = taken.reduce(0) { $0 + $1.leftOut.count }
         if left > 0 {

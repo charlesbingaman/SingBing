@@ -12,7 +12,8 @@ struct LibraryPage: View {
         GeometryReader { space in
             let isNarrow = space.size.width < 1000
             HStack(alignment: .top, spacing: isNarrow ? DS.Space.n : DS.Space.l) {
-                SideMenu().frame(width: isNarrow ? 196 : DS.Size.rail)
+                // Beside the customization menu in the smallest window there is no room for it.
+                if space.size.width > 520 { SideMenu().frame(width: isNarrow ? 196 : DS.Size.rail) }
                 VStack(alignment: .leading, spacing: DS.Space.n) {
                     if app.page == .playlists, app.browser.openPlaylist == nil { NoPlaylists() } else { Crumbs(); ContentView() }
                 }
@@ -36,9 +37,8 @@ private struct SideMenu: View {
                         Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
                         Text("Search"); Spacer(); Text("⌘K").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
                     }
-                    .font(DS.Font.body).foregroundStyle(DS.Ink.secondary).padding(.horizontal, 14).frame(height: 46)
-                    .background(DS.Ink.fill, in: RoundedRectangle(DS.Radius.row))
-                }.buttonStyle(PressStyle()).padding(.bottom, 10)
+                    .font(DS.Font.body).foregroundStyle(DS.Ink.secondary).padding(.horizontal, 14).frame(height: DS.Size.field)
+                }.buttonStyle(PressStyle(depth: 0.98, kind: .tonal)).padding(.bottom, 10)
                 // Without Apple Music downloads there is nothing to choose.
                 if app.index.protected > 0 || app.settings.choices.origin != .all { OriginBar().padding(.bottom, 10) }
                 ForEach(LibrarySection.main, id: \.self) { item($0.title, .section($0)) }
@@ -46,13 +46,12 @@ private struct SideMenu: View {
                     Text("Playlists").labelStyle()
                     Spacer()
                     Button { app.perform(.newPlaylist) } label: { Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: 36) }
-                        .buttonStyle(PressStyle()).help("New playlist (⌘N)").accessibilityLabel("New playlist")
-                        .contextMenu { Button("New Playlist…") { app.perform(.newPlaylist) }; Button("Import Playlists…") { app.perform(.importPlaylists) } }
+                        .buttonStyle(PressStyle()).tip("New playlist (⌘N)").accessibilityLabel("New playlist")
+                        .popMenu { PopItem("New Playlist…") { app.perform(.newPlaylist) }; PopItem("Import Playlists…") { app.perform(.importPlaylists) } }
                 }
                 .padding(.leading, 14)
                 .background(RoundedRectangle(DS.Radius.row).fill(isNewTarget ? DS.Ink.fillStrong : .clear))
-                .contentShape(Rectangle())
-                .dropDestination(for: String.self) { words, _ in app.startPlaylist(with: words.flatMap(SongDrag.read)) } isTargeted: { isNewTarget = $0 }
+                .takesSongs($isNewTarget) { songs in app.startPlaylist(with: songs.map(\.id)) }
                 .padding(.top, 12)
                 ForEach(app.browser.playlists.filter { !$0.isAppleMusic }, content: playlist)
                 let theirs = app.browser.playlists.filter(\.isAppleMusic)
@@ -67,43 +66,39 @@ private struct SideMenu: View {
                 if toReview > 0 { item(LibrarySection.needsReview.title, .section(.needsReview), toReview) }
             }.padding(DS.Space.m)
         }
-        .scrollIndicators(.never).glassPanel()
+        .ownScrollBar().glassPanel()
     }
     private func playlist(_ list: Playlist) -> some View {
         func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: .playlist(list.id)) { use(songs, source) } } }
-        return item(list.name, .playlist(list.id))
-            .overlay { if target == list.id { RoundedRectangle(DS.Radius.row).strokeBorder(DS.Ink.primary, lineWidth: 2).allowsHitTesting(false) } }
-            .contextMenu {
-                Button("Play") { with { app.play($0, from: $1) } }
-                Button("Add to Up Next") { with { songs, _ in app.playNext(songs) } }
-                Button("Add to Queue") { with { songs, _ in app.playLast(songs) } }
-                Divider()
+        return item(list.name, .playlist(list.id), isTarget: target == list.id)
+            .popMenu {
+                PopItem("Play") { with { app.play($0, from: $1) } }
+                PopItem("Add to Up Next") { with { songs, _ in app.playNext(songs) } }
+                PopItem("Add to Queue") { with { songs, _ in app.playLast(songs) } }
+                PopItem.divider
                 if list.isAppleMusic {
-                    Button("New Playlist from My Songs in It…") { with { songs, _ in app.startPlaylist(with: songs.map(\.id)) } }
-                    Button("Update from Apple Music…") { app.perform(.importPlaylists) }
-                    Button("Remove from SingBing", role: .destructive) { app.delete(list) }
+                    PopItem("New Playlist from My Songs in It…") { with { songs, _ in app.startPlaylist(with: songs.map(\.id)) } }
+                    PopItem("Update from Apple Music…") { app.perform(.importPlaylists) }
+                    PopItem("Remove from SingBing", isDestructive: true) { app.delete(list) }
                 } else {
-                    Button("Rename…") { app.panel = .rename(list) }
-                    Button("Delete Playlist", role: .destructive) { app.delete(list) }
+                    PopItem("Rename…") { app.panel = .rename(list) }
+                    PopItem("Delete Playlist", isDestructive: true) { app.delete(list) }
                 }
             }
-            // Also on those of Apple Music, to say why it can't be.
-            .dropDestination(for: String.self) { words, _ in app.add(words.flatMap(SongDrag.read), to: list) } isTargeted: { isOver in
-                if isOver, !list.isAppleMusic { target = list.id } else if target == list.id { target = nil }
-            }
+            .takesSongs(Binding { target == list.id } set: { target = $0 ? list.id : target == list.id ? nil : target }, accepts: !list.isAppleMusic) { songs in app.add(songs.map(\.id), to: list) }
     }
-    private func item(_ title: String, _ place: Place, _ count: Int? = nil) -> some View {
+    private func item(_ title: String, _ place: Place, _ count: Int? = nil, isTarget: Bool = false) -> some View {
         // The Playlists page without a playlist shows no place of the library.
         let isOpen = app.browser.path.first == place && !(app.page == .playlists && app.browser.openPlaylist == nil)
         return Button { app.open(place) } label: {
             HStack {
-                Text(title).font(isOpen ? DS.Font.row : DS.Font.body).lineLimit(1)
+                Text(title).font(DS.Font.row).lineLimit(1)
                 Spacer(minLength: 4)
+                if isTarget { Image(systemName: "plus").font(DS.Font.strong).foregroundStyle(app.now.scheme.accentColor) }
                 if let count { Text(count.formatted()).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
             }
             .foregroundStyle(DS.Ink.primary).padding(.horizontal, 14).frame(height: DS.Size.touch)
-            .background(RoundedRectangle(DS.Radius.row).fill(isOpen ? DS.Ink.fillStrong : .clear))
-        }.buttonStyle(PressStyle(depth: 0.98)).accessibilityAddTraits(isOpen ? .isSelected : [])
+        }.buttonStyle(PressStyle(depth: 0.98, isSelected: isOpen || isTarget)).accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 }
 
@@ -113,26 +108,11 @@ private struct OriginBar: View {
     var body: some View {
         // The narrow menu of a small window has room for one word.
         ViewThatFits(in: .horizontal) { bar("Apple Music"); bar("Apple") }
-            .frame(maxWidth: .infinity)
-            .background(Capsule().fill(DS.Ink.fill))
             .accessibilityElement(children: .contain).accessibilityLabel("Music to show")
     }
     private func bar(_ apple: String) -> some View {
-        HStack(spacing: 0) {
-            key("All", .showAllMusic); key("Local", .showLocalOnly); key(apple, .showAppleMusicOnly)
-        }.padding(.horizontal, 3)
-    }
-    private func key(_ title: String, _ command: AppCommand) -> some View {
-        let isOn = app.commandContext.isActive(command)
-        return Button { app.perform(command) } label: {
-            Text(title).font(DS.Font.small).fontWeight(isOn ? .semibold : .regular).lineLimit(1).fixedSize()
-                .foregroundStyle(isOn ? DS.Ink.primary : DS.Ink.secondary)
-                .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: DS.Size.touch - 6)
-                .background(Capsule().fill(isOn ? DS.Ink.fillStrong : .clear))
-                .padding(.vertical, 3)
-        }
-        .buttonStyle(PressStyle(depth: 0.97)).help(command.title)
-        .accessibilityLabel(command.title).accessibilityAddTraits(isOn ? .isSelected : [])
+        let all = [(AppCommand.showAllMusic, "All"), (.showLocalOnly, "Local"), (.showAppleMusicOnly, apple)]
+        return SegmentBar(options: all, selected: all.first { app.commandContext.isActive($0.0) }?.0, isGlass: false, isWide: true, explain: \.title) { app.perform($0) }
     }
 }
 
@@ -166,17 +146,17 @@ private struct Crumbs: View {
     }
     private func arrow(_ symbol: String, _ name: String, _ isOn: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: 36, height: DS.Size.touch) }
-            .buttonStyle(PressStyle()).disabled(!isOn).help(name).accessibilityLabel(name)
+            .buttonStyle(PressStyle()).disabled(!isOn).tip(name).accessibilityLabel(name)
     }
     @ViewBuilder private var options: some View {
-        @Bindable var browser = app.browser
+        let browser = app.browser
         switch app.browser.content {
         case .songs:
-            Picker("Sort by", selection: $browser.sort) { ForEach(TrackSort.allCases, id: \.self) { Text($0 == .lastPlayed ? "Last played" : $0.rawValue.capitalized).tag($0) } }.labelsHidden().fixedSize()
+            PopUpButton(title: "Sort by", options: TrackSort.allCases.map { ($0, $0 == .lastPlayed ? "Last played" : $0.rawValue.capitalized) }, selected: browser.sort) { browser.sort = $0 }.fixedSize()
             arrow(app.browser.isDescending ? "arrow.down" : "arrow.up", "Turn the order around", true) { browser.isDescending.toggle() }
         case .albums:
             if app.browser.place == .section(.albums) {
-                Picker("Sort by", selection: $browser.albumSort) { ForEach(AlbumSort.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) } }.labelsHidden().fixedSize()
+                PopUpButton(title: "Sort by", options: AlbumSort.allCases.map { ($0, $0.rawValue.capitalized) }, selected: browser.albumSort) { browser.albumSort = $0 }.fixedSize()
             }
             SegmentBar(options: [(AlbumView.grid, "Grid"), (.list, "List")], selected: app.settings.choices.albumView, isGlass: false, isSmall: true) { app.settings.choices.albumView = $0 }
         case .playlist(let list, _): PlaylistOptions(list: list)
@@ -237,7 +217,7 @@ private struct Albums: View {
                 LazyVStack(spacing: 2) { ForEach(all) { AlbumRow(album: $0) } }.padding(.bottom, DS.Space.l)
             }
         }
-        .scrollIndicators(.automatic)
+        .pageScrollBar()
         // A pinch changes how many fit in a row.
         .simultaneousGesture(MagnifyGesture().onChanged { value in
             if pinched == nil { pinched = app.settings.choices.tileWidth }
@@ -259,29 +239,40 @@ private struct AlbumGrid: View {
 private struct AlbumTile: View {
     let album: Album
     @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var isHovered = false
     var body: some View {
         Button { app.open(.album(album.id)) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.tile).looksForCover(of: album.id, hasCover: album.cover != nil)
-                    .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(.white.opacity(isHovered ? 0.45 : 0.1), lineWidth: 1))
+                    .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(.white.opacity(0.1), lineWidth: 1)).overlay(MenuLight(radius: DS.Radius.tile))
                     .overlay(alignment: .bottomTrailing) {
                         if isHovered {
                             Button { play() } label: {
-                                KeySymbol(kind: .play).fill(.white).frame(width: 20, height: 20).frame(width: DS.Size.touch, height: DS.Size.touch).background(.black.opacity(0.72), in: Circle())
-                            }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).padding(8).help("Play \(album.title)").accessibilityLabel("Play \(album.title)")
+                                KeySymbol(kind: .play).fill(scheme.accentColor).frame(width: 24, height: 24).frame(width: 56, height: 56)
+                                    .overlay(Circle().strokeBorder(scheme.accentColor, lineWidth: 3)).background(.black.opacity(0.45), in: Circle())
+                            }.buttonStyle(PressStyle(kind: .ring, shape: AnyShape(Circle()))).padding(8).transition(.opacity).tip("Play \(album.title)").accessibilityLabel("Play \(album.title)")
                         }
                     }
+                    .shadow(color: .black.opacity(isHovered ? 0.5 : 0), radius: 14, y: 12)
+                    .scaleEffect(isHovered && !isStill ? 1.03 : 1)
+                    .animation(.easeOut(duration: 0.18), value: isHovered)
                     .padding(.bottom, 5)
                 Text(album.title).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(1)
                 Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
             }
         }
-        .buttonStyle(PressStyle(depth: 0.97, outset: 8)).onHover { isHovered = $0 }
-        .contextMenu { AlbumMenu(album: album) }
+        .buttonStyle(PressStyle(depth: 0.97, kind: .bare, outset: 3)).onHover { isHovered = $0 }
+        .carries { carried(album, app) }
+        .popMenu(light: nil) { app.menu(of: album) }
         .accessibilityLabel("\(album.title), \(album.artist)")
     }
     private func play() { Task { if let (songs, source) = await app.songs(in: .album(album.id), origin: app.settings.choices.origin) { app.play(songs, from: source) } } }
+}
+
+@MainActor private func carried(_ album: Album, _ app: AppModel) -> Carry.Item {
+    Carry.Item(title: album.title, detail: album.artist, cover: album.cover, coverName: album.coverName, count: album.trackCount) { await app.songs(in: .album(album.id), origin: app.settings.choices.origin)?.0 ?? [] }
 }
 
 private struct AlbumRow: View {
@@ -296,23 +287,32 @@ private struct AlbumRow: View {
                 Text(album.year.map(String.init) ?? "").frame(width: 60, alignment: .trailing)
                 Text("\(album.trackCount)").frame(width: 50, alignment: .trailing)
             }.font(DS.Font.number).foregroundStyle(DS.Ink.primary).padding(.horizontal, 10).frame(height: app.settings.choices.largeRows ? 76 : 66)
-        }.buttonStyle(PressStyle(depth: 0.99)).contextMenu { AlbumMenu(album: album) }
+        }.buttonStyle(PressStyle(depth: 0.985)).carries { carried(album, app) }.popMenu { app.menu(of: album) }
     }
 }
 
-private struct AlbumMenu: View {
-    let album: Album
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        Button("Play") { with { app.play($0, from: $1) } }
-        Button("Shuffle") { with { app.shuffle($0, from: $1) } }
-        Button("Add to Up Next") { with { songs, _ in app.playNext(songs) } }
-        Button("Add to Queue") { with { songs, _ in app.playLast(songs) } }
-        Divider()
-        Button("Add to Playlist…") { with { songs, _ in app.pickPlaylist(for: songs.map(\.id)) } }
-        Button("Go to Artist") { app.open(.artist(album.artist)) }
+extension AppModel {
+    @PopItems fileprivate func menu(of album: Album) -> [PopItem] {
+        let with: (@escaping ([Track], QueueSource) -> Void) -> Void = { use in Task { if let (songs, source) = await self.songs(in: .album(album.id), origin: self.settings.choices.origin) { use(songs, source) } } }
+        PopItem("Play") { with { self.play($0, from: $1) } }
+        PopItem("Shuffle") { with { self.shuffle($0, from: $1) } }
+        PopItem("Add to Up Next") { with { songs, _ in self.playNext(songs) } }
+        PopItem("Add to Queue") { with { songs, _ in self.playLast(songs) } }
+        PopItem.divider
+        PopItem("Add to Playlist…") { with { songs, _ in self.pickPlaylist(for: songs.map(\.id)) } }
+        PopItem("Go to Artist") { self.open(.artist(album.artist)) }
     }
-    private func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: .album(album.id), origin: app.settings.choices.origin) { use(songs, source) } } }
+    /// Where a song leads, for every menu on a song.
+    @PopItems func places(of track: Track) -> [PopItem] {
+        PopItem("Add to Playlist…") { self.pickPlaylist(for: [track.id]) }
+        PopItem("Add to Favorites") { Task { try? await self.library.setFavorite([track.id], true); self.say("Added to Favorites") } }
+        // A song without a file is in no album and no list of the library.
+        if !track.isStream {
+            if !track.album.isEmpty { PopItem("Go to Album") { self.open(.album(track.albumID)) } }
+            if !track.shownAlbumArtist.isEmpty { PopItem("Go to Artist") { self.open(.artist(track.shownAlbumArtist)) } }
+            if !track.genre.isEmpty { PopItem("Go to \(track.genre)") { self.open(.genre(track.genre)) } }
+        }
+    }
 }
 
 /// Artists, genres or composers.
@@ -335,14 +335,14 @@ private struct Headings: View {
                         }.padding(8)
                     }
                     .buttonStyle(PressStyle(depth: 0.98))
-                    .contextMenu {
-                        Button("Play") { with(one) { app.play($0, from: $1) } }
-                        Button("Shuffle") { with(one) { app.shuffle($0, from: $1) } }
-                        Button("Add to Queue") { with(one) { songs, _ in app.playLast(songs) } }
+                    .popMenu {
+                        PopItem("Play") { with(one) { app.play($0, from: $1) } }
+                        PopItem("Shuffle") { with(one) { app.shuffle($0, from: $1) } }
+                        PopItem("Add to Queue") { with(one) { songs, _ in app.playLast(songs) } }
                     }
                 }
             }.padding(.bottom, DS.Space.l)
-        }
+        }.pageScrollBar()
     }
     private func place(_ one: Heading) -> Place { switch section { case .genres: .genre(one.name); case .composers: .composer(one.name); default: .artist(one.name) } }
     private func with(_ one: Heading, _ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: place(one), origin: app.settings.choices.origin) { use(songs, source) } } }
@@ -358,19 +358,20 @@ struct Actions: View {
     var body: some View {
         let queue = app.player.queue, isHere = queue.source == source && queue.current?.isAdded == false
         let isPlaying = isHere && app.player.isPlaying, isShuffled = isHere && queue.shuffle != .off
-        func row(isShort: Bool) -> some View { HStack(spacing: isShort ? 8 : 10) {
+        func row(isShort: Bool, isBare: Bool = false) -> some View { HStack(spacing: isShort ? 8 : 10) {
             ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, help: isPlaying ? "Pause" : isHere ? "Go on playing" : "Play from the start") {
                 if isHere { app.player.togglePlay() } else { app.play(songs, from: source) }
             }
-            ActionButton(title: "Shuffle", symbol: "shuffle", isOn: isShuffled, help: "Play in a random order") { app.shuffle(songs, from: source) }
-            ActionButton(title: "Add to Up Next", short: isShort ? "Up Next" : nil, symbol: isShort ? "plus" : nil, done: "Added", help: "Plays right after this song") { app.playNext(songs) }
-            ActionButton(title: "Add to Queue", short: isShort ? "Queue" : nil, symbol: isShort ? "plus" : nil, done: "Added", help: "Plays after everything else") { app.playLast(songs) }
+            ActionButton(title: "Shuffle", short: isBare ? "" : nil, symbol: "shuffle", isOn: isShuffled, help: "Play in a random order") { app.shuffle(songs, from: source) }
+            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song") { app.playNext(songs) }
+            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else") { app.playLast(songs) }
         } }
-        // In a small window the words get shorter. In the smallest one the row moves sideways.
+        // In a small window the words get shorter, then only symbols are left. In the smallest one the row moves sideways.
         return ViewThatFits(in: .horizontal) {
             row(isShort: false)
             row(isShort: true)
-            ScrollView(.horizontal) { row(isShort: true).padding(4) }.padding(-4).scrollIndicators(.never)
+            row(isShort: true, isBare: true)
+            ScrollView(.horizontal) { row(isShort: true, isBare: true).padding(4) }.padding(-4).scrollIndicators(.never)
         }.disabled(songs.isEmpty)
     }
 }
@@ -384,15 +385,15 @@ private struct AlbumPage: View {
             VStack(alignment: .leading, spacing: DS.Space.l) {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
                     HStack(alignment: .top, spacing: DS.Space.l) {
-                        CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.panel).looksForCover(of: album.id, hasCover: album.cover != nil).frame(width: app.windowSize.width < 1300 ? 130 : 190)
-                            .contextMenu { AlbumMenu(album: album) }
+                        CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.panel).looksForCover(of: album.id, hasCover: album.cover != nil).frame(width: app.pageWidth < 700 ? 88 : app.pageWidth < 1300 ? 130 : 190)
+                            .popMenu(light: DS.Radius.panel) { app.menu(of: album) }
                         VStack(alignment: .leading, spacing: 8) {
                             Text(["Album", album.year.map(String.init), "\(songs.count) \(songs.count == 1 ? "song" : "songs")", "\(Int(songs.reduce(0) { $0 + $1.seconds } / 60)) min"].compactMap { $0 }.joined(separator: " · ")).labelStyle()
                             Text(album.title.isEmpty ? "No album" : album.title).font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6)
-                            Button { app.open(.artist(album.artist)) } label: { Text(album.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).help("Go to \(album.artist)")
+                            Button { app.open(.artist(album.artist)) } label: { Text(album.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(album.artist)")
                             Spacer(minLength: 8)
                             Actions(songs: songs, source: source)
-                        }.frame(minHeight: app.windowSize.width < 1300 ? 130 : 190)
+                        }.frame(minHeight: app.pageWidth < 700 ? 88 : app.pageWidth < 1300 ? 130 : 190)
                     }
                     TwoColumns(songs: songs) { app.play(songs, from: source, at: $0) }.picks(songs) { app.play(songs, from: source, at: $0) }
                 }
@@ -402,7 +403,7 @@ private struct AlbumPage: View {
                     AlbumGrid(all: Array(more.prefix(18)))
                 }
             }.padding(.bottom, DS.Space.l)
-        }.scrollIndicators(.automatic).followsPicks()
+        }.pageScrollBar(fades: false).followsPicks()
     }
 }
 
@@ -439,7 +440,7 @@ private struct Group_: View {
                 Text("Songs").labelStyle().padding(.top, 10)
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, track in SongRow(track: track, style: .cover) { app.play(songs, from: source, at: i) } }
             }.padding(.bottom, DS.Space.l)
-        }.picks(songs) { app.play(songs, from: source, at: $0) }.followsPicks()
+        }.pageScrollBar().picks(songs) { app.play(songs, from: source, at: $0) }.followsPicks()
     }
 }
 
@@ -452,7 +453,7 @@ private struct Songs: View {
             LazyVStack(spacing: 2) {
                 ForEach(Array(all.enumerated()), id: \.element.id) { i, track in SongRow(track: track, style: .wide) { app.play(all, from: source, at: i) } }
             }.padding(.bottom, DS.Space.l)
-        }.picks(all) { app.play(all, from: source, at: $0) }.followsPicks()
+        }.pageScrollBar().picks(all) { app.play(all, from: source, at: $0) }.followsPicks()
     }
 }
 
@@ -493,66 +494,45 @@ struct SongRow: View {
 
     var body: some View {
         let isNow = app.player.queue.current?.track == track.id, isPicked = app.picks.ids.contains(track.id)
-        Button {
-            // With Command or Shift a click only selects.
-            let keys = NSApp.currentEvent?.modifierFlags ?? []
-            if keys.contains(.shift) { app.picks.extend(to: track.id) } else if keys.contains(.command) { app.picks.toggle(track.id) } else { app.picks.clear(); play() }
-        } label: {
             HStack(spacing: 14) {
                 if style == .numbered {
                     Group {
-                        if isHovered, track.canPlay { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else if isNow { bars } else { Text(track.number.map(String.init) ?? "·") }
+                        if isHovered, track.canPlay { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else if isNow { NowBars() } else { Text(track.number.map(String.init) ?? "·") }
                     }.font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 28, alignment: .leading)
                 } else {
-                    CoverArt(cover: track.cover, name: track.coverName, size: .row).frame(width: DS.Size.thumb).overlay { if isNow { RoundedRectangle(DS.Radius.thumb).fill(.black.opacity(0.5)).overlay(bars) } }
+                    CoverArt(cover: track.cover, name: track.coverName, size: .row).frame(width: DS.Size.thumb).overlay { if isNow { RoundedRectangle(DS.Radius.thumb).fill(.black.opacity(0.5)).overlay(NowBars()) } }
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(track.title).font(DS.Font.row).foregroundStyle(isNow ? scheme.accentColor : DS.Ink.primary)
                     if style != .numbered || track.artist != track.shownAlbumArtist { Text(track.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) }
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                if style == .wide, app.windowSize.width > 1300 { Text(track.album).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
+                if style == .wide, app.roomWidth > 1300 { Text(track.album).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
                 if track.access == .protected {
-                    Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize().help("An Apple Music song. Apple's own player streams it.")
-                } else if track.access == .unsupported { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).help("The Mac can't play this format") }
+                    Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize().tip("An Apple Music song. Apple's own player streams it.")
+                } else if track.access == .unsupported { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
                 Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }
             .opacity(track.canPlay ? 1 : 0.5)
             .padding(.horizontal, 10)
-            .frame(height: (style == .numbered ? 50 : 62) + (app.settings.choices.largeRows ? 10 : 0))
-            .background(RoundedRectangle(DS.Radius.row).fill(isPicked ? DS.Ink.fillStrong : isNow ? DS.Ink.fill : .clear))
-            .overlay { if isPicked { RoundedRectangle(DS.Radius.row).strokeBorder(scheme.accentColor.opacity(0.7), lineWidth: 1.5) } }
-        }
-        .buttonStyle(PressStyle(depth: 0.99)).accessibilityAddTraits(isPicked ? .isSelected : [])
-        .disabled(track.access == .unsupported)
-        .onHover { isHovered = $0 }
-        .draggable(SongDrag.write(app.picks.meant(by: track).map(\.id))) { SongDrag.preview(app.picks.meant(by: track)) }
-        .contextMenu {
-            let meant = app.picks.meant(by: track)
-            Button("Play") { play() }
-            Button(meant.count == 1 ? "Add to Up Next" : "Add \(meant.count) Songs to Up Next") { app.playNext(meant) }
-            Button(meant.count == 1 ? "Add to Queue" : "Add \(meant.count) Songs to Queue") { app.playLast(meant) }
-            Button("Play After This Album") { app.queue(meant, "play after this album") { $0.playAfterAlbum($1, position: $2) } }
-            Divider()
-            if meant.count > 1 { Button("Add \(meant.count) Songs to Playlist…") { app.pickPlaylist(for: meant.map(\.id)) } } else { SongPlaces(track: track) }
-            if let remove { Divider(); Button("Remove from Playlist", action: remove) }
-        }
+            .frame(height: (style == .numbered ? DS.Size.numberRow : DS.Size.songRow) + (app.settings.choices.largeRows ? 10 : 0))
+            .modifier(RowLook(isSelected: isPicked, isNow: isNow, isRinged: app.picks.isByKeys && app.picks.cursor == track.id, isHovered: $isHovered, play: { if track.access != .unsupported { play() } }) { keys in
+                if keys.contains(.shift) { app.picks.extend(to: track.id) } else if keys.contains(.command) { app.picks.toggle(track.id) } else if keys.isEmpty { app.picks.clear() }
+            })
+        .carries { let songs = app.picks.meant(by: track); return Carry.Item(title: track.title, detail: songs.count == 1 ? track.artist : "\(songs.count) songs", cover: track.cover, coverName: track.coverName, count: songs.count) { songs } }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(track.title), \(track.artist)")
-    }
-    private var bars: some View {
-        HStack(alignment: .bottom, spacing: 3) { ForEach([10.0, 17, 12], id: \.self) { Capsule().fill(scheme.accentColor).frame(width: 3.5, height: $0) } }
-    }
-}
-
-/// Where a song leads, for every menu on a song.
-struct SongPlaces: View {
-    let track: Track
-    @Environment(AppModel.self) private var app
-    var body: some View {
-        Button("Add to Playlist…") { app.pickPlaylist(for: [track.id]) }
-        Button("Add to Favorites") { Task { try? await app.library.setFavorite([track.id], true); app.say("Added to Favorites") } }
-        if !track.album.isEmpty { Button("Go to Album") { app.open(.album(track.albumID)) } }
-        if !track.shownAlbumArtist.isEmpty { Button("Go to Artist") { app.open(.artist(track.shownAlbumArtist)) } }
-        if !track.genre.isEmpty { Button("Go to \(track.genre)") { app.open(.genre(track.genre)) } }
+        .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default) { if track.access != .unsupported { play() } }
+        .popMenu {
+            // The songs are gathered only when something is chosen, because every row on the screen asks for its menu.
+            let count = isPicked ? app.picks.ids.count : 1, meant = { app.picks.meant(by: track) }
+            PopItem("Play", isDisabled: track.access == .unsupported) { play() }
+            PopItem(count == 1 ? "Add to Up Next" : "Add \(count) Songs to Up Next") { app.playNext(meant()) }
+            PopItem(count == 1 ? "Add to Queue" : "Add \(count) Songs to Queue") { app.playLast(meant()) }
+            PopItem("Play After This Album") { app.queue(meant(), "play after this album") { $0.playAfterAlbum($1, position: $2) } }
+            PopItem.divider
+            if count > 1 { PopItem("Add \(count) Songs to Playlist…") { app.pickPlaylist(for: meant().map(\.id)) } } else { app.places(of: track) }
+            if let remove { PopItem.divider; PopItem("Remove from Playlist") { remove() } }
+        }
     }
 }
 
@@ -575,6 +555,6 @@ private struct SidePanel: View {
                 LyricLine(font: DS.Font.heading)
             }
             QueueList(showsHistory: false)
-        }.padding(DS.Space.n).glassPanel()
+        }.queueCard()
     }
 }

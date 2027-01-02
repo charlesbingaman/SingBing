@@ -457,7 +457,6 @@ import UniformTypeIdentifiers
 
     var edge: Edge { isFullScreen ? settings.choices.fullScreenEdge : settings.choices.edge }
     var gap: GapStyle { isFullScreen ? settings.choices.fullScreenGap : settings.choices.windowGap }
-    var queueIsShown: Bool { settings.choices.queueShown[page] ?? true }
 
     func quit() {
         player.saveNow()

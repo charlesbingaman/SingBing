@@ -88,7 +88,7 @@ Three ellipses far larger than the page (95 × 140%, 90 × 150%, 95 × 115% of t
 | Beat trust under 0.35, or a protected song | no beat response at all. Drift only, and field hues turn ±8° with position in the song |
 | Sections | at each section start turn field hues 15° over 2 s. The progress bar shows no section marks |
 | Press | scale 0.96, 90 ms ease-out, release 180 ms spring |
-| Hover | `fill-1` in 120 ms |
+| Hover | lit in 120 ms, dark again in 200 ms. How strongly: see "One shape, one light" |
 | Panels and cards | spring, response 0.35, damping 0.85 |
 | Reduce Motion | Still preset: composed scheme, no drift, no swell |
 
@@ -101,10 +101,43 @@ The one primary action in any view wears a lit ring. Everything else is quiet.
 | Kind | Rest | Hover | Pressed | Disabled |
 |---|---|---|---|---|
 | **Ring** (primary: pause or play, Play on an album, Done) | clear fill, 3 pt `scheme-accent` stroke, label or symbol in accent, `glow-accent` | fill accent 10% | fill accent 18%, scale 0.96 | stroke and symbol `ink-off`, no glow |
-| **Tonal** (Shuffle, Play next, chips) | `fill-2`, `ink` | `fill-selected` | scale 0.96 | `fill-1`, `ink-off` |
-| **Quiet** (previous, next, icons, tabs) | symbol or label only, `ink` | `fill-1` | `fill-2`, scale 0.96 | `ink-off` |
+| **Tonal** (Shuffle, Play next, chips) | white 14%, `ink` | white 22% | white 30%, scale 0.96 | 38% |
+| **Quiet** (previous, next, icons, tabs) | symbol or label only, `ink` | white 7% | white 14%, scale 0.96 | 38% |
+| **Link** (an artist's name) | label only | underlined | 82% | 38% |
 
-Focus from the keyboard: a 3 pt white ring 2 pt outside the shape. Text buttons are pills 44 pt tall with 18 pt side padding, `control` type. One Ring per view, at most.
+Focus from the keyboard: a 2 pt white ring 2 pt outside the shape, never the system's blue one. Text buttons are pills 44 pt tall with 18 pt side padding, `control` type. One Ring per view, at most.
+
+### One shape, one light
+
+Every control, row and tile has exactly one shape behind it. The pointer, a press, being selected and being the playing song change only how strongly that one shape is lit in white. No state adds a second box, a border or another color, and nothing of the system's own selection, focus or hover look is used in the window.
+
+| | Rest | Hover | Pressed |
+|---|---|---|---|
+| Row, tab, icon | 0 | 7% | 14% |
+| The playing song | 13%, title and three bars in accent | 17% | 21% |
+| Selected | 22% | 26% | 30% |
+| Selected while the window is behind | 14% | 18% | 22% |
+
+A selected title stays white. In a segmented bar one thumb lies under the chosen word and slides to the next. A tile with a picture is never lit from behind: it lifts, and a chosen one wears a 2 pt accent edge.
+
+### Dragging songs
+
+- A row is picked up after 4 pt with the mouse, or after a finger rested on it for 250 ms. It turns opaque (`lifted`), 3% larger, with a shadow, and follows the pointer above everything in the window. Outside its list it shrinks to 300 pt.
+- The others move apart at once and close where it came from. The gap is as tall as the row, with a dashed edge, and follows the middle of the dragged row. Numbers count along.
+- Let go, it flies into the gap, and only then does the order change. Escape, or letting go where nothing takes it, brings it back.
+- Several selected songs go together: the top one is seen, the edges of two more below it, and a pill with their number.
+- Near the top or bottom the list scrolls by itself, faster toward the edge.
+- Songs, covers and whole lists from the library open the same gap in the queue and in playlists. The card they are over gets an accent edge.
+- Every drag can be undone, by the button that says so for 6 s and with ⌘Z.
+- Without the mouse: ⌥↑ and ⌥↓ move the selected songs, and VoiceOver has Move Up and Move Down.
+
+## The customization menu
+
+It opens with the paintbrush and stands beside the page, with the same gap and corners as the strip. The page becomes narrower and is laid out anew. The menu covers nothing. It is 480 pt wide, 400 where the page would fall below 1100, and 364 in the smallest windows. Below 900 pt of page the queue folds away until the menu closes. It stands on the right, or on the left if the strip is on the right.
+
+Every choice in it changes what is on the screen, or it isn't offered: a Now Playing layout opens Now Playing, "Brighter highlights" is there only while a visualizer has nothing above it, switches that the playing song has no data for are dimmed and say why. A chosen visualizer is always seen: on the stage in Stage, in its card in Party, behind the page everywhere else. Unlit parts of a visualizer are exactly black.
+
+Intensity runs from 0 to 1, with Still at 0, Calm at 0.35, Standard at 0.55 and Vivid at 0.9. Each name is centered under its place on the slider.
 
 ## Control strip
 
@@ -128,11 +161,11 @@ Exact values are in `tokens.json`. The app's Swift is written by the build from 
 |---|---|
 | **Top bar** | 62 pt tall, same on every page, top left first. Glass `SegmentBar` 46 tall with Library, Playlists, Now Playing (order set in Settings, also ⌘1 to ⌘3), then a round search button 46, spacer, glass pills: Queue (accent text when on), "Playing from <album>", Appearance. |
 | **Side menu** (library) | 250 wide glass card. Search field first, then Artists, Albums, Songs, Genres, Composers, Recently added, then Playlists, then Shelves (Apple Music, Needs review) with mono counts in `ink-3`. Rows 44 tall, radius 14, selected `fill-selected`. Now Playing is not listed here. |
-| **SongRow** | 66 tall with a 52 thumb, 52 tall with a mono track number. Title `row-title`, subtitle `caption` in `ink-2`, duration mono in `ink-3`. Playing: title in accent, three small bars over the thumb, fill at 60% of `fill-selected`. History rows in `ink-off`. Protected songs carry a hairline "APPLE MUSIC" badge, never a warning color. |
+| **SongRow** | 66 tall with a 52 thumb, 52 tall with a mono track number. Title `row-title`, subtitle `caption` in `ink-2`, duration mono in `ink-3`. Playing: title in accent, three small bars over the thumb, fill as in "One shape, one light". History rows in `ink-off`. Protected songs carry a hairline "APPLE MUSIC" badge, never a warning color. |
 | **CoverArt** | Radius 14 for thumbs and tiles, 26 on the strip, 28 for the large cover, 1 pt white 10% edge. Missing art shows the generated cover and crossfades in 400 ms when art arrives. |
 | **SearchField** | 46 tall, `fill-2`, radius 14, magnifier, ⌘K key hint on the right. Focus ring 2 pt white. A tap or ⌘K or ⌘F opens the Command+K panel with the cursor in it. |
 | **CardFrame** | Glass card, radius 28, padding 24, head is either a mono label or pill tabs 38 tall. Cards never nest. |
-| **Queue card** | Two lanes: "Up next, added by you" above "Playing from <album>", History folded above. Footer in mono: time left, end time, Undo ⌘Z. Drag handle appears on hover or long press; swipe left removes. |
+| **Queue card** | Two lanes: "Up next, added by you" above "Playing from <album>", History folded above. Footer in mono: time left, end time, Undo ⌘Z. Songs are dragged by any part of their row. A click plays, ⌘ and ⇧ select, Delete removes. |
 | **Lyrics** | Current line `lyric-now` in `ink`, others `lyric` in `ink-3`, flush left, current line sits at one third of the card height. No synced lyrics: plain text scrolls with position. None: the Album tab opens instead. |
 | **Layouts** | Fixed first: Reading (cover 25%, lyrics and credits, queue 29%), Stage (visualizer fills the page, title bottom left, one lyric line), Party (cover 34%, large queue 38%, visualizer and clock 28%). The card editor comes later. |
 

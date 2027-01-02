@@ -16,7 +16,7 @@ struct ShortcutsPanel: View {
                         VStack(alignment: .leading, spacing: DS.Space.n) { ForEach(menus) { menu(like: $0) } }.frame(maxWidth: .infinity)
                     }
                 }
-            }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+            }.ownScrollBar(outset: DS.Space.l).scrollBounceBehavior(.basedOnSize)
             HStack {
                 Text("Space and single letters work while no text field is in use.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                 Spacer()
@@ -37,7 +37,7 @@ struct ShortcutsPanel: View {
                     Spacer(minLength: DS.Space.s)
                     if let key = app.key(of: command) { KeyHint(key: key) } else { Text("–").font(DS.Font.number).foregroundStyle(DS.Ink.off).accessibilityLabel("No key") }
                 }
-                .padding(.vertical, DS.Space.xs).help(command.explanation).accessibilityElement(children: .combine)
+                .padding(.vertical, DS.Space.xs).tip(command.explanation).accessibilityElement(children: .combine)
             }
         }
     }

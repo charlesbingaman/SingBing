@@ -19,7 +19,6 @@ enum Preset: String, Codable, CaseIterable {
     var title: String { rawValue.capitalized }
     var energy: Double { switch self { case .still: 0; case .calm: 0.35; case .standard: 0.55; case .vivid: 0.9 } }
 }
-enum VisualizerPlace: String, Codable, CaseIterable { case behind, stage }
 enum AlbumView: String, Codable, CaseIterable { case grid, list }
 
 /// Everything the person can choose. Kept as one file in the app's own storage.
@@ -36,7 +35,6 @@ struct Choices: Codable, Equatable {
     var handSet = LivingInput.Drivers()
     var handOn = LivingInput.Drivers()
     var visualizer: VisualizerStyle?
-    var visualizerPlace = VisualizerPlace.behind
     var highlights = true
     var glass = GlassStyle.clear
     /// The part of the Appearance panel called More.
@@ -82,7 +80,7 @@ struct Choices: Codable, Equatable {
         }
         take(.energy, \.energy); take(.pairing, \.pairing); take(.albumPairings, \.albumPairings); take(.tintedGround, \.tintedGround)
         take(.handSet, \.handSet); take(.handOn, \.handOn); take(.showsMore, \.showsMore); take(.visualizer, \.visualizer)
-        take(.visualizerPlace, \.visualizerPlace); take(.highlights, \.highlights); take(.glass, \.glass)
+        take(.highlights, \.highlights); take(.glass, \.glass)
         take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
         take(.albumView, \.albumView); take(.tileWidth, \.tileWidth); take(.isLeveling, \.isLeveling); take(.services, \.services); take(.skippedPaths, \.skippedPaths)
@@ -114,7 +112,7 @@ struct Choices: Codable, Equatable {
     /// Everything in the Appearance panel, in a window and in full screen. Colors chosen for single albums and the folded part are not in it.
     mutating func takeLook(of other: Choices) {
         (energy, handSet, handOn, pairing, tintedGround) = (other.energy, other.handSet, other.handOn, other.pairing, other.tintedGround)
-        (visualizer, visualizerPlace, highlights, glass) = (other.visualizer, other.visualizerPlace, other.highlights, other.glass)
+        (visualizer, highlights, glass) = (other.visualizer, other.highlights, other.glass)
         (pageOrder, layout, edge, fullScreenEdge) = (other.pageOrder, other.layout, other.edge, other.fullScreenEdge)
         (fullScreenGap, windowGap, gapWidth) = (other.fullScreenGap, other.windowGap, other.gapWidth)
     }

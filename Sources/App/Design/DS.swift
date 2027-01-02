@@ -4,14 +4,22 @@ import SwiftUI
 /// The design system's values, from docs/DESIGN.md and docs/design-system/tokens.json, in points on a
 /// 1728 pt wide window. Views use these names and no numbers of their own.
 enum DS {
-    enum Radius { static let piece = 38.0, panel = 28.0, cover = 28.0, key = 26.0, row = 14.0, thumb = 14.0, tile = 14.0 }
+    enum Radius { static let piece = 38.0, panel = 28.0, cover = 28.0, key = 26.0, row = 14.0, thumb = 14.0, tile = 14.0, item = 8.0 }
     enum Space { static let xs = 4.0, s = 8.0, m = 12.0, n = 16.0, l = 24.0, xl = 32.0 }
     enum Size {
         static let strip = 152.0, stripUpright = 180.0
         /// Nothing that can be touched is smaller.
         static let touch = 44.0, mode = 50.0
         static let topBar = 62.0, rail = 250.0, queue = 466.0, stageCover = 432.0, thumb = 52.0, row = 54.0
+        /// A song with its cover, or with its number alone, and the space between two songs.
+        static let songRow = 66.0, numberRow = 52.0, rowGap = 2.0, field = 46.0
         static let stripCover = 93.0, rollerWidth = 172.0, rollerHeight = 96.0
+        /// Menus: an item for the pointer, the widest line, and the space to the window's edge.
+        static let menuItem = 36.0, menuWidth = 420.0, menuEdge = 8.0
+        /// Scroll bars: at rest, under the pointer, from the card's edge, the shortest, and how far the content fades.
+        static let bar = 6.0, barWide = 10.0, barEdge = 4.0, barLeast = 36.0, fade = 24.0
+        /// The slider: its track, and its thumb at rest, under the pointer and held.
+        static let track = 6.0, knob = 22.0, knobHovered = 24.0, knobHeld = 26.0
     }
     enum Font {
         private static func display(_ size: Double) -> SwiftUI.Font { .system(size: size, weight: .heavy).width(.condensed) }
@@ -33,7 +41,12 @@ enum DS {
     enum Ink {
         static let primary = Color.white, secondary = Color.white.opacity(0.82), tertiary = Color.white.opacity(0.62), off = Color.white.opacity(0.38)
         static let line = Color.white.opacity(0.14), edge = Color.white.opacity(0.22)
-        static let hover = Color.white.opacity(0.13), fill = Color.white.opacity(0.14), fillStrong = Color.white.opacity(0.24), fillPressed = Color.white.opacity(0.36)
+        /// What a control wears at rest. How it answers the pointer is in `Light`.
+        static let fill = Color.white.opacity(0.14), fillFaint = Color.white.opacity(0.07), fillStrong = Color.white.opacity(0.22)
+        /// The opaque ground of what is being dragged: #1E2026 with 8% white over it.
+        static let lifted = Color(.sRGB, red: 48 / 255, green: 50 / 255, blue: 55 / 255)
+        /// Selected text, a tooltip's ground, and a scroll bar at rest and under the pointer.
+        static let selection = Color.white.opacity(0.28), tip = Color.black.opacity(0.88), bar = Color.white.opacity(0.3), barLit = Color.white.opacity(0.45)
         static let lampOff = Color.white.opacity(0.2), waveRest = Color.white.opacity(0.3)
         static let scrim = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 0.55)
         static let stripTop = Color(.sRGB, red: 0x19 / 255, green: 0x1A / 255, blue: 0x1F / 255), stripBottom = Color(.sRGB, red: 0x0B / 255, green: 0x0C / 255, blue: 0x0F / 255)
@@ -41,11 +54,29 @@ enum DS {
         static let ridge = Color(.sRGB, red: 0x4A / 255, green: 0x4C / 255, blue: 0x55 / 255), groove = Color(.sRGB, red: 0x17 / 255, green: 0x18 / 255, blue: 0x1C / 255)
         static let warn = Color(.sRGB, red: 1, green: 0xB0 / 255, blue: 0x20 / 255), error = Color(.sRGB, red: 1, green: 0x6B / 255, blue: 0x6B / 255)
     }
+    /// How strongly the one shape behind a control is lit, in white. States change this number and nothing else.
+    enum Light {
+        static func of(isHovered: Bool, isPressed: Bool, isSelected: Bool, isNow: Bool = false, isBehind: Bool = false) -> Double {
+            let rest = isSelected ? (isBehind ? 0.14 : 0.22) : isNow ? 0.13 : 0
+            if isPressed { return rest == 0 ? 0.14 : rest + 0.08 }
+            return isHovered ? (rest == 0 ? 0.07 : rest + 0.04) : rest
+        }
+        /// A button with a fill of its own.
+        static func tonal(isHovered: Bool, isPressed: Bool) -> Double { isPressed ? 0.3 : isHovered ? 0.22 : 0.14 }
+        /// The accent inside a lit ring.
+        static func ring(isHovered: Bool, isPressed: Bool) -> Double { isPressed ? 0.18 : isHovered ? 0.1 : 0 }
+    }
     enum Motion {
         static let press = Animation.easeOut(duration: 0.09), release = Animation.spring(duration: 0.18)
-        static let hover = Animation.easeOut(duration: 0.12)
+        static let hover = Animation.easeOut(duration: 0.12), hoverOut = Animation.easeOut(duration: 0.2), select = Animation.easeOut(duration: 0.25)
+        /// Dragging: a row is picked up, the others move apart, and it lands.
+        static let lift = Animation.spring(response: 0.3, dampingFraction: 0.8), part = Animation.spring(response: 0.28, dampingFraction: 0.82), land = Animation.spring(response: 0.3, dampingFraction: 0.86)
+        /// Instead of any of these where motion is reduced.
+        static let still = Animation.easeOut(duration: 0.12)
         /// A click can be over in 50 ms. Its look isn't.
         static let shortestPress = Duration.milliseconds(140)
+        /// Seconds that the pointer rests before a tooltip or a submenu, and that a scroll bar stays.
+        static let tipWait = 0.6, submenuWait = 0.15, barStay = 0.8
         static let move = Animation.spring(response: 0.35, dampingFraction: 0.85)
     }
 }
@@ -82,13 +113,15 @@ struct GlassPanel<S: InsettableShape>: ViewModifier {
 struct PieceShape: InsettableShape {
     /// The side that faces the other piece. Nil if all corners are round.
     let inner: Edge?
+    /// The side that faces the menu beside it, if that is open.
+    var beside: Edge?
     var inset = 0.0
     func path(in rect: CGRect) -> Path {
-        func radius(_ sides: Edge...) -> Double { inner.map(sides.contains) ?? true ? max(DS.Radius.piece - inset, 0) : 0 }
+        func radius(_ sides: Edge...) -> Double { inner == nil || [inner, beside].contains { $0.map(sides.contains) ?? false } ? max(DS.Radius.piece - inset, 0) : 0 }
         return UnevenRoundedRectangle(topLeadingRadius: radius(.top, .left), bottomLeadingRadius: radius(.bottom, .left), bottomTrailingRadius: radius(.bottom, .right), topTrailingRadius: radius(.top, .right), style: .continuous)
             .path(in: rect.insetBy(dx: inset, dy: inset))
     }
-    func inset(by amount: CGFloat) -> PieceShape { PieceShape(inner: inner, inset: inset + amount) }
+    func inset(by amount: CGFloat) -> PieceShape { PieceShape(inner: inner, beside: beside, inset: inset + amount) }
 }
 
 extension Edge {

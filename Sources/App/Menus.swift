@@ -75,7 +75,19 @@ struct MenuItems: View {
         }
     }
     /// Their titles say already what is on.
-    private static let renamed: Set<AppCommand> = [.toggleQueue, .toggleAppearance, .mute, .favorite, .fullScreenVisualizer, .miniPlayer]
+    static let renamed: Set<AppCommand> = [.toggleQueue, .toggleAppearance, .mute, .favorite, .fullScreenVisualizer, .miniPlayer]
+}
+
+extension AppModel {
+    /// The same commands for a menu inside the window.
+    func popItems(_ groups: [[AppCommand]]) -> [PopItem] {
+        let context = commandContext
+        return Array(groups.map { group in
+            group.map { command in
+                PopItem(context.title(of: command), shortcut: key(of: command)?.symbol, isDisabled: !context.isAvailable(command), isChecked: context.isActive(command) && !MenuItems.renamed.contains(command)) { [weak self] in self?.perform(command) }
+            }
+        }.joined(separator: [.divider]))
+    }
 }
 
 extension KeyPress {

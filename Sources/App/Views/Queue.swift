@@ -9,88 +9,79 @@ import SwiftUI
 /// lane into the other, so both are one list whose headings stay where they are.
 struct QueueList: View {
     private enum Row: Identifiable {
-        case upNextHead, hint, song(QueueItem, number: Int), restHead
-        var id: Int { switch self { case .upNextHead: -1; case .hint: -2; case .restHead: -3; case .song(let item, _): item.id } }
-        var item: QueueItem? { if case .song(let item, _) = self { item } else { nil } }
+        case historyHead, past(QueueItem), upNextHead, hint, song(QueueItem), restHead, more
+        var id: Int { switch self { case .upNextHead: -1; case .hint: -2; case .restHead: -3; case .more: -5; case .historyHead: -4; case .past(let item): -10 - item.id; case .song(let item): item.id } }
+        var item: QueueItem? { if case .song(let item) = self { item } else { nil } }
     }
     var showsHistory = true
     @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
     @State private var allHistory = false
-    @State private var isTarget = false
     @State private var selected = Set<Int>()
-    @FocusState private var isFocused: Bool
+    /// Counts what was moved, for the word in the footer.
+    @State private var moves = 0
+    @State private var showsMoved = false
 
     var body: some View {
-        let queue = app.player.queue, rows = rows
+        let (rows, fixed) = rows, large = app.settings.choices.largeRows
         VStack(spacing: 0) {
-            List(selection: $selected) {
-                if showsHistory, !queue.history.isEmpty {
-                    header("History", "\(queue.history.count) played", help: allHistory ? "Show only the last song" : "Show what has played") { allHistory.toggle() }.plainRows().selectionDisabled()
-                    ForEach(queue.history.suffix(allHistory ? 100 : 1)) { item in
-                        QueueRow(item: item, number: nil, isSelected: false) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
-                    }.plainRows().selectionDisabled()
+            SongList(rows: rows, fixed: fixed, height: { row in
+                switch row { case .song, .past: DS.Size.songRow + DS.Size.rowGap + (large ? 10 : 0); case .hint, .more: 38; default: 44 }
+            }, isSong: { $0.item != nil }, name: { $0.item.flatMap { app.index[$0.track]?.title } ?? "Song" }, play: { id in if let item = rows.first(where: { $0.id == id })?.item { jump(item) } },
+                     remove: remove, move: move, drop: drop, tracks: { ids in rows.compactMap(\.item).filter { ids.contains($0.id) }.compactMap { app.index[$0.track] } }, selected: $selected) { row, state in
+                switch row {
+                case .historyHead: header("History", "\(app.player.queue.history.count) played", help: allHistory ? "Show only the last song" : "Show what has played") { allHistory.toggle() }
+                case .past(let item): QueueRow(item: item, state: RowState(isQuiet: state.isQuiet)) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
+                case .upNextHead: header("Up next", app.player.queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
+                case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing up next. Play an album or drag songs here." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+                case .restHead: header("\(app.player.queue.rest.count) from \(app.player.queue.source?.name ?? "your queue")", "Clear", help: "Take out everything that is left") { app.change { $0.clear(.rest, position: $1) } }
+                case .more: Text("and \((app.player.queue.rest.count - 200).formatted()) more").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+                case .song(let item): song(item, state)
                 }
-                ForEach(rows) { row in
-                    switch row {
-                    case .upNextHead:
-                        header("Up next", queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
-                            .moveDisabled(true).selectionDisabled()
-                    case .hint: Text("Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(minHeight: 34).padding(.horizontal, 8).moveDisabled(true).selectionDisabled()
-                    case .restHead: header("\(queue.rest.count) from \(queue.source?.name ?? "your queue")", "Clear", help: "Take out everything that is left") { app.change { $0.clear(.rest, position: $1) } }.moveDisabled(true).selectionDisabled()
-                    case .song(let item, let number): song(item, number)
-                    }
-                }
-                .onMove { move($0, $1, rows) }
-                .dropDestination(for: String.self) { words, at in drop(words, at, rows) }
-                .plainRows()
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.never).environment(\.defaultMinListRowHeight, 10)
-            .focused($isFocused)
-            .onDeleteCommand { remove(selected) }
-            .onKeyPress(.return) {
-                guard let first = rows.first(where: { selected.contains($0.id) })?.item else { return .ignored }
-                jump(first)
-                return .handled
-            }
-            .onKeyPress(.escape) { if selected.isEmpty { return .ignored }; selected = []; return .handled }
-            .onChange(of: rows.map(\.id)) { _, now in selected.formIntersection(now) }
+            // The card's edge is that far beside the list.
+            .ownScrollBar(outset: DS.Space.n)
             Rectangle().fill(DS.Ink.line).frame(height: 1)
-            footer.padding(.horizontal, 8).padding(.top, 10)
+            footer.padding(.horizontal, 8).frame(height: 36)
         }
-        .overlay { if isTarget { RoundedRectangle(DS.Radius.row).strokeBorder(DS.Ink.primary, style: StrokeStyle(lineWidth: 2, dash: [8, 6])).allowsHitTesting(false) } }
-        // Beside the rows, such as on the footer, songs go to the end.
-        .dropDestination(for: String.self) { words, _ in drop(words, rows.count, rows) } isTargeted: { isTarget = $0 }
+        .task(id: moves) {
+            guard moves > 0 else { return }
+            withAnimation(DS.Motion.select) { showsMoved = true }
+            guard (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            withAnimation(DS.Motion.select) { showsMoved = false }
+        }
     }
 
-    private var rows: [Row] {
-        let queue = app.player.queue, added = queue.upNext.count
-        var rows = [Row.upNextHead]
+    /// The rows, and how many at the top are not part of the order.
+    private var rows: ([Row], Int) {
+        let queue = app.player.queue
+        var rows: [Row] = []
+        if showsHistory, !queue.history.isEmpty { rows += [.historyHead] + queue.history.suffix(allHistory ? 100 : 1).map { .past($0) } }
+        rows.append(.upNextHead)
         if queue.upNext.isEmpty { rows.append(.hint) }
-        rows += queue.upNext.enumerated().map { .song($1, number: $0 + 1) }
+        let fixed = rows.count
+        rows += queue.upNext.map { .song($0) }
         if !queue.rest.isEmpty { rows.append(.restHead) }
-        rows += queue.rest.prefix(200).enumerated().map { .song($1, number: added + $0 + 1) }
-        return rows
+        rows += queue.rest.prefix(200).map { .song($0) }
+        if queue.rest.count > 200 { rows.append(.more) }
+        return (rows, fixed)
     }
 
-    private func song(_ item: QueueItem, _ number: Int) -> some View {
+    private func song(_ item: QueueItem, _ state: RowState) -> some View {
         // A menu on one of several selected songs is for all of them.
         let all = selected.contains(item.id) ? selected : [item.id], count = all.count
-        return QueueRow(item: item, number: number, isSelected: selected.contains(item.id)) { jump(item) }
-            .swipeActions(edge: .trailing) { Button("Remove", role: .destructive) { remove([item.id]) } }
-            .swipeActions(edge: .leading) { Button("Up Next") { toUpNext([item.id]) } }
-            .contextMenu {
-                if count == 1 { Button("Play Now") { jump(item) } }
-                Button(count == 1 ? "Move to Up Next" : "Move \(count) Songs to Up Next") { toUpNext(all) }
-                Button("Move to End of Queue") { app.change { $0.move(all, to: .rest, position: $1) } }
+        return QueueRow(item: item, state: state) { jump(item) }
+            .popMenu {
+                if count == 1 { PopItem("Play Now") { jump(item) } }
+                PopItem(count == 1 ? "Move to Up Next" : "Move \(count) Songs to Up Next") { toUpNext(all) }
+                PopItem("Move to End of Queue") { app.change { $0.move(all, to: .rest, position: $1) } }
                 if count == 1 {
-                    Button("Stop After This Song") { app.player.edit { queue, _ in queue.stop(after: item.id) }; app.say("Stops after \(app.index[item.track]?.title ?? "this song")") }
-                    if let track = app.index[item.track] { Divider(); SongPlaces(track: track) }
+                    PopItem("Stop After This Song") { app.player.edit { queue, _ in queue.stop(after: item.id) }; app.say("Stops after \(app.index[item.track]?.title ?? "this song")") }
+                    if let track = app.index[item.track] { PopItem.divider; app.places(of: track) }
                 }
-                Divider()
-                Button(count == 1 ? "Remove from Queue" : "Remove \(count) Songs from Queue") { remove(all) }
+                PopItem.divider
+                PopItem(count == 1 ? "Remove from Queue" : "Remove \(count) Songs from Queue") { remove(all) }
             }
-            .accessibilityAction(named: "Remove from Queue") { remove([item.id]) }
-            .accessibilityAction(named: "Move to Up Next") { toUpNext([item.id]) }
     }
 
     // MARK: What can be done
@@ -104,23 +95,20 @@ struct QueueList: View {
     }
 
     /// The lane and the song that a gap between two rows stands for.
-    private func place(_ at: Int, _ rows: [Row]) -> (lane: PlayQueue.Lane, before: Int?) {
-        let rest = rows.firstIndex { $0.id == Row.restHead.id } ?? rows.count
-        let lane = at <= rest ? PlayQueue.Lane.upNext : .rest
-        let next = rows.dropFirst(at).first
+    private func place(_ landing: Landing<Row>, without ids: Set<Int> = []) -> (lane: PlayQueue.Lane, before: Int?) {
+        let isRest = landing.above.contains { $0.id == Row.restHead.id }
         // Below the last one that is shown there may be more.
-        if lane == .rest, next == nil { return (.rest, app.player.queue.rest.dropFirst(200).first?.id) }
-        return (lane, next?.item?.id ?? (lane == .upNext && at <= 1 ? app.player.queue.upNext.first?.id : nil))
+        if isRest, landing.next?.item == nil { return (.rest, app.player.queue.rest.dropFirst(200).first { !ids.contains($0.id) }?.id) }
+        return (isRest ? .rest : .upNext, landing.next?.item?.id)
     }
-    private func move(_ from: IndexSet, _ to: Int, _ rows: [Row]) {
-        let ids = Set(from.filter(rows.indices.contains).compactMap { rows[$0].item?.id }), place = place(to, rows)
-        guard !ids.isEmpty else { return }
+    private func move(_ ids: Set<Int>, _ landing: Landing<Row>) {
+        let place = place(landing, without: ids)
         app.change { $0.move(ids, to: place.lane, before: place.before, position: $1) }
+        moves += 1
     }
-    @discardableResult private func drop(_ words: [String], _ at: Int, _ rows: [Row]) -> Bool {
-        let songs = words.flatMap(SongDrag.read).compactMap { app.index[$0] }, place = place(at, rows)
-        guard !songs.isEmpty else { return false }
-        return app.queue(songs, "the queue") { $0.insert($1, in: place.lane, before: place.before, position: $2) }
+    private func drop(_ songs: [Track], _ landing: Landing<Row>) {
+        let place = place(landing)
+        app.queue(songs, place.lane == .upNext ? "Up Next" : "the queue") { $0.insert($1, in: place.lane, before: place.before, position: $2) }
     }
 
     // MARK: Parts
@@ -135,14 +123,14 @@ struct QueueList: View {
                     HStack(spacing: 6) { Image(systemName: "arrow.uturn.backward"); Text(tookAway ? "Bring back" : "Undo") }.labelStyle().foregroundStyle(DS.Ink.primary).frame(minHeight: 30)
                 }
                 .buttonStyle(PressStyle(kind: .link)).fixedSize().accessibilityLabel(tookAway ? "Bring back" : "Undo")
-                .help(tookAway ? "Bring back the queue from before the last change. The song plays on. (⌘Z)" : "Undo the last change to the queue (⌘Z)")
+                .tip(tookAway ? "Bring back the queue from before the last change. The song plays on. (⌘Z)" : "Undo the last change to the queue (⌘Z)")
                 .transition(.opacity)
             }
             if let action, !detail.isEmpty {
-                Button(action: action) { Text(detail).labelStyle().frame(minHeight: 30) }.buttonStyle(PressStyle(kind: .link)).help(help)
+                Button(action: action) { Text(detail).labelStyle().frame(minHeight: 30) }.buttonStyle(PressStyle(kind: .link)).tip(help)
             } else if !detail.isEmpty { Text(detail).labelStyle().frame(minHeight: 30) }
         }
-        .frame(minHeight: 30).padding(.horizontal, 8).padding(.top, 10)
+        .padding(.horizontal, 8).padding(.top, 10)
     }
 
     private var footer: some View {
@@ -150,35 +138,50 @@ struct QueueList: View {
         TimelineView(.everyMinute) { _ in
             HStack {
                 let left = app.player.queue.secondsLeft(at: app.player.position)
-                Text(left.map { $0 < 60 ? "Last minute" : "\(Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) left" } ?? "Repeats")
+                if app.player.queue.upNext.isEmpty, app.player.queue.rest.isEmpty, app.now.track == nil { Text("Nothing is playing") } else { Text(left.map { $0 < 60 ? "Last minute" : "\(Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) left" } ?? "Repeats") }
                 if let end = app.player.endsAt, app.player.isPlaying { Text("· ends \(end.formatted(date: .omitted, time: .shortened))") }
                 Spacer(minLength: 0)
+                if showsMoved {
+                    Text("Moved.")
+                    Button { app.undo(); showsMoved = false } label: { Text("Undo").foregroundStyle(scheme.accentColor) }.buttonStyle(PressStyle(kind: .link)).accessibilityLabel("Undo the move")
+                }
             }
             .font(DS.Font.number).foregroundStyle(DS.Ink.secondary).lineLimit(1)
         }
     }
 }
 
-private extension View {
-    func plainRows() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets()) }
+extension View {
+    /// The glass card with the queue in it. Songs that are dropped beside the list go to the end of Up next.
+    func queueCard() -> some View { modifier(QueueCard()) }
 }
-
-/// Not a button: a button would keep the mouse to itself, and then the row couldn't be dragged.
-private struct QueueRow: View {
-    let item: QueueItem
-    let number: Int?
-    let isSelected: Bool
-    let play: () -> Void
+private struct QueueCard: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    private let carry = Carry.shared
+    @State private var isOver = false
+    @State private var frame = CGRect.zero
+    func body(content: Content) -> some View {
+        // Also lit while the songs are over the list inside it.
+        let isLit = isOver || (carry.item != nil && carry.isUp && carry.count > 0 && frame.contains(carry.place))
+        content.padding(DS.Space.n).glassPanel()
+            .overlay { RoundedRectangle(DS.Radius.panel).strokeBorder(scheme.accentColor, lineWidth: 2).opacity(isLit ? 1 : 0).animation(DS.Motion.hover, value: isLit).allowsHitTesting(false) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            .takesSongs($isOver) { songs in app.queue(songs, "Up Next") { $0.insert($1, in: .upNext, before: nil, position: $2) } }
+    }
+}
+
+private struct QueueRow: View {
+    let item: QueueItem
+    let state: RowState
+    let play: () -> Void
+    @Environment(AppModel.self) private var app
     @State private var isHovered = false
-    @State private var clicks = 0
-    @State private var isDown = false
     var body: some View {
-        let track = app.index[item.track]
+        let track = app.index[item.track], isLit = isHovered && !state.isQuiet
         HStack(spacing: 12) {
             Group {
-                if isHovered { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else { Text(number.map { String(format: "%02d", $0) } ?? "") }
+                if isLit { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else { Text(state.number.map { String(format: "%02d", $0) } ?? "") }
             }.font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 30, alignment: .leading)
             CoverArt(cover: track?.cover, name: track?.coverName ?? "?", size: .row).frame(width: DS.Size.thumb)
             VStack(alignment: .leading, spacing: 1) {
@@ -186,41 +189,16 @@ private struct QueueRow: View {
                 Text(track?.artist ?? "").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
             }.lineLimit(1)
             Spacer(minLength: 4)
-            if track?.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).help("Apple Music download") }
-            if isHovered, number != nil { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).help("Drag to another place") } else {
+            if track?.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).tip("Apple Music download") }
+            if isLit, state.number != nil { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).tip("Drag to another place") } else {
                 Text(clockText(item.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }
         }
         .foregroundStyle(DS.Ink.primary)
-        .padding(.horizontal, 8).frame(height: app.settings.choices.largeRows ? 72 : 62)
-        .background(RoundedRectangle(DS.Radius.row).fill(isDown ? DS.Ink.fillPressed : isSelected ? DS.Ink.fillStrong : isHovered ? DS.Ink.hover : .clear))
-        .overlay { if isSelected { RoundedRectangle(DS.Radius.row).strokeBorder(scheme.accentColor.opacity(0.7), lineWidth: 1.5) } }
-        .animation(DS.Motion.hover, value: isHovered)
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        // Beside the list's own handling, which selects and drags. With Command or Shift a click only selects.
-        .simultaneousGesture(TapGesture().onEnded {
-            guard (NSApp.currentEvent?.modifierFlags ?? []).isDisjoint(with: [.command, .shift, .control]) else { return }
-            isDown = true
-            clicks += 1
-            play()
-        })
-        .task(id: clicks) {
-            guard isDown else { return }
-            try? await Task.sleep(for: DS.Motion.shortestPress)
-            withAnimation(DS.Motion.release) { isDown = false }
-        }
+        .padding(.horizontal, 8).frame(height: DS.Size.songRow + (app.settings.choices.largeRows ? 10 : 0))
+        .modifier(RowLook(isSelected: state.isSelected, isQuiet: state.isQuiet, isRinged: state.isRinged, isHovered: $isHovered, play: play))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")")
-        .accessibilityAddTraits(.isButton).accessibilityAction(.default, play)
-    }
-}
-
-/// Songs on their way from a list to the queue or a playlist.
-enum SongDrag {
-    static func write(_ ids: [TrackID]) -> String { "singbing:" + ids.map(\.description).joined(separator: ",") }
-    static func read(_ text: String) -> [TrackID] {
-        guard text.hasPrefix("singbing:") else { return [] }
-        return text.dropFirst(9).split(separator: ",").compactMap { UUID(uuidString: String($0)).map { TrackID($0) } }
+        .accessibilityAddTraits(state.isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, play)
     }
 }

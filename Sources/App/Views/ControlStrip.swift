@@ -70,12 +70,12 @@ struct ControlStrip: View {
     @ViewBuilder private var cover: some View {
         Button { app.perform(.showNowPlaying) } label: {
             if let track = app.player.current { CoverArt(cover: track.cover, name: track.coverName, radius: DS.Radius.key) } else {
-                RoundedRectangle(DS.Radius.key).fill(DS.Ink.hover).aspectRatio(1, contentMode: .fit)
+                RoundedRectangle(DS.Radius.key).fill(DS.Ink.fillFaint).aspectRatio(1, contentMode: .fit)
             }
         }
         .overlay { RoundedRectangle(DS.Radius.key).strokeBorder(.white.opacity(coverIsHovered ? 0.7 : 0), lineWidth: 2).allowsHitTesting(false) }
         .onHover { coverIsHovered = $0 }.animation(DS.Motion.hover, value: coverIsHovered)
-        .buttonStyle(PressStyle(shape: AnyShape(RoundedRectangle(DS.Radius.key)))).accessibilityLabel("Now Playing").help("Now Playing")
+        .buttonStyle(PressStyle(kind: .bare, shape: AnyShape(RoundedRectangle(DS.Radius.key)))).accessibilityLabel("Now Playing").tip("Now Playing")
     }
 
     @ViewBuilder private func keys(_ isTight: Bool) -> some View {
@@ -93,15 +93,15 @@ struct ControlStrip: View {
         return HStack(spacing: 0) {
             ModeKey(name: "Shuffle", value: queue.shuffle == .off ? "Off" : queue.shuffle == .albums ? "Albums" : queue.shuffle == .spaced ? "Spaced, artists apart" : "Songs", symbol: "shuffle",
                     isOn: queue.shuffle != .off, kind: queue.shuffle == .albums ? "Albums" : queue.shuffle == .spaced ? "Spaced" : nil) { app.cycleShuffle() }
-                .contextMenu { MenuItems(app: app, groups: [[.shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced]]) }
+                .popMenu { app.popItems([[.shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced]]) }
             ModeKey(name: "Repeat", value: queue.repeatMode == .off ? "Off" : queue.repeatMode == .one ? "This song" : "All", symbol: queue.repeatMode == .one ? "repeat.1" : "repeat",
                     isOn: queue.repeatMode != .off) { app.cycleRepeat() }
-                .contextMenu { MenuItems(app: app, groups: [[.repeatOff, .repeatAll, .repeatOne]]) }
+                .popMenu { app.popItems([[.repeatOff, .repeatAll, .repeatOne]]) }
             ModeKey(name: "Stop after", value: queue.stopPoint == .never ? "Off" : isAlbumStop ? "This album" : "This song", symbol: "arrow.right.to.line",
                     isOn: queue.stopPoint != .never, kind: isAlbumStop ? "Album" : nil) {
                 if queue.stopPoint == .never { app.perform(.stopAfterSong) } else { app.player.edit { queue, _ in queue.stopAfterSong(false) } }
             }
-            .contextMenu { MenuItems(app: app, groups: [[.stopAfterSong, .stopAfterAlbum]]) }
+            .popMenu { app.popItems([[.stopAfterSong, .stopAfterAlbum]]) }
         }
     }
     private var isAlbumStop: Bool { if case .album = app.player.queue.stopPoint { true } else { false } }

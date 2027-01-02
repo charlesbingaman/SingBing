@@ -37,7 +37,7 @@ struct VolumeRoller: View {
         .accessibilityAdjustableAction { roll($0 == .increment ? 0.05 : -0.05) }
         .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
         .pointerStyle(.rowResize)
-        .help("Swipe up or down. Click to mute.")
+        .tip("Swipe up or down. Click to mute.")
     }
 }
 

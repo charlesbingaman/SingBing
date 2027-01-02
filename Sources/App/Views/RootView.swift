@@ -19,22 +19,29 @@ struct RootView: View {
         ZStack {
             layout {
                 if edge == .top || edge == .left { strip(edge) }
-                page(edge)
+                beside(edge)
                 if edge == .bottom || edge == .right { strip(edge) }
             }
             // In a window the color runs to the edge. The black frame belongs to full screen.
             .padding(app.isFullScreen ? gap : 0)
             .animation(isStill ? nil : DS.Motion.move, value: edge)
             overlays
+            CarriedView()
+            PopMenuLayer()
+            TipLayer()
         }
+        .showsLifted()
         .background { GapView(style: app.gap).contentShape(Rectangle()).gesture(WindowDragGesture()) }
         .background(WindowWatcher(app: app))
+        // A click on a song in a window behind others counts, as a click on a button does.
+        .allowsWindowActivationEvents(true)
         .ignoresSafeArea()
         .coordinateSpace(.named("window"))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { app.windowSize = $0 }
         .frame(minWidth: 1080, minHeight: 700)
         .environment(\.scheme, app.now.scheme)
         .environment(\.glassStyle, app.settings.choices.glass)
+        .environment(\.tips, .shared)
         .tint(app.now.scheme.accentColor)
         .onAppear {
             app.openWindow = { window in
@@ -52,12 +59,28 @@ struct RootView: View {
         ControlStrip(edge: edge, isFramed: app.isFullScreen, lights: !app.isFullScreen && (edge == .top || edge == .left))
     }
 
+    /// The page and, while it is open, the customization menu. The menu takes its width from the page and covers nothing.
+    private func beside(_ edge: Edge) -> some View {
+        HStack(spacing: app.settings.choices.gapWidth) {
+            if app.menuIsOpen, app.menuEdge == .left { menu(edge) }
+            page(edge)
+            if app.menuIsOpen, app.menuEdge == .right { menu(edge) }
+        }
+        .animation(isStill ? DS.Motion.still : DS.Motion.move, value: app.menuIsOpen)
+    }
+    private func menu(_ edge: Edge) -> some View {
+        AppearancePanel(makesRoomForLights: !app.isFullScreen && app.menuEdge == .left)
+            .frame(width: app.menuWidth).frame(maxHeight: .infinity)
+            .modifier(MenuSurface(shape: PieceShape(inner: app.isFullScreen ? nil : edge, beside: app.menuEdge.opposite)))
+            .transition(isStill ? .opacity : .move(edge: app.menuEdge == .left ? .leading : .trailing).combined(with: .opacity))
+    }
+
     private func page(_ edge: Edge) -> some View {
         ZStack {
             PageGround()
             if !app.visualizerIsFull {
                 VStack(spacing: DS.Space.l) {
-                    TopBar().padding(.leading, !app.isFullScreen && (edge == .bottom || edge == .right) ? 60 : 0)
+                    TopBar().padding(.leading, !app.isFullScreen && (edge == .bottom || edge == .right) && !(app.menuIsOpen && app.menuEdge == .left) ? 60 : 0)
                     Group {
                         switch app.page {
                         case .nowPlaying: NowPlayingPage()
@@ -65,7 +88,7 @@ struct RootView: View {
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(DS.Space.l)
+                .padding(app.pageWidth < 620 ? DS.Space.n : DS.Space.l)
                 .transition(.opacity)
             } else {
                 // Only here: a double click that is waited for on the whole page makes every button on it answer late.
@@ -73,7 +96,7 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(PieceShape(inner: app.isFullScreen ? nil : edge))
+        .clipShape(PieceShape(inner: app.isFullScreen ? nil : edge, beside: app.menuIsOpen ? app.menuEdge : nil))
         // At the bottom, where it covers neither the way back nor a page's title.
         .overlay(alignment: .bottom) { NoticeView().padding(.bottom, DS.Space.l) }
     }
@@ -83,14 +106,13 @@ struct RootView: View {
     }
 
     @ViewBuilder private var overlays: some View {
-        if let panel = app.panel {
-            if panel != .appearance {
-                Color.black.opacity(0.45).onTapGesture { app.panel = nil }.transition(.opacity)
-            }
+        // The customization menu is no overlay. It stands beside the page.
+        if let panel = app.panel, panel != .appearance {
+            Color.black.opacity(0.45).onTapGesture { app.panel = nil }.transition(.opacity)
             Group {
                 switch panel {
                 case .search: SearchPanel().padding(.top, 140).frame(maxHeight: .infinity, alignment: .top)
-                case .appearance: AppearancePanel().padding(.top, 100).padding(.trailing, 40).padding(.bottom, 40).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                case .appearance: EmptyView()
                 case .shortcuts: ShortcutsPanel()
                 case .addToPlaylist(let songs): AddToPlaylistPanel(songs: songs)
                 case .newPlaylist(let songs): NewPlaylistPanel(songs: songs)
@@ -109,12 +131,20 @@ private struct PageGround: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
         let input = app.living(reduceMotion: isStill), choices = app.settings.choices
-        let isStage = app.page == .nowPlaying && choices.layout == .stage
         // The party layout has the visualizer in a card of its own.
         let isCard = app.page == .nowPlaying && choices.layout == .party
-        if app.visualizerIsFull || (choices.visualizer != nil && (isStage || (choices.visualizerPlace == .behind && !isCard))) {
+        if app.visualizerIsFull || (choices.visualizer != nil && !isCard) {
             Visualizer(input, style: choices.visualizer ?? .halftone, isBehindText: !app.visualizerIsFull) { [levels = app.levels] in levels.now() }
         } else { LivingBackground(input) }
+    }
+}
+
+/// The same dark ground as the strip, so that its choices are read easily beside any color.
+private struct MenuSurface: ViewModifier {
+    let shape: PieceShape
+    func body(content: Content) -> some View {
+        content.background(LinearGradient(colors: [DS.Ink.stripTop, DS.Ink.stripBottom], startPoint: .top, endPoint: .bottom), in: shape)
+            .clipShape(shape).overlay(shape.strokeBorder(DS.Ink.line, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
@@ -217,30 +247,33 @@ private struct NoticeView: View {
             Text(text).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(3)
         }
         .padding(.horizontal, 20).padding(.vertical, 12).fixedSize(horizontal: false, vertical: true)
-        .background(DS.Ink.solid, in: RoundedRectangle(DS.Radius.panel)).overlay(RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.edge, lineWidth: 1))
+        // A capsule as long as it is one line. A larger radius than half the height would leave marks at the sides.
+        .background(DS.Ink.solid, in: Self.shape).overlay(Self.shape.strokeBorder(DS.Ink.edge, lineWidth: 1))
     }
+    private static let shape = SwiftUI.RoundedRectangle(cornerRadius: 21, style: .circular)
 }
 
 private struct TopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     var body: some View {
-        GlassEffectContainer(spacing: 0) {
-            HStack(spacing: 14) {
-                SegmentBar(options: app.settings.choices.pageOrder.map { ($0, $0.title) }, selected: app.page) { page in
+        let isTight = app.pageWidth < 620
+        return GlassEffectContainer(spacing: 0) {
+            HStack(spacing: isTight ? 6 : 14) {
+                SegmentBar(options: app.settings.choices.pageOrder.map { ($0, $0.title) }, selected: app.page, isSmall: isTight) { page in
                     let command: AppCommand = switch page { case .library: .showLibrary; case .playlists: .showPlaylists; case .nowPlaying: .showNowPlaying }
                     app.perform(command)
                 }
-                PillButton(symbol: "magnifyingglass") { app.perform(.commandSearch) }.accessibilityLabel("Search").help("Search and commands (⌘K)")
+                PillButton(symbol: "magnifyingglass") { app.perform(.commandSearch) }.accessibilityLabel("Search").tip("Search and commands (⌘K)")
                 Spacer(minLength: 0)
-                PillButton(title: "Queue", symbol: "list.bullet", isOn: app.queueIsShown) { app.perform(.toggleQueue) }.help("Show or hide the queue (Q)")
-                if app.page == .nowPlaying, app.windowSize.width > 1250 {
+                PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown) { app.perform(.toggleQueue) }.accessibilityLabel("Queue").tip("Show or hide the queue (Q)")
+                if app.page == .nowPlaying, app.roomWidth > 1250 {
                     SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.move) { app.settings.choices.layout = new } }
                         .accessibilityLabel("Layout")
-                } else if let source = app.player.queue.source, app.windowSize.width > 1250 {
+                } else if let source = app.player.queue.source, app.roomWidth > 1250 {
                     PillButton(title: "Playing from \(source.name)") { app.openSource() }.frame(maxWidth: 340).fixedSize(horizontal: true, vertical: false)
                 }
-                PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").help("Appearance (\(app.key(of: .toggleAppearance)?.symbol ?? ""))")
+                PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").tip("Appearance (\(app.key(of: .toggleAppearance)?.symbol ?? ""))")
             }
         }
         .frame(height: DS.Size.topBar)

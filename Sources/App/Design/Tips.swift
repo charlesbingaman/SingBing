@@ -1,0 +1,139 @@
+import AppKit
+import SwiftUI
+
+/// The words that come when the pointer rests on a control. One for each window that draws its own.
+@MainActor @Observable final class Tips {
+    static let shared = Tips()
+
+    struct Tip: Equatable {
+        let words: String
+        let shortcut: String?
+        /// The control, in the window's frame.
+        var frame: CGRect
+    }
+    private(set) var shown: Tip?
+    @ObservationIgnored private var current: (id: UUID, tip: Tip, pointer: CGPoint)?
+    /// It was seen or the control was pressed. It comes again only after the pointer was elsewhere.
+    @ObservationIgnored private var isSpent = false
+    @ObservationIgnored private var moved = ContinuousClock.now
+    @ObservationIgnored private var wait: Task<Void, Never>?
+    @ObservationIgnored private var monitor: Any?
+
+    func hover(_ id: UUID, _ tip: Tip, at pointer: CGPoint) {
+        if let now = current, now.id == id {
+            current?.tip = tip
+            // A hand is never quite still.
+            guard abs(pointer.x - now.pointer.x) + abs(pointer.y - now.pointer.y) > 2 else { return }
+            current?.pointer = pointer
+            moved = .now
+            if shown != nil { spend() }
+            return
+        }
+        // Of two that lie in each other the inner one speaks.
+        if let now = current, now.tip.frame.contains(pointer), now.tip.frame.width * now.tip.frame.height < tip.frame.width * tip.frame.height { return }
+        stop()
+        current = (id, tip, pointer)
+        (moved, isSpent) = (.now, false)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
+            MainActor.assumeIsolated { self?.spend() }
+            return event
+        }
+        wait = Task { [weak self] in
+            while let self, !self.isSpent, !Task.isCancelled {
+                let end = self.moved + .seconds(DS.Motion.tipWait)
+                if ContinuousClock.now < end { try? await Task.sleep(until: end, clock: .continuous); continue }
+                withAnimation(DS.Motion.hover) { self.shown = self.current?.tip }
+                return
+            }
+        }
+    }
+    func leave(_ id: UUID) { if current?.id == id { stop() } }
+    func stop() {
+        wait?.cancel()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        current = nil
+        hide()
+    }
+    private func spend() { isSpent = true; wait?.cancel(); hide() }
+    private func hide() { if shown != nil { withAnimation(DS.Motion.hover) { shown = nil } } }
+
+    /// "Search (⌘K)" in two parts. Brackets with words in them stay where they are.
+    nonisolated static func split(_ text: String) -> (words: String, shortcut: String?) {
+        guard text.hasSuffix(")"), let open = text.range(of: " (", options: .backwards) else { return (text, nil) }
+        let key = text[open.upperBound...].dropLast()
+        guard key.count <= 5, !key.contains(" ") else { return (text, nil) }
+        return (String(text[..<open.lowerBound]), key.isEmpty ? nil : String(key))
+    }
+}
+
+extension EnvironmentValues {
+    /// Nil in the windows that look as the Mac does. There a tip is the Mac's own.
+    @Entry var tips: Tips?
+}
+
+extension View {
+    /// Words for a control when the pointer rests on it, and a hint for VoiceOver. A shortcut may also stand at the end in brackets.
+    func tip(_ text: String, shortcut: String? = nil) -> some View { modifier(Tipped(text: text, shortcut: shortcut)) }
+}
+
+private struct Tipped: ViewModifier {
+    /// Not state that is drawn, so that the pointer builds nothing anew.
+    @MainActor final class Spot { var size = CGSize.zero, inside = CGPoint.zero }
+    let text: String
+    let shortcut: String?
+    @Environment(\.tips) private var tips
+    @State private var id = UUID()
+    @State private var spot = Spot()
+    func body(content: Content) -> some View {
+        if let tips {
+            content
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { spot.size = $0 }
+                .onContinuousHover(coordinateSpace: .global) { phase in
+                    guard case .active(let point) = phase, !text.isEmpty else { return tips.leave(id) }
+                    let (words, key) = Tips.split(text)
+                    tips.hover(id, .init(words: words, shortcut: shortcut ?? key, frame: CGRect(origin: CGPoint(x: point.x - spot.inside.x, y: point.y - spot.inside.y), size: spot.size)), at: point)
+                }
+                // Further in, so that it knows its place before the other asks.
+                .onContinuousHover(coordinateSpace: .local) { if case .active(let point) = $0 { spot.inside = point } }
+                .onDisappear { tips.leave(id) }
+                .accessibilityHint(text)
+        } else { content.help(text) }
+    }
+}
+
+/// The tip of the control under the pointer, above everything else in the window.
+struct TipLayer: View {
+    var tips = Tips.shared
+    var body: some View {
+        UnderControl(frame: tips.shown?.frame ?? .zero) {
+            if let tip = tips.shown {
+                HStack(spacing: DS.Space.s) {
+                    Text(tip.words).foregroundStyle(DS.Ink.primary).lineLimit(3)
+                    if let key = tip.shortcut { Text(key).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).fixedSize() }
+                }
+                .font(DS.Font.small).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(DS.Ink.tip, in: RoundedRectangle(DS.Radius.item)).overlay(RoundedRectangle(DS.Radius.item).strokeBorder(DS.Ink.line, lineWidth: 1))
+                .transition(.opacity)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// Centered 8 points below the control, or above it where the window ends.
+private struct UnderControl: Layout {
+    let frame: CGRect
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let gap = DS.Space.s
+        for view in subviews {
+            let most = ProposedViewSize(width: min(DS.Size.menuWidth, bounds.width - gap * 2), height: nil), size = view.sizeThatFits(most)
+            var y = frame.maxY + gap
+            if y + size.height > bounds.height - gap { y = frame.minY - gap - size.height }
+            let x = min(max(frame.midX - size.width / 2, gap), max(bounds.width - gap - size.width, gap))
+            view.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + max(y, gap)), proposal: ProposedViewSize(size))
+        }
+    }
+}
