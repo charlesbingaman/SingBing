@@ -98,6 +98,16 @@ public actor Lookups: SongInfoSource {
         }
     }
 
+    /// The cover at an address from Apple's catalog.
+    public func cover(at address: URL) async -> Data? {
+        let web = web
+        return await answer(["apple cover", address.absoluteString], [.appleMusic], keepFound: false) {
+            let data = try await web.get(.appleMusic, at: address)
+            guard (try? ArtworkCheck.facts(data)) != nil else { throw WebError.failed }
+            return data
+        }
+    }
+
     /// Only fills in what the file leaves open. It never replaces a tag.
     public func correction(for track: Track) async -> Correction? {
         guard let album = await found(track) else { return nil }

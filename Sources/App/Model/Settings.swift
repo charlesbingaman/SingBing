@@ -66,6 +66,8 @@ struct Choices: Codable, Equatable {
     var isLeveling = false
     // Library and lookups
     var services = Set(WebService.allCases)
+    /// The services there were when this was saved. One that is new since then starts switched on.
+    private var knownServices = Set(WebService.allCases)
     /// Folders, from the music folder on, that are left out.
     var skippedPaths: Set<String> = []
 
@@ -85,6 +87,8 @@ struct Choices: Codable, Equatable {
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
         take(.albumView, \.albumView); take(.tileWidth, \.tileWidth); take(.isLeveling, \.isLeveling); take(.services, \.services); take(.skippedPaths, \.skippedPaths)
         take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.keys, \.keys); take(.startPage, \.startPage); take(.origin, \.origin)
+        let known = (try? c.decode(Set<WebService>.self, forKey: .knownServices)) ?? [.musicBrainz, .coverArtArchive, .lrclib, .wikipedia]
+        services.formUnion(knownServices.subtracting(known))
         volumeTravel = min(max(volumeTravel, 0.5), 2)
         if Set(pageOrder) != Set(Page.allCases) || pageOrder.count != Page.allCases.count { pageOrder = Page.allCases }
         energy = min(max(energy, 0), 1)

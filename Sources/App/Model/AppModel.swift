@@ -68,13 +68,14 @@ import UniformTypeIdentifiers
         library = try Library(storage: storage)
         covers = Covers(library.covers)
         let index = index
-        player = Player(source: folder, storage: storage, protected: isDemo ? nil : CatalogPlayer(engine: AppleCatalog(storage: storage)) { $0.track }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        let catalog = isDemo ? nil : AppleCatalog(storage: storage)
+        player = Player(source: folder, storage: storage, protected: catalog.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
         browser = Browser(library, origin: settings.choices.origin)
         levels = Levels(player)
-        filler = InfoFiller(library: library, lookups: lookups)
+        filler = InfoFiller(library: library, lookups: lookups, apple: { track in await catalog?.artwork(for: track, size: 1200) })
         folderStatus = folder.status
         now = NowModel(self)
         player.isLeveling = settings.choices.isLeveling
@@ -104,6 +105,12 @@ import UniformTypeIdentifiers
         tasks.append(Task { [weak self, settings] in
             for await services in Self.changes({ settings.choices.services }) where self?.isDemo == false { await self?.lookups.use(services); await self?.filler.start() }
         })
+        // macOS asks when the first Apple Music song plays. From then on its catalog has covers, too.
+        if !isDemo, !AppleCatalog.isAllowed {
+            tasks.append(Task { [player, filler] in
+                for await isWithApple in Observations({ player.isWithApple }) where isWithApple && AppleCatalog.isAllowed { return await filler.startOver() }
+            })
+        }
         tasks.append(Task { [browser, settings] in
             for await origin in Self.changes({ settings.choices.origin }) { browser.origin = origin }
         })

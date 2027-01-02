@@ -10,6 +10,8 @@ import SongInfo
 actor InfoFiller {
     private let library: Library, lookups: Lookups, power: any PowerSensing
     private let pause: @Sendable (Double) async -> Void
+    /// Where Apple's catalog has the cover of a downloaded song's album.
+    private let apple: (@Sendable (Track) async -> URL?)?
     private var run: Task<Void, Never>?
     /// Albums without a cover that were not asked for yet.
     private var open: [AlbumID: [Track]] = [:]
@@ -21,8 +23,9 @@ actor InfoFiller {
     /// Found and not written yet, and the albums whose answer it is.
     private var batch: [TrackID: Correction] = [:], done: [AlbumID] = [], written = ContinuousClock.now
 
-    init(library: Library, lookups: Lookups, power: any PowerSensing = MacPower(), pause: @escaping @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }) {
-        (self.library, self.lookups, self.power, self.pause) = (library, lookups, power, pause)
+    init(library: Library, lookups: Lookups, power: any PowerSensing = MacPower(),
+         pause: @escaping @Sendable (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }, apple: (@Sendable (Track) async -> URL?)? = nil) {
+        (self.library, self.lookups, self.power, self.apple, self.pause) = (library, lookups, power, apple, pause)
     }
 
     func start() {
@@ -34,6 +37,19 @@ actor InfoFiller {
     }
 
     func stop() { run?.cancel() }
+
+    /// Once more from the beginning, for when there is a new place to look.
+    func startOver() async {
+        run?.cancel()
+        await run?.value
+        start()
+    }
+
+    private func cover(of songs: [Track], _ first: Track) async -> Data? {
+        if let apple, let song = songs.first(where: { $0.access == .protected }), await lookups.services.contains(.appleMusic),
+           let address = await apple(song), let data = await lookups.cover(at: address) { return data }
+        return await lookups.cover(for: first)
+    }
 
     /// Returns once the cover was looked for, found or not. Ends early if the task is cancelled, such as when the album scrolls away.
     func look(for id: AlbumID) async {
@@ -79,7 +95,7 @@ actor InfoFiller {
                 continue
             }
             guard let id = seen ?? open.keys.first, let songs = open[id], let first = songs.first else { break }
-            let data = await lookups.cover(for: first)
+            let data = await cover(of: songs, first)
             // No answer is not the same as no cover: the service is busy or the network is away.
             if data == nil, let seconds = await lookups.rest(of: [.musicBrainz, .coverArtArchive]) {
                 await write()

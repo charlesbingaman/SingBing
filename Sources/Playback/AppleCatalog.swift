@@ -50,7 +50,7 @@ import Shared
     /// it, as when the album isn't there. A cover of another album that has the song doesn't count. For many albums,
     /// ask for one after the other: Apple stops answering when it is asked too fast.
     public func artwork(for track: Shared.Track, size: Int) async -> URL? {
-        guard Self.mayAsk, MusicAuthorization.currentStatus == .authorized, let found = try? await match(track),
+        guard Self.isAllowed, let found = try? await match(track),
               CatalogMatch.isSameAlbum(found, track) else { return nil }
         return songs[found.id]?.artwork?.url(width: size, height: size)
     }
@@ -127,6 +127,9 @@ import Shared
         player.stop()
         (isLoaded, current, next, watches) = (false, nil, nil, [])
     }
+
+    /// Whether macOS's permission is there already. Never asks for it.
+    public static var isAllowed: Bool { mayAsk && MusicAuthorization.currentStatus == .authorized }
 
     /// Without this text macOS would end the app instead of asking.
     private static var mayAsk: Bool { Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") != nil }

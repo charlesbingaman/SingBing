@@ -35,4 +35,4 @@ The design is in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Services
 
-If they are switched on in Settings, covers, song info, lyrics and texts come from MusicBrainz, the Cover Art Archive, LRCLIB and Wikipedia. Only names and the length of a song are sent.
+If they are switched on in Settings, covers, song info, lyrics and texts come from MusicBrainz, the Cover Art Archive, LRCLIB and Wikipedia, and covers for Apple Music albums from Apple. Only names and the length of a song are sent.

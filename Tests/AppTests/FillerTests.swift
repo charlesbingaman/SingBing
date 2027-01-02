@@ -26,11 +26,16 @@ import Testing
         func changes() -> AsyncStream<Void> { AsyncStream { _ in } }
     }
 
-    private func library() async throws -> (Library, Storage) {
+    private func library(withDownload: Bool = false) async throws -> (Library, Storage) {
         let base = FileManager.default.temporaryDirectory.appending(path: "SingBing filler " + UUID().uuidString, directoryHint: .isDirectory)
         let music = base.appending(path: "Music", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
         try await Demo.makeLibrary(in: music)
+        if withDownload { // An empty file with that ending, as the demo has none.
+            let locked = music.appending(path: "Apple Music/Mirela Stone/Undertow", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: locked.appending(path: "01 Breakwater.m4p"))
+        }
         let storage = try Storage(root: base.appending(path: "App", directoryHint: .isDirectory), neverInside: [music])
         let library = try Library(storage: storage)
         try await library.use(folder: music)
@@ -71,6 +76,33 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
         #expect(web.asked.count == first)
         await filler.stop()
+    }
+
+    /// Only downloads are looked up at Apple. The others never ask it.
+    @Test func applesCoversAreOnlyForDownloads() async throws {
+        let (library, storage) = try await library(withDownload: true)
+        let web = BusyWeb(), asked = Mutex<[Track]>([])
+        web.isBusy.withLock { $0 = false }
+        let missing = try await library.tracks().filter { $0.cover == nil && !$0.album.isEmpty && !$0.shownAlbumArtist.isEmpty && $0.access != .unsupported }
+        let filler = InfoFiller(library: library, lookups: Lookups(web: web, storage: storage), power: Plugged(), apple: { track in
+            asked.withLock { $0.append(track) }
+            return nil
+        })
+        await filler.start()
+        for album in Set(missing.map(\.albumID)) { await filler.look(for: album) }
+        #expect(asked.withLock { $0 }.allSatisfy { $0.access == .protected })
+        #expect(asked.withLock { $0.count } == 1)
+        #expect(!web.asked.isEmpty, "What Apple doesn't have is looked for elsewhere")
+        await filler.stop()
+    }
+
+    /// Settings from before a service existed have it switched on. One that was switched off stays off.
+    @Test func aNewServiceStartsSwitchedOn() throws {
+        let old = try JSONDecoder().decode(Choices.self, from: Data(#"{"services":["musicBrainz","lrclib"]}"#.utf8))
+        #expect(old.services == [.musicBrainz, .lrclib, .appleMusic])
+        var choices = Choices()
+        choices.services.remove(.appleMusic)
+        #expect(try JSONDecoder().decode(Choices.self, from: JSONEncoder().encode(choices)).services == choices.services)
     }
 
     @Test func energyChoosesWhatMoves() {

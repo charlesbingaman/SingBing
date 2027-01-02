@@ -395,7 +395,7 @@ private struct LookupsPane: View {
                 }
             }
         } footer: {
-            Text("These services are free and need no account. To find something, SingBing sends them names from your music, such as the artist, album and title. It never sends sound or files.")
+            Text("These services cost nothing. Apple Music uses the subscription you have. To find something, SingBing sends them names from your music, such as the artist, album and title. It never sends sound or files.")
         }
         SwiftUI.Section {
             LabeledContent("Lyrics, credits and texts found so far") {
@@ -418,6 +418,7 @@ private struct LookupsPane: View {
         case .coverArtArchive: ("Cover Art Archive", "Missing covers")
         case .lrclib: ("LRCLIB", "Lyrics")
         case .wikipedia: ("Wikipedia", "Texts about albums and artists")
+        case .appleMusic: ("Apple Music", "Covers for your Apple Music albums")
         }
     }
 }
