@@ -11,10 +11,10 @@ public struct CatalogSong: Codable, Hashable, Sendable {
 }
 
 /// Picks the catalog's song for a download. A wrong song is worse than none, so title, artist and length all have to fit.
-enum CatalogMatch {
+public enum CatalogMatch {
     static func term(_ track: Track) -> String { "\(track.title) \(isNobody(track.artist) ? track.album : track.artist)".replacingOccurrences(of: "_", with: " ") }
 
-    static func best(_ songs: [CatalogSong], for track: Track) -> CatalogSong? {
+    public static func best(_ songs: [CatalogSong], for track: Track) -> CatalogSong? {
         songs.enumerated().compactMap { place, song in score(song, track).map { (song, $0, place) } }
             .min { ($0.1, $0.2) < ($1.1, $1.2) }?.0
     }

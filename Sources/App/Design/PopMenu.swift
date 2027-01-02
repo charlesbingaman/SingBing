@@ -178,7 +178,7 @@ private struct PopMenuOpener: ViewModifier {
             .overlay { if let light { MenuLight(radius: light).environment(\.menuIsOpen, isOpen) } }
             .overlay { RightClicks { PopMenu.shared.open(items(), at: CGRect(origin: $0, size: .zero), from: id, in: home) }.accessibilityHidden(true) }
             // Before the button's own tap, or lifting the finger would also press the button.
-            .highPriorityGesture(LongPressGesture(minimumDuration: 0.5, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global, inputKinds: .directTouch)).onChanged { value in
+            .highPriorityGesture(LongPressGesture(minimumDuration: light == DS.Radius.row ? DS.Motion.holdRow : DS.Motion.hold, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global, inputKinds: .directTouch)).onChanged { value in
                 guard case .second(true, let touch?) = value, PopMenu.shared.owner != id else { return }
                 PopMenu.shared.open(items(), at: CGRect(origin: touch.startLocation, size: .zero), from: id, isTouch: true, in: home)
             })

@@ -37,6 +37,8 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
     let drop: ([Track], Landing<Row>) -> Void
     /// What lifted rows bring to another place, such as a playlist in the side menu. Nil if they can't go elsewhere.
     var tracks: ((Set<Row.ID>) -> [Track])?
+    /// Everything that Command+A means, if the list shows only a part of it.
+    var all: (() -> Set<Row.ID>)?
     @Binding var selected: Set<Row.ID>
     @ViewBuilder let content: (Row, RowState) -> Content
 
@@ -109,13 +111,13 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
                     vacated = songs.firstIndex { selected.contains($0.id) }
                     remove(selected)
                 }
-                .onCommand(#selector(NSResponder.selectAll(_:))) { selected = Set(songs.map(\.id)) }
+                .onCommand(#selector(NSResponder.selectAll(_:))) { selected = all?() ?? Set(songs.map(\.id)) }
         }
         .onChange(of: isFocused) { _, isOn in ListFocus.shared.isOn = isOn }
         .onChange(of: ListFocus.shared.taken) { isFocused = false }
         .onDisappear { if isFocused { ListFocus.shared.isOn = false }; if hand.isFollowing { Carry.shared.began = nil; Carry.shared.letGo() }; hand.letGo() }
         .onChange(of: rows.map(\.id)) { _, now in
-            selected.formIntersection(now)
+            selected.formIntersection(all?() ?? Set(now))
             // The order has changed: what was lifted is a row again, in the same place on the screen.
             if hand.isLanding { finish() }
         }
@@ -149,7 +151,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
     }
     /// A finger scrolls. It lifts a song once it has rested on it.
     private var hold: some Gesture {
-        LongPressGesture(minimumDuration: 0.25, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: space, inputKinds: .directTouch))
+        LongPressGesture(minimumDuration: DS.Motion.holdLift, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: space, inputKinds: .directTouch))
             .onChanged { if case .second(true, let drag?) = $0 { hand.isTouch = true; pull(from: drag.startLocation, to: drag.location) } }.onEnded { _ in release(); hand.isTouch = false }
     }
 

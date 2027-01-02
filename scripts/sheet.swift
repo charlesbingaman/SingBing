@@ -161,7 +161,8 @@ func focused(_ wanted: [(String, Piece?)], inMenu: Bool = false) -> [Cell] {
         let box = frame(now as! AXUIElement)
         let words = (value(now as! AXUIElement, "AXDescription") as? String ?? "") + " \(box.integral)"
         if met.last != words { met.append(words) }
-        guard let at = left.firstIndex(where: { abs($0.1.box.midX - box.midX) < 5 && abs($0.1.box.midY - box.midY) < 5 && abs($0.1.box.width - box.width) < 12 }) else { continue }
+        // The ring counts as part of the control: up to 8 points more on each side.
+        guard let at = left.firstIndex(where: { abs($0.1.box.midX - box.midX) < 5 && abs($0.1.box.midY - box.midY) < 5 && abs($0.1.box.width - box.width) < 20 }) else { continue }
         wait(0.15)
         cells[left[at].0] = cell(left[at].0, left[at].1.box.insetBy(dx: -14, dy: -14)).0
         left.remove(at: at)

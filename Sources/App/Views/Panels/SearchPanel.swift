@@ -199,19 +199,19 @@ struct SearchPanel: View {
             } end: {
                 SourceSign(track: track)
                 Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
-            }
+            }.popMenu { menu(row) }
         case .album(let album):
             PanelRow(title: album.title, detail: album.artist, isSelected: isSelected, action: action) {
                 CoverArt(cover: album.cover, name: album.coverName, size: .row)
-            } end: { Text(album.year.map(String.init) ?? "").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
+            } end: { Text(album.year.map(String.init) ?? "").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }.popMenu { menu(row) }
         case .artist(let one), .genre(let one), .composer(let one):
             PanelRow(title: one.name, detail: Self.count(one.albumCount, "album") + " · " + Self.count(one.trackCount, "song"), isSelected: isSelected, action: action) {
                 CoverArt(cover: one.cover, name: one.name, size: .row)
-            } end: { EmptyView() }
+            } end: { EmptyView() }.popMenu { menu(row) }
         case .playlist(let list):
             PanelRow(title: list.name, detail: Self.count(list.trackCount, "song"), isSelected: isSelected, action: action) {
                 CoverArt(cover: list.covers.first, name: list.name, size: .row)
-            } end: { EmptyView() }
+            } end: { EmptyView() }.popMenu { menu(row) }
         case .hit(let hit): AppleHitRow(hit: hit, isSelected: isSelected, action: action)
         case .all(let words):
             Button(action: action) {
@@ -388,7 +388,7 @@ struct SearchPanel: View {
         Task { [app] in
             guard let (songs, source) = await app.songs(in: place), !songs.isEmpty else { return app.say("There are no songs here.") }
             switch use {
-            case .play: app.play(songs, from: source, at: 0)
+            case .play: app.play(songs, from: source)
             case .next: app.playNext(songs)
             case .last: app.playLast(songs)
             }
@@ -412,6 +412,19 @@ struct SearchPanel: View {
         close()
         app.apple.use(hit, .play)
         return true
+    }
+
+    /// The right-click menu of something in the library.
+    @PopItems private func menu(_ row: Row) -> [PopItem] {
+        PopItem("Play") { run(row, .play) }
+        PopItem("Add to Up Next") { run(row, .next) }
+        PopItem("Add to Queue") { run(row, .last) }
+        PopItem.divider
+        if case .song(let track) = row {
+            app.places(of: track)
+        } else if let place = place(row) {
+            PopItem("Show") { close(); app.open(place) }
+        }
     }
 
     /// Return on a dimmed command says why it does nothing.

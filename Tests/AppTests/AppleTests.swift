@@ -77,13 +77,17 @@ import Testing
         return CatalogListPage(list: list, songs: (0..<20).map { Self.song($0 % 9, album: $0 / 9 + 1) })
     }
     func know(_ songs: [TrackID: CatalogSong]) { known.merge(songs) { $1 } }
+    func known(_ track: TrackID) -> CatalogSong? { known[track] }
 
     // The player's half
     var onChange: (@MainActor () -> Void)?
     var heard: String?
     var seconds = 0.0
     var isPlaying = false
-    func find(_ track: Track) async throws -> CatalogSong? { known[track.id] }
+    var isAsking: Bool { false }
+    var isReady: Bool { true }
+    var fault: CatalogFault?
+    func find(_ track: Track) async throws -> CatalogSong? { if let fault { throw fault }; return known[track.id] }
     func load(_ song: CatalogSong, at seconds: Double) async throws -> String { (heard, self.seconds) = (song.id, seconds); return song.id }
     func follow(with song: CatalogSong?) async throws -> String? { song?.id }
     func play() async throws { isPlaying = true; onChange?() }
@@ -191,6 +195,47 @@ extension OneApp {
         // It isn't in the library.
         #expect(try await app.library.tracks().count == 76)
         #expect(try await app.library.search("Tall Grass").tracks.isEmpty)
+    }
+
+    /// Own songs and streamed ones in one queue, and the internet goes away.
+    @Test func aMixedQueueWithoutTheInternet() async throws {
+        let (app, pretend) = try await make(), apple: AppleMusic = app.apple
+        let own = try await app.library.tracks(sort: .title), streams = await apple.takeIn([PretendApple.song(0), PretendApple.song(1)])
+        app.play(streams + own.prefix(2), from: QueueSource(kind: .songs, name: "Songs"))
+        try await until("the sound") { pretend.isPlaying }
+        pretend.fault = .offline
+        app.player.next()
+        try await until("the own song") { app.player.current?.id == own[0].id }
+        app.player.pause()
+        try await until("the notice") { app.notice?.text == "Apple Music needs the internet. Playing the next song on this Mac." }
+        // With nothing else to play, it waits and can be tried again.
+        app.play(streams, from: QueueSource(kind: .songs, name: "Songs"))
+        try await until("the stop") { !app.player.isPlaying && app.notice?.action?.title == "Try Again" }
+        #expect(app.player.current?.id == streams[0].id && app.notice?.text == "Apple Music needs the internet.")
+        pretend.fault = nil
+        app.pressNotice()
+        try await until("the sound") { pretend.isPlaying && app.player.isPlaying && app.player.current?.id == streams[0].id }
+        app.player.pause()
+    }
+
+    /// Its album isn't in the library, so it leads to Apple's page, and back to where the page was left.
+    @Test func aStreamedSongLeadsToItsPages() async throws {
+        let (app, _) = try await make(), apple: AppleMusic = app.apple
+        let one = try #require(await apple.takeIn([PretendApple.song(0)]).first)
+        app.play([one], from: QueueSource(kind: .album, name: one.album, key: one.albumID.value))
+        app.player.pause()
+        try await until("the song") { app.now.track?.id == one.id }
+        #expect(app.now.hasAlbumPage && app.now.hasArtistPage && !app.now.albumIsHere && app.commandContext.hasAlbum)
+        app.perform(.goToAlbum)
+        try await until("the album") { if case .apple(.album(let album)) = app.browser.place { album.title == one.album } else { false } }
+        app.perform(.goToArtist)
+        try await until("the artist") { if case .apple(.artist(let artist)) = app.browser.place { artist.name == one.artist } else { false } }
+        // What was played from a page of Apple Music leads back to it.
+        apple.play((0..<3).map { PretendApple.song($0) }, at: 0, from: AppleMusic.source(PretendApple.list(2)))
+        try await until("the playlist") { app.player.queue.source?.name == PretendApple.list(2).name }
+        app.player.pause()
+        guard case .apple(.list(let list))? = app.playingFrom else { Issue.record("\(String(describing: app.playingFrom))"); return }
+        #expect(list.id == PretendApple.list(2).id)
     }
 
     @Test func queueing() async throws {

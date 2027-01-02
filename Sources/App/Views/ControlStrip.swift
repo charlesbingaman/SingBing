@@ -98,6 +98,7 @@ struct ControlStrip: View {
         .onHover { coverIsHovered = $0 }.animation(DS.Motion.hover, value: coverIsHovered)
         // Without a cover there is no picture that could answer the press, so the empty place lights up.
         .buttonStyle(PressStyle(kind: app.player.current == nil ? .quiet : .bare, shape: AnyShape(RoundedRectangle(radius)))).accessibilityLabel("Now Playing").tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
+        .popMenu(light: radius) { if let track = app.player.current { app.places(of: track) } }
     }
 
     private func modes(_ can: CommandContext) -> some View {
@@ -112,7 +113,7 @@ struct ControlStrip: View {
             // "This song", "This album" or the name of a later one.
             let stop = app.stopText.map { $0.hasPrefix("After ") ? String($0.dropFirst(6)) : $0 }
             ModeKey(name: "Stop after", value: stop ?? "Off", symbol: "arrow.right.to.line", isOn: stop != nil,
-                    kind: app.stopText == "This song" ? nil : app.stopText == "This album" ? "Album" : "Later") {
+                    kind: app.stopText == "This song" ? nil : app.stopText == "This album" ? "Album" : "Later", shortcut: app.key(of: .stopAfterSong)?.symbol) {
                 if stop == nil { app.perform(.stopAfterSong) } else { app.clearStop() }
             }
             .unavailable(stop == nil && !can.isAvailable(.stopAfterSong))
@@ -139,7 +140,7 @@ private struct EqualizerKey: View {
     var body: some View {
         let desk = app.equalizer, now = desk.control.equalizer
         let isLit = now.isOn && !desk.isLocked && (now.level != 0 || !now.muted.isEmpty || !now.solo.isEmpty || Equalizer.Part.allCases.flatMap(now.bands(of:)).contains { $0.isOn && ($0.gain != 0 || $0.kind.isCut) })
-        ModeKey(name: "EQ", value: desk.isLocked ? "Not for Apple Music songs" : !now.isOn ? "Off" : isLit ? "On" : "Flat", symbol: "slider.vertical.3", isOn: isLit, isCrossed: desk.isLocked, height: height) { app.perform(.equalizer) }
+        ModeKey(name: "EQ", value: desk.isLocked ? "Not for Apple Music songs" : !now.isOn ? "Off" : isLit ? "On" : "Flat", symbol: "slider.vertical.3", isOn: isLit, isCrossed: desk.isLocked, height: height, shortcut: app.key(of: .equalizer)?.symbol) { app.perform(.equalizer) }
             .environment(\.scheme, desk.isMono ? scheme.withoutColor : scheme).environment(\.glows, !desk.isMono)
             .popMenu { app.popItems([[.equalizer, .equalizerMono]]) }
     }
@@ -178,7 +179,7 @@ struct TransportKeys: View {
         }
     }
     @ViewBuilder private func key(_ kind: OutlineKey.Kind, _ command: AppCommand) -> some View {
-        let key = OutlineKey(kind: kind, isUpright: isUpright, isTight: isTight) { app.perform(command) }.unavailable(!can.isAvailable(command))
+        let key = OutlineKey(kind: kind, isUpright: isUpright, isTight: isTight, shortcut: app.key(of: command)?.symbol) { app.perform(command) }.unavailable(!can.isAvailable(command))
         if isMini { key.scaleEffect(0.55).frame(width: command == .playPause ? 70 : 47, height: DS.Size.touch) } else { key }
     }
 }

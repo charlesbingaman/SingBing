@@ -296,6 +296,8 @@ import Shared
         if !isMoving, isWhole { link.isPaused = true }
     }
     @ObservationIgnored private var springsMove = false
+    /// The drawing goes on while music plays. The first sound comes a moment after Play, and until then nothing would move.
+    @ObservationIgnored var isPlaying = false { didSet { if isPlaying != oldValue { wake() } } }
 
     /// Everything up to this moment. Also for tests, which have no screen.
     /// - Returns: false when nothing moves any more.
@@ -318,7 +320,7 @@ import Shared
         for (mark, start) in nudges {
             if start == nil { nudges[mark] = .some(now) } else if let start, now - start >= Nudge.seconds { nudges[mark] = nil }
         }
-        return !nudges.isEmpty || !isLocked && hears || springsMove || blend != end || held != nil || !numbers.clipping.isEmpty
+        return !nudges.isEmpty || !isLocked && (hears || isPlaying) || springsMove || blend != end || held != nil || !numbers.clipping.isEmpty
     }
 
     /// - Returns: whether any is still on its way.

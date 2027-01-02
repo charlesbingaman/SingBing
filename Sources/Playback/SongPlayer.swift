@@ -38,6 +38,8 @@ public enum PlayerEvent: Sendable, Equatable {
     /// It ended and nothing was lined up.
     case ended(Int)
     case failed(Int, String)
+    /// Apple Music can't play this song, nor any other at the moment.
+    case refused(Int, CatalogFault)
     /// Somebody outside SingBing paused it or let it go on, such as a media key that reached Apple's player.
     case turned(Int, isPlaying: Bool)
     /// Somebody outside skipped the rest of it, at that place. `to` is the lined-up song if it plays already.
@@ -59,6 +61,8 @@ public protocol SongPlayer: Sendable {
     func start(_ sound: Sound, at seconds: Double, playing: Bool) async
     /// What comes after the current song. Nil to stop there.
     func lineUp(_ sound: Sound?) async
+    /// It may be this player's turn soon.
+    func prepare(_ sound: Sound) async
     func play() async
     func pause() async
     func seek(to seconds: Double) async
@@ -69,4 +73,7 @@ public protocol SongPlayer: Sendable {
     func soundNow(_ count: Int, at time: Double) -> SoundNow?
     /// A device's own name from `OutputDevices`, or nil to follow the Mac's choice.
     func setOutput(_ device: String?) async
+}
+public extension SongPlayer {
+    func prepare(_ sound: Sound) async {}
 }

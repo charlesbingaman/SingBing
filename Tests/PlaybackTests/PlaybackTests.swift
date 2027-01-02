@@ -21,6 +21,7 @@ final class PretendPlayer: SongPlayer {
     private let heardGains = Mutex<[Float]>([])
     func start(_ sound: Sound, at seconds: Double, playing: Bool) async { heardGains.withLock { $0.append(sound.gain) }; note("start \(name(sound)) at \(Int(seconds))") }
     func lineUp(_ sound: Sound?) async { note("then \(sound.map(name) ?? "-")") }
+    func prepare(_ sound: Sound) async { note("prepare \(name(sound))") }
     func play() async { note("play") }
     func pause() async { note("pause") }
     func seek(to seconds: Double) async { note("seek \(Int(seconds))") }
@@ -102,6 +103,30 @@ struct PretendSource: AudioSource {
         await settle()
         #expect(player.problem?.track == songs[3].id && player.problem?.reason == "Not allowed")
         #expect(player.current?.title == "A1" && player.isPlaying)
+    }
+
+    /// Without the internet no song of Apple Music plays, and the person's own ones do.
+    @Test func withoutTheInternetItGoesOnWithOwnSongs() async {
+        let other = Track(path: "P2", access: .protected, title: "P2"), all = [songs[3], other] + songs.prefix(2)
+        let player = Player(source: PretendSource(), storage: nil, files: files, protected: protected) { id in all.first { $0.id == id } }
+        player.play(all, from: source, startingAt: 0)
+        protected.report.yield(.refused(player.queue.current!.id, .offline))
+        await settle()
+        #expect(player.current?.title == "A1" && player.isPlaying)
+        #expect(player.problem?.fault == .offline && player.problem?.hasStopped == false && player.problem?.track == songs[3].id)
+        player.play([songs[3], other], from: source, startingAt: 0)
+        player.seek(to: 20)
+        protected.report.yield(.refused(player.queue.current!.id, .offline))
+        await settle()
+        // Nothing else can be heard, so this one waits where it was.
+        #expect(!player.isPlaying && player.current?.id == songs[3].id && player.position == 20 && player.problem?.hasStopped == true)
+    }
+
+    @Test func anAppleMusicSongIsLookedUpBeforeItsTurn() async {
+        let player = player()
+        player.play([songs[0], songs[3]], from: source, startingAt: 0)
+        await settle()
+        #expect(protected.told.filter { $0.hasPrefix("prepare") } .count == 1)
     }
 
     /// Apple's player needs a moment. Until there is sound, the clock stands still.

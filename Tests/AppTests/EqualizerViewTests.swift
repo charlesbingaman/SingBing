@@ -173,6 +173,19 @@ import Testing
         }
     }
 
+    /// The first sound comes a moment after Play. Until then the drawing must not fall asleep, or it would stay so.
+    @Test func drawsFromTheFirstSound() {
+        let desk = EqualizerDesk(storage: nil)
+        for picture in 1...60 { desk.step(to: 10 + Double(picture) / 60) }
+        #expect(!desk.step(to: 12), "Nothing moves while it is quiet")
+        desk.isPlaying = true
+        #expect(desk.step(to: 12.1))
+        desk.isLocked = true
+        #expect(!desk.step(to: 14), "Apple Music can't be heard here")
+        desk.isLocked = false; desk.isPlaying = false
+        #expect(!desk.step(to: 16))
+    }
+
     /// Each control of the page is dragged as a hand would, and clicks where docs/design-system/HAPTICS.md says.
     @Test func whereItClicks() {
         var now = 500.0, made: [Clicks.Click] = [], isByHand = true

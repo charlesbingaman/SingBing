@@ -14,14 +14,14 @@ struct LibraryPage: View {
             let isNarrow = space.size.width < 1000
             HStack(alignment: .top, spacing: isNarrow ? DS.Space.n : DS.Space.l) {
                 // Beside the customization menu in the smallest window there is no room for it.
-                if space.size.width > 520 { SideMenu().frame(width: isNarrow ? 196 : DS.Size.rail) }
+                if space.size.width > 520 { SideMenu().frame(width: isNarrow ? 196 : DS.Size.rail).focusSection() }
                 VStack(alignment: .leading, spacing: DS.Space.n) {
                     if app.page == .playlists, app.browser.openPlaylist == nil { NoPlaylists() } else { Crumbs(); ContentView() }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 // A lifted cover and its ring reach a little beyond the list.
-                .clipShape(Rectangle().inset(by: -Lift.room))
-                if app.queueIsShown { SidePanel().frame(width: isNarrow ? 280 : min(DS.Size.queue, max(320, space.size.width * 0.27))) }
+                .clipShape(Rectangle().inset(by: -Lift.room)).focusSection()
+                if app.queueIsShown { SidePanel().frame(width: isNarrow ? 280 : min(DS.Size.queue, max(320, space.size.width * 0.27))).focusSection() }
             }
         }
         .onAppear { app.picks.followFavorites(in: app.library) }
@@ -43,7 +43,7 @@ private struct SideMenu: View {
                 Button { app.perform(.commandSearch) } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                        Text("Search"); Spacer(); Text("⌘K").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
+                        Text("Search"); Spacer(); Text(app.key(of: .commandSearch)?.symbol ?? "").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
                     }
                     .font(DS.Font.body).foregroundStyle(DS.Ink.secondary).padding(.horizontal, 14).frame(height: DS.Size.field)
                 }.buttonStyle(PressStyle(depth: 0.98, kind: .tonal)).padding(.bottom, 10)
@@ -54,7 +54,7 @@ private struct SideMenu: View {
                     Text("Playlists").labelStyle()
                     Spacer()
                     Button { app.perform(.newPlaylist) } label: { Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch) }
-                        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).padding(.vertical, -DS.Space.xs).tip("New playlist (⌘N)").accessibilityLabel("New playlist")
+                        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).padding(.vertical, -DS.Space.xs).tip("New playlist", shortcut: app.key(of: .newPlaylist)?.symbol).accessibilityLabel("New playlist")
                         .popMenu { PopItem("New Playlist…") { app.perform(.newPlaylist) }; PopItem("Import Playlists…") { app.perform(.importPlaylists) } }
                 }
                 .padding(.leading, 14)
@@ -127,8 +127,13 @@ private struct OriginBar: View {
 }
 
 extension AppModel {
+    /// Before a playlist goes away, another one takes its place on the page.
+    func leave(_ list: PlaylistID) {
+        if browser.place == .playlist(list) { browser.replace(with: browser.playlists.first { $0.id != list }.map { .playlist($0.id) } ?? .section(.albums)) }
+        browser.forget(.playlist(list))
+    }
     func delete(_ list: Playlist) {
-        if browser.place == .playlist(list.id) { browser.open(browser.playlists.first { $0.id != list.id }.map { .playlist($0.id) } ?? .section(.albums)) }
+        leave(list.id)
         changePlaylist("\(list.isAppleMusic ? "Remove" : "Delete") \(list.name)", says: "\(list.isAppleMusic ? "Removed" : "Deleted") \(list.name)") { try await $0.delete(list.id) }
     }
 }
@@ -139,8 +144,8 @@ private struct Crumbs: View {
     var body: some View {
         let browser = app.browser
         HStack(spacing: 8) {
-            if browser.path.count > 1 || !browser.ahead.isEmpty {
-                arrow("chevron.left", .goBack, browser.path.count > 1)
+            if !browser.behind.isEmpty || !browser.ahead.isEmpty {
+                arrow("chevron.left", .goBack, !browser.behind.isEmpty)
                 arrow("chevron.right", .goForward, !browser.ahead.isEmpty)
             }
             // In Apple's catalog the way begins there, wherever somebody came from. Back still leads to that place.
@@ -372,7 +377,7 @@ private struct PlaceKeeper: ViewModifier {
             .opacity(isGoing ? 0 : 1)
             .onAppear {
                 way.place = app.browser.shown
-                app.picks.forgetDepths(outside: app.browser.path + app.browser.ahead)
+                app.picks.forgetDepths(outside: app.browser.path + (app.browser.behind + app.browser.ahead).flatMap(\.path))
                 aim(order)
                 isGoing = way.wanted != nil
             }
@@ -498,7 +503,7 @@ private struct AlbumTile: View {
                     .scaleEffect(isUp && !isStill ? 1.03 : 1)
                     .animation(DS.Motion.hover, value: isUp)
                     .padding(.bottom, 5)
-                Text(album.title).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(1)
+                Text(album.title).wholeName(album.title, DS.Font.strong).foregroundStyle(DS.Ink.primary)
                 Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
             }
         }
@@ -582,8 +587,11 @@ extension AppModel {
     @PopItems func places(of track: Track) -> [PopItem] {
         PopItem("Add to Playlist…") { self.pickPlaylist(for: [track.id]) }
         favoriteItem([track.id])
-        // A song without a file is in no album and no list of the library.
-        if !track.isStream {
+        // A song without a file is in no album of the library, but Apple's catalog has it.
+        if track.isStream, apple.isHere {
+            if !track.album.isEmpty { PopItem("Go to Album") { self.apple.openAlbum(of: track) } }
+            PopItem("Go to Artist") { self.apple.openArtist(of: track) }
+        } else if !track.isStream {
             if !track.album.isEmpty { PopItem("Go to Album") { self.open(.album(track.albumID)) } }
             if !track.shownAlbumArtist.isEmpty { PopItem("Go to Artist") { self.open(.artist(track.shownAlbumArtist)) } }
             if !track.genre.isEmpty { PopItem("Go to \(track.genre)") { self.open(.genre(track.genre)) } }
@@ -834,7 +842,7 @@ struct SongRow: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title).font(DS.Font.row).foregroundStyle(!isNow ? DS.Ink.primary : style == .numbered ? scheme.accentColor : scheme.accentOnFieldColor)
+                    Text(track.title).wholeName(track.title, DS.Font.row).foregroundStyle(!isNow ? DS.Ink.primary : style == .numbered ? scheme.accentColor : scheme.accentOnFieldColor)
                     if style != .numbered || track.artist != track.shownAlbumArtist { Text(track.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) }
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if style == .wide, app.roomWidth > 1300 { Text(track.album).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
@@ -885,7 +893,8 @@ private struct SidePanel: View {
                         }
                         Spacer(minLength: 0)
                     }
-                }.buttonStyle(PressStyle(depth: 0.98))
+                }.buttonStyle(PressStyle(depth: 0.98)).tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
+                    .popMenu { app.places(of: track) }
                 LyricLine(font: DS.Font.heading)
             }
             QueueList(showsHistory: false)

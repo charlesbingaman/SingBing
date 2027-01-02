@@ -27,12 +27,12 @@ struct NowPlayingPage: View {
                 SongTitle(font: side < 360 ? DS.Font.titleCard : DS.Font.title)
                 ViewThatFits(in: .vertical) { FactsView(); Color.clear.frame(height: 0) }
                 Spacer(minLength: 0)
-            }.frame(width: side, alignment: .leading)
+            }.frame(width: side, alignment: .leading).focusSection()
             VStack(spacing: DS.Space.l) {
                 WordsCard(isSmall: isNarrow)
                 if !app.now.credits.isEmpty, size.height > 560 { CreditsCard() }
-            }.frame(maxWidth: .infinity)
-            if app.queueIsShown { QueueList().queueCard().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
+            }.frame(maxWidth: .infinity).focusSection()
+            if app.queueIsShown { QueueList().queueCard().focusSection().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
         }
     }
 
@@ -45,7 +45,7 @@ struct NowPlayingPage: View {
             }
             .shadow(color: .black.opacity(0.6), radius: 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(DS.Space.s)
-            if app.queueIsShown { QueueList().queueCard().frame(width: max(340, size.width * 0.27)) }
+            if app.queueIsShown { QueueList().queueCard().focusSection().frame(width: max(340, size.width * 0.27)) }
         }
     }
 
@@ -56,8 +56,8 @@ struct NowPlayingPage: View {
                 LargeCover().frame(width: side, height: side)
                 SongTitle(font: DS.Font.title)
                 Spacer(minLength: 0)
-            }.frame(width: side, alignment: .leading)
-            if app.queueIsShown { QueueList(showsHistory: false).queueCard().frame(maxWidth: .infinity).zIndex(1) }
+            }.frame(width: side, alignment: .leading).focusSection()
+            if app.queueIsShown { QueueList(showsHistory: false).queueCard().focusSection().frame(maxWidth: .infinity).zIndex(1) }
             VStack(spacing: DS.Space.l) {
                 VisualizerCard()
                 TimelineView(.everyMinute) { time in
@@ -96,7 +96,7 @@ private struct LargeCover: View {
         if let track = app.player.current {
             // Without its album in the library there is nowhere to go, so then it is only a picture.
             Group {
-                if app.now.albumIsHere {
+                if app.now.hasAlbumPage {
                     Button { app.perform(.goToAlbum) } label: { picture(track, isLit: isHovered) }
                         .buttonStyle(PressStyle(depth: 0.985, kind: .bare, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
                         .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
@@ -122,7 +122,7 @@ private struct SongTitle: View {
                 Text(track.title).font(font).foregroundStyle(DS.Ink.primary).lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
                     let artist = Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1)
-                    if app.now.artistIsHere { Button { app.perform(.goToArtist) } label: { artist }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)", shortcut: app.key(of: .goToArtist)?.symbol) } else { artist }
+                    if app.now.hasArtistPage { Button { app.perform(.goToArtist) } label: { artist }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)", shortcut: app.key(of: .goToArtist)?.symbol) } else { artist }
                     Button { app.perform(.favorite) } label: {
                         Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
@@ -152,7 +152,7 @@ private struct FactsView: View {
         return app.now.album.count > 1 ? String(format: "%02d / %02d", number, app.now.album.count) : String(format: "%02d", number)
     }
     private func sound(_ track: Track) -> String {
-        if track.access == .protected { return "Apple Music download · no beat analysis" }
+        if track.access == .protected { return "Apple Music · no beat analysis" }
         var parts = [track.format]
         if let rate = track.bitRate, rate > 0 { parts.append("\(rate >= 1000 ? rate / 1000 : rate) kbps") }
         if let tempo = app.now.analysis.flatMap({ $0.beatTrust >= 0.35 ? $0.tempo : nil }) ?? track.taggedTempo { parts.append("\(Int(tempo.rounded())) BPM") }
@@ -198,10 +198,15 @@ private struct WordsCard: View {
         ScrollView {
             LazyVStack(spacing: 2) {
                 ForEach(app.now.album) { track in
-                    SongRow(track: track, style: .numbered) { if let at = app.now.album.firstIndex(of: track) { app.play(app.now.album, from: QueueSource(kind: .album, name: track.album, key: track.albumID.value), at: at) } }
+                    SongRow(track: track, style: .numbered) { if let at = app.now.album.firstIndex(of: track) { play(at: at) } }
                 }
             }
-        }.ownScrollBar(outset: DS.Space.l)
+        }.ownScrollBar(outset: DS.Space.l).picks(app.now.album) { play(at: $0) }.followsPicks()
+    }
+    private func play(at place: Int) {
+        guard app.now.album.indices.contains(place) else { return }
+        let track = app.now.album[place]
+        app.play(app.now.album, from: QueueSource(kind: .album, name: track.album, key: track.albumID.value), at: place)
     }
 
     private var about: some View {
@@ -217,7 +222,7 @@ private struct WordsCard: View {
                     }
                 }
                 if app.now.aboutAlbum == nil && app.now.aboutArtist == nil {
-                    Text(app.now.isLooking ? "Looking it up…" : app.settings.choices.services.contains(.wikipedia) ? "Nothing found about this album or artist." : "Looking up texts is switched off in Settings.").font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
+                    Text(app.now.isLooking ? "Looking it up…" : !app.settings.choices.services.contains(.wikipedia) ? "Looking up texts is switched off in Settings." : app.now.aboutIsOutOfReach ? "Wikipedia can't be reached right now." : "Nothing found about this album or artist.").font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.ownScrollBar(outset: DS.Space.l)

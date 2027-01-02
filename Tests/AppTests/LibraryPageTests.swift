@@ -139,6 +139,8 @@ extension DragTests {
         app.browser.back()
         app.settings.choices.albumView = .list
         try await hand.settle(0.8)
+        #expect(app.tiles.cursor == all.last.map { .album($0.id) }, "Back to where Return was pressed")
+        app.tiles.clear()
         _ = app.tiles.step(.down); _ = app.tiles.step(.down)
         #expect(app.tiles.cursor == .album(all[1].id))
         for section in [LibrarySection.artists, .genres, .composers] {

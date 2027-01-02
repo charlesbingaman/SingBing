@@ -26,10 +26,12 @@ struct QueueList: View {
             SongList(rows: rows, fixed: fixed, height: { row in
                 switch row { case .song, .past: DS.Size.songRow + DS.Size.rowGap + (large ? 10 : 0); case .hint, .more: 38; default: 44 }
             }, isSong: { $0.item != nil }, name: { $0.item.flatMap { app.index[$0.track]?.title } ?? "Song" }, play: { id in if let item = rows.first(where: { $0.id == id })?.item { jump(item) } },
-                     remove: remove, move: move, drop: drop, tracks: { ids in rows.compactMap(\.item).filter { ids.contains($0.id) }.compactMap { app.index[$0.track] } }, selected: $selected) { row, state in
+                     remove: remove, move: move, drop: drop, tracks: { ids in later.filter { ids.contains($0.id) }.compactMap { app.index[$0.track] } },
+                     all: { Set(later.map(\.id)) }, selected: $selected) { row, state in
                 switch row {
                 case .historyHead: header("History", "\(app.player.queue.history.count) played", help: allHistory ? "Show only the last song" : "Show what has played") { allHistory.toggle() }
                 case .past(let item): QueueRow(item: item, state: RowState(isQuiet: state.isQuiet)) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
+                    .popMenu { if let track = app.index[item.track] { PopItem("Add to Up Next") { app.playNext([track]) }; PopItem("Add to Queue") { app.playLast([track]) }; PopItem.divider; app.places(of: track) } }
                 case .upNextHead: header("Up next", app.player.queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
                 case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing queued. Drag songs here, or press ⌥Return on any song." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                     // An empty queue makes room as its rows would. Above other songs the words would be in the way.
@@ -45,6 +47,9 @@ struct QueueList: View {
             footer.padding(.horizontal, 8).frame(height: 36)
         }
     }
+
+    /// Also those that are too far down to be shown.
+    private var later: [QueueItem] { app.player.queue.upNext + app.player.queue.rest }
 
     /// The rows, and how many at the top are not part of the order.
     private var rows: ([Row], Int) {
@@ -124,7 +129,7 @@ struct QueueList: View {
                     HStack(spacing: 6) { Image(systemName: "arrow.uturn.backward"); Text(tookAway ? "Bring back" : "Undo") }.labelStyle().foregroundStyle(DS.Ink.primary).frame(minHeight: 30)
                 }
                 .buttonStyle(PressStyle(kind: .link)).fixedSize().accessibilityLabel(tookAway ? "Bring back" : "Undo")
-                .tip(tookAway ? "Bring back the queue from before the last change. The song plays on. (⌘Z)" : "Undo the last change to the queue (⌘Z)")
+                .tip(tookAway ? "Bring back the queue from before the last change. The song plays on." : "Undo the last change to the queue", shortcut: app.key(of: .undoQueue)?.symbol)
                 .transition(.opacity)
             }
             if let action, !detail.isEmpty {
@@ -184,7 +189,7 @@ private struct QueueRow: View {
             }.font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 30, alignment: .leading)
             CoverArt(cover: track?.cover, name: track?.coverName ?? "?", size: .row).frame(width: DS.Size.thumb)
             VStack(alignment: .leading, spacing: 1) {
-                Text(track?.title ?? "No longer in the library").font(DS.Font.row)
+                Text(track?.title ?? "No longer in the library").wholeName(track?.title ?? "", DS.Font.row)
                 Text(track?.artist ?? "").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
             }.lineLimit(1).opacity(isMissing ? 0.38 : 1)
             Spacer(minLength: 4)
@@ -198,7 +203,7 @@ private struct QueueRow: View {
         .padding(.horizontal, 8).frame(height: DS.Size.songRow + (app.settings.choices.largeRows ? 10 : 0))
         .modifier(RowLook(isSelected: state.isSelected, isQuiet: state.isQuiet, isRinged: state.isRinged, isHovered: $isHovered, play: play))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")\(track?.access == .protected ? ", Apple Music download" : "")\(isMissing ? ", missing" : "")")
+        .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")\(track?.isStream == true ? ", streams from Apple Music" : track?.access == .protected ? ", Apple Music download" : "")\(isMissing ? ", missing" : "")")
         .accessibilityAddTraits(state.isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, play)
     }
 }

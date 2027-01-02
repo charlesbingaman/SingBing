@@ -107,8 +107,8 @@ extension AppTests {
         app.perform(.goForward)
         #expect(app.browser.place == artist)
         app.perform(.showNowPlaying)
-        #expect(!app.commandContext.isAvailable(.goBack), "Nothing of it could be seen there")
-        app.perform(.showLibrary)
+        app.perform(.goBack)
+        #expect(app.page == .library && app.browser.place == artist, "From another page back to the place")
     }
 
     @Test func lookingForMusicTellsTheTruth() async throws {
@@ -204,5 +204,9 @@ extension AppTests {
         #expect(tiles.cursor == places[7])
         tiles.withdraw(places.reversed())
         #expect(tiles.cursor == nil && !tiles.step(.down))
+        tiles.offer(places, columns: 3) { _ in }
+        #expect(tiles.cursor == places[7], "On the way back the ring is where Return was pressed")
+        tiles.withdraw(places); tiles.offer(places, columns: 3) { _ in }
+        #expect(tiles.cursor == nil, "Only once")
     }
 }

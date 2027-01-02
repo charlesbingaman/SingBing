@@ -98,7 +98,7 @@ import SwiftUI
         Clicks.shared.click(.stop, "songs")
         stop()
         let now = generation
-        withAnimation(DS.Motion.land, completionCriteria: .logicallyComplete) { if let point = spot.landing() { place = point }; isUp = false } completion: {
+        withAnimation(isStill ? DS.Motion.still : DS.Motion.land, completionCriteria: .logicallyComplete) { if !isStill, let point = spot.landing() { place = point }; isUp = false } completion: {
             guard self.generation == now else { return }
             Task {
                 let songs = await item.load()
@@ -107,6 +107,8 @@ import SwiftUI
             }
         }
     }
+    /// Nothing flies then. It only fades where it is.
+    private var isStill: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     private func cancel() {
         isIgnored = true
         flyBack()
@@ -115,7 +117,7 @@ import SwiftUI
         stop()
         leave()
         let now = generation
-        withAnimation(DS.Motion.carry, completionCriteria: .logicallyComplete) { place = start; isUp = false } completion: { if self.generation == now { self.end() } }
+        withAnimation(isStill ? DS.Motion.still : DS.Motion.carry, completionCriteria: .logicallyComplete) { if !isStill { place = start }; isUp = false } completion: { if self.generation == now { self.end() } }
     }
     private func stop() {
         began = nil
@@ -182,7 +184,7 @@ private struct Carries: ViewModifier {
             .opacity(isSource && Carry.shared.item != nil ? 0.4 : 1).animation(DS.Motion.hover, value: isSource)
             .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global, inputKinds: [.pointer, .indirectTouch, .pencil])
                 .onChanged { pull($0) }.onEnded { _ in release() })
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.25, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 4, coordinateSpace: .global, inputKinds: .directTouch))
+            .simultaneousGesture(LongPressGesture(minimumDuration: DS.Motion.holdLift, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 4, coordinateSpace: .global, inputKinds: .directTouch))
                 .onChanged { if case .second(true, let drag?) = $0 { pull(drag) } }.onEnded { _ in release() })
     }
     private func pull(_ drag: DragGesture.Value) {

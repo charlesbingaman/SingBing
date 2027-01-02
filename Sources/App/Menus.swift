@@ -1,4 +1,5 @@
 import Commands
+import MusicLibrary
 import SwiftUI
 
 /// The menu bar, drawn from the one list of commands.
@@ -29,13 +30,30 @@ struct AppMenus: SwiftUI.Commands {
         }
         CommandMenu("Library") {
             MenuItems(app: app, groups: [[.newPlaylist, .importPlaylists]])
+            PlaylistMenu(app: app)
             Divider()
+            Menu("Go To") { ForEach(LibrarySection.main + LibrarySection.shelves, id: \.self) { one in Button(one.title) { app.open(.section(one)) } } }
             Menu("Show") { MenuItems(app: app, groups: [[.showAllMusic, .showLocalOnly, .showAppleMusicOnly]]) }
             Divider()
             MenuItems(app: app, groups: [[.favorite, .addToPlaylist], [.goToAlbum, .goToArtist], [.rescan, .chooseFolder]])
         }
         CommandGroup(before: .windowArrangement) { MenuItems(app: app, groups: [[.miniPlayer]]) }
         CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts]]) }
+    }
+}
+
+/// For the playlist that is open.
+private struct PlaylistMenu: View {
+    let app: AppModel
+    var body: some View {
+        let list = app.page == .playlists ? app.browser.openPlaylist.flatMap { id in app.browser.playlists.first { $0.id == id } } : nil
+        Button("Rename Playlist…") { if let list { app.show(.rename(list)) } }.disabled(list == nil || list?.isAppleMusic == true)
+        Button(list?.isAppleMusic == true ? "Remove Playlist" : "Delete Playlist") { if let list { app.delete(list) } }.disabled(list == nil)
+        Menu("Sort Playlist By") {
+            ForEach(PlaylistSort.allCases, id: \.self) { one in
+                Toggle(one.title, isOn: Binding { list?.sort == one } set: { _ in if let list { app.sort(list, by: one, descending: one.startsDescending) } })
+            }
+        }.disabled(list == nil)
     }
 }
 

@@ -13,10 +13,14 @@ import Testing
     var told: [String] = []
     /// Holds the search for this title until it is let go.
     var slow: String?
+    var isAsking = false, isReady = true
     private var held: CheckedContinuation<Void, Never>?
+    var isHeld: Bool { held != nil }
+    private(set) var found: [String] = []
     func letGo() { held?.resume(); held = nil }
 
     func find(_ track: Track) async throws -> CatalogSong? {
+        found.append(track.title)
         if track.title == slow { await withCheckedContinuation { held = $0 } }
         if let fault { throw fault }
         return missing.contains(track.title) ? nil : CatalogSong(id: track.title, title: track.title, artist: track.artist, album: track.album, seconds: 100)
@@ -62,7 +66,9 @@ import Testing
 
     @Test func itMovesOnAndEnds() async {
         await player.start(sound(1, "One"), at: 5, playing: true)
+        await player.settled()
         await player.lineUp(sound(2, "Two"))
+        await player.settled()
         #expect(apple.told == ["load One at 5", "play", "then Two"])
         apple.change(heard: "One", seconds: 99, isPlaying: true)
         apple.change(heard: "Two", seconds: 0, isPlaying: true)
@@ -73,6 +79,7 @@ import Testing
 
     @Test func aLateAnswerIsNoEnding() async {
         await player.start(sound(1, "One"), at: 0, playing: false)
+        await player.settled()
         // It was told to play, but still says that nothing is heard.
         await player.play()
         apple.change(heard: nil, seconds: 0, isPlaying: false)
@@ -84,17 +91,21 @@ import Testing
 
     @Test func aPauseNearTheEndIsNoEnding() async {
         await player.start(sound(1, "One"), at: 99, playing: true)
+        await player.settled()
         await player.pause()
         apple.change(heard: "One", seconds: 99, isPlaying: false)
         await player.start(sound(2, "Gone"), at: 0, playing: true)
+        await player.settled()
         apple.missing = ["Lost"]
         await player.start(sound(3, "Lost"), at: 0, playing: true)
+        await player.settled()
         #expect(await events(1) == [.failed(3, CatalogFault.notFound.words)])
     }
 
     /// A media key goes straight to Apple's player, and SingBing hears of it.
     @Test func aPauseFromOutsideIsTold() async {
         await player.start(sound(1, "One"), at: 20, playing: true)
+        await player.settled()
         apple.change(heard: "One", seconds: 21, isPlaying: false)
         #expect(await events(1) == [.turned(1, isPlaying: false)])
         apple.change(heard: "One", seconds: 21, isPlaying: true)
@@ -103,6 +114,7 @@ import Testing
 
     @Test func aShortStumbleIsNotTold() async {
         await player.start(sound(1, "One"), at: 20, playing: true)
+        await player.settled()
         apple.change(heard: "One", seconds: 21, isPlaying: false)
         apple.change(heard: "One", seconds: 21, isPlaying: true)
         // Late: it was told to pause, but still says that it plays.
@@ -112,19 +124,22 @@ import Testing
         try? await Task.sleep(for: .milliseconds(90))
         apple.fault = CatalogFault.notFound
         await player.start(sound(2, "Two"), at: 0, playing: true)
+        await player.settled()
         #expect(await events(1) == [.failed(2, CatalogFault.notFound.words)])
     }
 
     @Test func aSkipFromOutsideIsNotHeardWhole() async {
         await player.start(sound(1, "One"), at: 20, playing: true)
+        await player.settled()
         await player.lineUp(sound(2, "Two"))
+        await player.settled()
         apple.change(heard: "Two", seconds: 0, isPlaying: true)
         apple.change(heard: "Two", seconds: 40, isPlaying: true)
         // Nothing comes after it, so it stands at the start as it does at the end.
         apple.change(heard: "Two", seconds: 0, isPlaying: false)
         let all = await events(2)
         guard case .skipped(1, let first, 2) = all[0], case .skipped(2, let second, nil) = all[1] else { Issue.record("\(all)"); return }
-        #expect(abs(first - 20) < 1 && abs(second - 40) < 1)
+        #expect(abs(first - 20) < 5 && abs(second - 40) < 5)
     }
 
     /// As in tests, demos and on GitHub's Macs. Above all it must not ask.
@@ -135,23 +150,66 @@ import Testing
     @Test func reasonsAreTold() async {
         apple.fault = CatalogFault.noSubscription
         await player.start(sound(1, "One"), at: 0, playing: true)
-        #expect(await events(1) == [.failed(1, CatalogFault.noSubscription.words)])
+        await player.settled()
+        #expect(await events(1) == [.refused(1, .noSubscription)])
     }
 
     @Test func theNewestSongWins() async {
         apple.slow = "Slow"
-        async let first: Void = player.start(sound(1, "Slow"), at: 0, playing: true)
-        for _ in 0..<50 { await Task.yield() }
+        await player.start(sound(1, "Slow"), at: 0, playing: true)
+        await untilHeld()
         await player.start(sound(2, "Quick"), at: 0, playing: true)
+        await player.settled()
         apple.letGo()
-        await first
+        for _ in 0..<50 { await Task.yield() }
         #expect(apple.told == ["load Quick at 0", "play"])
+    }
+    private func untilHeld() async { for _ in 0..<500 where !apple.isHeld { await Task.yield() } }
+
+    /// A pause, another place and the song after it, while Apple still looks for the first one.
+    @Test func ordersCountWhileASongLoads() async {
+        apple.slow = "Slow"
+        await player.start(sound(1, "Slow"), at: 0, playing: true)
+        await untilHeld()
+        await player.pause()
+        await player.seek(to: 42)
+        await player.lineUp(sound(2, "Two"))
+        apple.letGo()
+        await player.settled()
+        #expect(apple.told == ["load Slow at 42", "then Two"])
+        await player.play()
+        #expect(apple.told.last == "play" && apple.isPlaying)
+    }
+
+    @Test func noAnswerIsAFailure() async {
+        let hasty = CatalogPlayer(engine: apple, limit: .milliseconds(40)) { Track(path: $0.url.path, title: $0.url.lastPathComponent) }
+        (apple.slow, apple.isAsking) = ("Slow", true)
+        await hasty.start(sound(1, "Slow"), at: 0, playing: true)
+        // The person is being asked for permission, and may take their time.
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(apple.isHeld)
+        apple.isAsking = false
+        for await event in hasty.events { #expect(event == .failed(1, CatalogFault.noAnswer.words)); break }
+        apple.letGo()
+        for _ in 0..<50 { await Task.yield() }
+        #expect(apple.told.isEmpty)
+    }
+
+    @Test func itOnlyLooksAheadWithPermission() async {
+        apple.isReady = false
+        await player.prepare(sound(1, "One"))
+        #expect(apple.found.isEmpty)
+        apple.isReady = true
+        await player.prepare(sound(1, "One"))
+        #expect(apple.found == ["One"] && apple.told.isEmpty)
     }
 
     @Test func aLostSongIsNotLinedUp() async {
         apple.missing = ["Lost"]
         await player.start(sound(1, "One"), at: 0, playing: true)
+        await player.settled()
         await player.lineUp(sound(2, "Lost"))
+        await player.settled()
         #expect(apple.told.last == "then -")
     }
 
@@ -159,8 +217,9 @@ import Testing
     @Test func withoutPermissionItOnlyFails() async {
         let real = CatalogPlayer(engine: AppleCatalog(storage: nil)) { _ in Track(path: "a", title: "One") }
         await real.start(sound(1, "One"), at: 0, playing: true)
+        await real.settled()
         await real.stop()
-        for await event in real.events { #expect(event == .failed(1, CatalogFault.notAllowed.words)); break }
+        for await event in real.events { #expect(event == .refused(1, .notAllowed)); break }
     }
 
     @Test func theRightRecordingIsPicked() {

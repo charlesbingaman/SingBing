@@ -19,9 +19,10 @@ struct RootView: View {
         let layout = edge.isUpright ? AnyLayout(HStackLayout(spacing: gap)) : AnyLayout(VStackLayout(spacing: gap))
         ZStack {
             layout {
-                if edge == .top || edge == .left { strip(edge) }
+                // Tab goes through one piece after the other, and not line by line across all of them.
+                if edge == .top || edge == .left { strip(edge).focusSection() }
                 beside(edge)
-                if edge == .bottom || edge == .right { strip(edge) }
+                if edge == .bottom || edge == .right { strip(edge).focusSection() }
             }
             // In a window the color runs to the edge. The black frame belongs to full screen.
             .padding(app.isFullScreen ? gap : 0)
@@ -78,9 +79,9 @@ struct RootView: View {
     /// The page and, while it is open, the customization menu. The menu takes its width from the page and covers nothing.
     private func beside(_ edge: Edge) -> some View {
         HStack(spacing: app.settings.choices.gapWidth) {
-            if app.menuIsOpen, app.menuEdge == .left { menu(edge) }
-            page(edge)
-            if app.menuIsOpen, app.menuEdge == .right { menu(edge) }
+            if app.menuIsOpen, app.menuEdge == .left { menu(edge).focusSection() }
+            page(edge).focusSection()
+            if app.menuIsOpen, app.menuEdge == .right { menu(edge).focusSection() }
         }
         .animation(isStill ? DS.Motion.still : DS.Motion.move, value: app.menuIsOpen)
     }
@@ -99,7 +100,7 @@ struct RootView: View {
             if app.equalizerIsOpen { EqualizerGround(isMono: app.equalizer.isMono).transition(.opacity) }
             if !app.showsOnlyVisualizer {
                 VStack(spacing: DS.Space.l) {
-                    TopBar().padding(.leading, !app.isFullScreen && (edge == .bottom || edge == .right) && !(app.menuIsOpen && app.menuEdge == .left) ? 60 : 0)
+                    TopBar().padding(.leading, !app.isFullScreen && (edge == .bottom || edge == .right) && !(app.menuIsOpen && app.menuEdge == .left) ? 60 : 0).focusSection()
                         .fadesWhenStill()
                     Group {
                         switch app.songView {

@@ -165,6 +165,8 @@ struct OutlineKey: View {
     var isUpright = false
     /// Less room, in a small window.
     var isTight = false
+    /// The key that does the same, for the tooltip.
+    var shortcut: String?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
@@ -185,7 +187,7 @@ struct OutlineKey: View {
         .buttonStyle(PressStyle(kind: isMain ? .ring : .quiet, shape: AnyShape(RoundedRectangle(DS.Radius.key))))
         .accessibilityLabel(name)
         // A control that does nothing says why.
-        .tip(isEnabled || isCovered ? name : isMain ? "No music to play yet" : "Nothing is playing")
+        .tip(isEnabled || isCovered ? name : isMain ? "No music to play yet" : "Nothing is playing", shortcut: isEnabled || isCovered ? shortcut : nil)
     }
     private var isMain: Bool { kind == .play || kind == .pause }
     private var name: String { switch kind { case .previous: "Previous"; case .play: "Play"; case .pause: "Pause"; case .next: "Next" } }
@@ -251,6 +253,7 @@ struct ModeKey: View {
     /// It doesn't work for what plays.
     var isCrossed = false
     var height = 60.0
+    var shortcut: String?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
     @Environment(\.glows) private var glows
@@ -272,7 +275,7 @@ struct ModeKey: View {
         }
         .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular))))
         .animation(DS.Motion.press, value: isOn)
-        .tip(isEnabled || isCovered ? "\(name): \(value)" : "\(name): nothing is playing")
+        .tip(isEnabled || isCovered ? "\(name): \(value)" : "\(name): nothing is playing", shortcut: isEnabled || isCovered ? shortcut : nil)
         .accessibilityLabel(name).accessibilityValue(value).accessibilityAddTraits(.isToggle)
     }
 }
@@ -285,8 +288,8 @@ struct LampSwitch: View {
     var showsName = true
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Text(name).font(DS.Font.label).tracking(1).textCase(.uppercase).lineLimit(1).fixedSize().foregroundStyle(DS.Ink.primary)
-            // Or the capitals would be read out letter by letter.
+        Button(action: action) { Text(name.uppercased()).font(DS.Font.label).tracking(1).lineLimit(1).fixedSize().foregroundStyle(DS.Ink.primary)
+            // Or the capitals would be read out letter by letter. `textCase` would put the label in capitals too.
             .accessibilityLabel(name) }
             .buttonStyle(LampStyle(isOn: isOn, showsName: showsName))
             .accessibilityLabel(name).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)

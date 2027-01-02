@@ -30,6 +30,9 @@ actor StreamCovers {
         if Task.isCancelled, let place = wanted.lastIndex(where: { $0.albumID == id }) { wanted.remove(at: place) }
     }
 
+    /// The internet is back, so what wasn't found may be there.
+    func startOver() { asked = [] }
+
     private func work() async {
         while let song = wanted.popLast() {
             let id = song.albumID

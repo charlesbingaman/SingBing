@@ -155,6 +155,8 @@ public enum CatalogTrouble: Error, Equatable {
     func page(of list: CatalogList) async throws -> CatalogListPage
     /// These tracks are exactly these songs, so the player doesn't have to look for them by name.
     func know(_ songs: [TrackID: CatalogSong])
+    /// The song that a track was found to be, if it was looked for before.
+    func known(_ track: TrackID) -> CatalogSong?
 }
 
 /// Which songs of the catalog are in the music folder, as files of the person's own or as downloads.

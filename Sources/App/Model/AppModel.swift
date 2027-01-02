@@ -43,7 +43,10 @@ import UniformTypeIdentifiers
 
     // What the window shows
     /// Going anywhere leaves a song view, also to the page that is under it.
-    var page = Page.library { didSet { if songView != nil { songView = nil } } }
+    var page: Page {
+        get { browser.page }
+        set { browser.page = newValue; if songView != nil { songView = nil } }
+    }
     /// What stands in place of the page. The strip stays.
     var songView: SongView?
     let stillness = Stillness()
@@ -115,7 +118,7 @@ import UniformTypeIdentifiers
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
         pictures = CatalogPictures(lookups)
         let last = storage.load(LastPlace.self, LastPlace.file) ?? LastPlace()
-        browser = Browser(library, origin: settings.choices.origin, last: last)
+        browser = Browser(library, origin: settings.choices.origin, last: last, page: settings.choices.start ?? last.page)
         levels = Levels(player)
         filler = InfoFiller(library: library, lookups: lookups, apple: { track in await catalog?.artwork(for: track, size: 1200) })
         streamCovers = StreamCovers(library: library) { [lookups] track in
@@ -125,7 +128,7 @@ import UniformTypeIdentifiers
         folderStatus = folder.status
         now = NowModel(self)
         apple = AppleMusic(self, catalog: engine)
-        (page, wordsTab) = (settings.choices.start ?? last.page, last.wordsTab)
+        wordsTab = last.wordsTab
         player.isLeveling = settings.choices.isLeveling
         player.onHeard = { [library] heard in
             // Half a song counts, as does four minutes of a long one.
@@ -417,13 +420,14 @@ import UniformTypeIdentifiers
         }
     }
     /// What nobody could guess, said the first time it is of use and never again.
-    enum Hint: String { case find = "⌘K finds anything.", inside = "Hold anywhere to go inside the song." }
+    enum Hint: String { case find = "finds anything.", inside = "Hold anywhere to go inside the song." }
     /// Nothing else is being said, or it waits for another time.
     func hint(_ hint: Hint) {
         let key = "hint.\(hint)"
         guard let hints, !hints.bool(forKey: key), notice == nil, panel == nil else { return }
         hints.set(true, forKey: key)
-        say(hint.rawValue, seconds: 8)
+        // The key may have been changed.
+        say(hint == .find ? "\(self.key(of: .commandSearch)?.symbol ?? "Search") \(hint.rawValue)" : hint.rawValue, seconds: 8)
     }
     /// With an Undo button for the change that was just made. Call it after the change.
     func sayWithUndo(_ text: String) {
@@ -446,6 +450,12 @@ import UniformTypeIdentifiers
         if track?.access == .open { await lookAtFolder() }
         // By now there may be a newer one, or another song plays.
         guard player.problem == problem else { return }
+        if let fault = problem.fault {
+            let allow = fault == .notAllowed ? Notice.Action(title: "Open Settings") { [weak self] in self?.apple.openPrivacySettings() } : nil
+            let again = problem.hasStopped ? Notice.Action(title: "Try Again") { [weak self] in self?.player.play() } : nil
+            let why = switch fault { case .notAllowed: "SingBing may not use Apple Music."; case .noSubscription: "Apple Music songs need a subscription."; default: fault.words }
+            return say(why + (problem.hasStopped ? "" : " Playing the next song on this Mac."), isProblem: true, action: allow ?? again)
+        }
         let isAway = if case .away = folderStatus { track?.access == .open } else { false }
         let what = problem.hasStopped ? "The music stopped, because \(problem.count) songs in a row couldn't be played."
             : problem.count == 1 ? "\(track?.title ?? "A song") was skipped." : "\(problem.count) songs were skipped."
@@ -578,7 +588,7 @@ import UniformTypeIdentifiers
         case .playlist(let old): return try await library.restore(old).map { .playlist($0) } ?? .made(old.id)
         case .made(let id):
             let old = try await library.delete(id)
-            if browser.place == .playlist(id) { browser.open(browser.playlists.first { $0.id != id }.map { .playlist($0.id) } ?? .section(.albums)) }
+            leave(id)
             return .playlist(old)
         case .sort(let id, let sort, let isDescending):
             guard let present = try await library.playlist(id) else { throw LibraryError.noPlaylist }
@@ -618,6 +628,13 @@ import UniformTypeIdentifiers
         await streamCovers.look(for: song)
     }
 
+    func lookForCoversAgain() {
+        Task {
+            await streamCovers.startOver()
+            for song in [player.queue.current].compactMap({ $0 }) + (player.queue.upNext + player.queue.rest).prefix(5) { if let track = index[song.track] { await lookForCover(of: track) } }
+        }
+    }
+
     // MARK: Playlists
 
     /// - Parameters:
@@ -634,10 +651,10 @@ import UniformTypeIdentifiers
     /// The person's own files among these, for a playlist. Says so if there are none.
     private func own(_ songs: [TrackID]) -> [TrackID]? {
         let some = songs.filter { index[$0]?.access != .protected }
-        if some.isEmpty, !songs.isEmpty { say("Your playlists are for songs you own. \(songs.count == 1 ? "This is an Apple Music download" : "These are Apple Music downloads"), so add \(songs.count == 1 ? "it" : "them") to the queue instead.") }
+        if some.isEmpty, !songs.isEmpty { say("Your playlists are for songs you own. \(songs.count == 1 ? "This is an Apple Music song" : "These are Apple Music songs"), so add \(songs.count == 1 ? "it" : "them") to the queue instead.") }
         return some.isEmpty ? nil : some
     }
-    private func without(_ left: Int) -> String { left == 0 ? "" : left == 1 ? ". 1 Apple Music download was left out" : ". \(left) Apple Music downloads were left out" }
+    private func without(_ left: Int) -> String { left == 0 ? "" : left == 1 ? ". 1 Apple Music song was left out" : ". \(left) Apple Music songs were left out" }
 
     /// - Returns: whether anything was added, for a drop.
     @discardableResult
@@ -662,8 +679,7 @@ import UniformTypeIdentifiers
         guard let some else { return }
         Task {
             guard let list = try? await library.createPlaylist(named: name, with: some) else { return say("The playlist couldn't be made.") }
-            page = .playlists
-            browser.open(.playlist(list.id))
+            open(.playlist(list.id))
             note(UndoStep(name: "New Playlist \(list.name.shortened)", what: .made(list.id)))
             sayWithUndo("Made \(list.name)" + without(songs.count - some.count))
         }
@@ -719,14 +735,18 @@ import UniformTypeIdentifiers
     // MARK: Going somewhere
 
     func open(_ place: Place) {
-        page = if case .playlist = place { .playlists } else { .library }
-        browser.open(place)
+        browser.move {
+            page = if case .playlist = place { .playlists } else { .library }
+            browser.open(place)
+        }
         visualizerIsFull = false
+        // A menu in ⌘K leads here too, and the place would lie behind it.
+        if panel == .search { closePanel() }
     }
 
-    /// The way back and forward through the library. A playlist is on a page of its own.
-    func goBack() { browser.back(); page = browser.openPlaylist == nil ? .library : .playlists }
-    func goForward() { browser.forward(); page = browser.openPlaylist == nil ? .library : .playlists }
+    /// The way back and forward through the pages and the library.
+    func goBack() { browser.back() }
+    func goForward() { browser.forward() }
 
     /// Panels come and go with the same movement, wherever they are asked for.
     func show(_ new: Panel) { withAnimation(DS.Motion.move) { panel = new } }

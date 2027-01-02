@@ -271,7 +271,7 @@ private struct AppearancePane: View {
             SwitchRow(title: "Tinted background", isOn: $choices.tintedGround)
             SwitchRow(title: "Brighter highlights on screens that can show them", isOn: $choices.highlights)
             if !choices.albumPairings.isEmpty {
-                ActionButton(title: "Forget the colors chosen for \(choices.albumPairings.count) albums") { choices.albumPairings = [:] }.padding(.horizontal, DS.Space.n).padding(.vertical, DS.Space.s)
+                ActionButton(title: "Forget the colors chosen for \(choices.albumPairings.count == 1 ? "one album" : "\(choices.albumPairings.count) albums")") { choices.albumPairings = [:] }.padding(.horizontal, DS.Space.n).padding(.vertical, DS.Space.s)
             }
         }
         WindowCard(title: "What moves the colors") {
@@ -282,7 +282,7 @@ private struct AppearancePane: View {
             driver("Instruments", .instruments)
             driver("Song type", .songType)
         }
-        DefaultsRow(isDefault: !choices.hasOwnLook) { app.resetLook() }
+        DefaultsRow(isDefault: !choices.hasOwnLook) { app.resetLook(); app.sayWithUndo("Appearance reset") }
     }
 
     private var pairings: [(Pairing?, String)] { [(nil, "Auto")] + Pairing.allCases.map { ($0, "\($0.rawValue.capitalized): \(AppearancePanel.words($0))") } }

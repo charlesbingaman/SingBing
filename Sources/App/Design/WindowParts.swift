@@ -55,6 +55,8 @@ private struct OwnWindow: ViewModifier {
                 .contentShape(Rectangle()).gesture(WindowDragGesture())
         }
         .background(TitleBar())
+        // The Settings scene paints a gray band there otherwise.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .ignoresSafeArea()
         .focusEffectDisabled()
         .onAppear { Keyboard.shared.isUsed = false }
@@ -76,9 +78,14 @@ enum SelectedText {
 /// Only the three buttons are left of the title bar. The title is still there for the Window menu and VoiceOver.
 private struct TitleBar: NSViewRepresentable {
     func makeNSView(context: Context) -> Look { Look() }
-    func updateNSView(_ view: Look, context: Context) {}
+    func updateNSView(_ view: Look, context: Context) { view.clear() }
     final class Look: NSView {
         override func viewDidMoveToWindow() {
+            clear()
+            // SwiftUI sets up the window once more after this.
+            Task { [weak self] in self?.clear() }
+        }
+        func clear() {
             guard let window, window.styleMask.contains(.titled) else { return }
             window.styleMask.insert(.fullSizeContentView)
             (window.titlebarAppearsTransparent, window.titleVisibility, window.titlebarSeparatorStyle) = (true, .hidden, .none)

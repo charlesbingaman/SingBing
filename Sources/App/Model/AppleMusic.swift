@@ -39,6 +39,14 @@ enum ApplePlace: Hashable, Codable {
     /// The track in the library for a song that was played or queued from here.
     private(set) var tracks: [String: TrackID] = [:]
     private(set) var owned = OwnedSongs()
+    /// What the results pages had loaded and which part was open, for the way back to them.
+    var kept: [String: Results] = [:]
+    struct Results {
+        /// Nil for a little of everything.
+        var kind: CatalogKind?
+        var all = CatalogFinds()
+        var ended: Set<CatalogKind> = []
+    }
 
     /// Nil in the demo.
     @ObservationIgnored private let catalog: (any CatalogSearching)?
@@ -161,8 +169,10 @@ enum ApplePlace: Hashable, Codable {
         monitor.start(queue: .global(qos: .utility))
     }
     func netChanged(isOut: Bool) {
+        let isBack = isOffline && !isOut
         isOffline = isOut
-        if !isOut, state == .offline { tryAgain() }
+        // Pages, covers and the search that failed without it.
+        if isBack || !isOut && state == .offline { tryAgain(); app.lookForCoversAgain() }
     }
 
     private func askForSubscription() async {
@@ -181,10 +191,28 @@ enum ApplePlace: Hashable, Codable {
 
     // MARK: Pages
 
+    /// The page of the album or the artist of a song that streams, by way of the song itself.
+    func openAlbum(of track: Track) { open(track) { .album(CatalogAlbum(of: $0)) } }
+    func openArtist(of track: Track) { open(track) { .artist(CatalogArtist(of: $0)) } }
+    private func open(_ track: Track, _ place: @escaping (CatalogTrack) -> ApplePlace) {
+        Task {
+            var song = catalog?.known(track.id)
+            // In the queue since an earlier day, and not played yet.
+            if song == nil, let finds = try? await catalog?.finds(for: track.title + " " + track.artist, [.songs], from: 0, limit: 25) {
+                song = CatalogMatch.best(finds.songs.map(\.song), for: track)
+            }
+            guard let song else { return app.say(catalog?.permission == .allowed && !isOffline ? "Apple Music doesn't have “\(track.title)” any more." : "This page comes from Apple Music and needs the internet.", isProblem: true) }
+            var shown = CatalogTrack(song)
+            (shown.albumArtist, shown.year) = (track.albumArtist, track.year)
+            app.open(.apple(place(shown)))
+        }
+    }
+
     /// At once, if it was open before.
     func ready(_ place: ApplePlace) -> Page? { pages.first { $0.place == place }?.page }
 
     func page(_ place: ApplePlace) async throws -> Page {
+        watchNet()
         await readOwned()
         if let known = ready(place) { return known }
         guard let catalog else { throw CatalogTrouble.notAllowed }
@@ -243,7 +271,9 @@ enum ApplePlace: Hashable, Codable {
     /// One song from the search. It starts at once, and the rest of its album follows as soon as Apple has named it.
     func play(_ song: CatalogTrack) {
         begin(song) { [self] in
-            guard let first = await takeIn([song]).first, !Task.isCancelled else { return app.say("Could not play “\(song.song.title)”.", isProblem: true) }
+            let first = await takeIn([song]).first
+            guard !Task.isCancelled else { return }
+            guard let first else { return app.say("“\(song.song.title)” couldn't be played.", isProblem: true, action: .init(title: "Try Again") { [weak self] in self?.play(song) }) }
             let source = Self.source(of: first)
             app.play([first], from: source)
             guard !song.song.album.isEmpty, case .album(let page)? = try? await page(.album(CatalogAlbum(of: song))) else { return }
@@ -260,7 +290,7 @@ enum ApplePlace: Hashable, Codable {
             let some = songs.enumerated().filter { canPlay($0.element) }, at = some.firstIndex { $0.offset == place } ?? 0
             let all = await takeIn(some.map(\.element))
             guard !Task.isCancelled else { return }
-            guard all.count == some.count else { return app.say("Could not play “\(songs[place].song.title)”.", isProblem: true) }
+            guard all.count == some.count else { return app.say("“\(songs[place].song.title)” couldn't be played.", isProblem: true, action: .init(title: "Try Again") { [weak self] in self?.play(songs, at: place, from: source) }) }
             app.play(all, from: source, at: at)
         }
     }
@@ -282,8 +312,14 @@ enum ApplePlace: Hashable, Codable {
         case .album, .list:
             guard let place = Self.place(hit) else { return }
             Task {
-                guard let page = try? await page(place), let (songs, source) = Self.songs(page), let first = songs.firstIndex(where: canPlay) else { return app.say("Apple Music did not answer.", isProblem: true) }
-                switch use { case .play: play(songs, at: first, from: source); case .next: playNext(songs); case .last: playLast(songs) }
+                do {
+                    guard let (songs, source) = Self.songs(try await page(place)) else { return }
+                    guard let first = songs.firstIndex(where: canPlay) else { return app.say(whyNot) }
+                    switch use { case .play: play(songs, at: first, from: source); case .next: playNext(songs); case .last: playLast(songs) }
+                } catch {
+                    let text = switch CatalogTrouble(error) { case .offline: "Apple Music needs the internet."; case .notAllowed: "SingBing may not use Apple Music."; case .notFound: "Apple Music doesn't have this any more."; case .noAnswer: "Apple Music did not answer." }
+                    app.say(text, isProblem: true, action: .init(title: "Try Again") { self.use(hit, use) })
+                }
             }
         }
     }
@@ -294,9 +330,10 @@ enum ApplePlace: Hashable, Codable {
         return await takeIn(songs.filter(canPlay))
     }
 
+    private var whyNot: String { hasSubscription ? "Not available to stream" : "Playing these needs an Apple Music subscription." }
     private func with(_ songs: [CatalogTrack], _ use: @escaping ([Track]) -> Void) {
         let some = songs.filter(canPlay)
-        guard !some.isEmpty else { return app.say(hasSubscription ? "Not available to stream" : "Playing these needs an Apple Music subscription.") }
+        guard !some.isEmpty else { return app.say(whyNot) }
         Task {
             let all = await takeIn(some)
             if all.isEmpty { app.say("The songs couldn't be added.", isProblem: true) } else { use(all) }
@@ -329,7 +366,13 @@ enum ApplePlace: Hashable, Codable {
     }
     static func source(_ album: CatalogAlbum) -> QueueSource { QueueSource(kind: .album, name: album.title, key: AlbumID(artist: album.artist, album: album.title).value) }
     static func source(_ list: CatalogList) -> QueueSource { QueueSource(kind: .playlist, name: list.name, key: "apple " + list.id) }
-    static func source(_ artist: CatalogArtist) -> QueueSource { QueueSource(kind: .artist, name: artist.name) }
+    static func source(_ artist: CatalogArtist) -> QueueSource { QueueSource(kind: .artist, name: artist.name, key: "apple " + artist.id) }
+    /// Where "Playing from" leads for something that was played from a page of Apple Music.
+    static func place(_ source: QueueSource) -> ApplePlace? {
+        guard source.key.hasPrefix("apple ") else { return nil }
+        let id = String(source.key.dropFirst(6))
+        return source.kind == .artist ? .artist(CatalogArtist(id: id, name: source.name)) : source.kind == .playlist ? .list(CatalogList(id: id, name: source.name)) : nil
+    }
     private static func source(of track: Track) -> QueueSource {
         track.album.isEmpty ? QueueSource(kind: .search, name: track.title) : QueueSource(kind: .album, name: track.album, key: track.albumID.value)
     }

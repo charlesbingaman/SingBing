@@ -39,7 +39,7 @@ struct NoPlaylists: View {
             if app.browser.shown == nil || !app.browser.playlists.isEmpty { LoadingRows() } else { words }
         }
         // When the app opens on this page, the lists arrive a moment later.
-        .task(id: app.browser.playlists.first?.id) { if let first = app.browser.playlists.first { app.browser.open(.playlist(first.id)) } }
+        .task(id: app.browser.playlists.first?.id) { if let first = app.browser.playlists.first { app.browser.replace(with: .playlist(first.id)) } }
     }
     private var words: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
@@ -149,7 +149,7 @@ private struct PlaylistRow: View {
             }.font(DS.Font.number).frame(width: 34, alignment: .leading)
             CoverArt(cover: track.cover, name: track.coverName, size: .row).frame(width: DS.Size.thumb)
             VStack(alignment: .leading, spacing: 1) {
-                Text(track.title).font(DS.Font.row).foregroundStyle(isNow ? scheme.accentOnFieldColor : DS.Ink.primary)
+                Text(track.title).wholeName(track.title, DS.Font.row).foregroundStyle(isNow ? scheme.accentOnFieldColor : DS.Ink.primary)
                 Text(track.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             // What it is sorted by can be seen.

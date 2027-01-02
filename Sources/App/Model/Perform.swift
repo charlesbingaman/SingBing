@@ -13,11 +13,11 @@ extension AppModel {
         let queue = player.queue, choices = settings.choices
         c.isPlaying = player.isPlaying
         c.hasSong = player.current != nil
-        (c.hasAlbum, c.hasArtist) = (c.hasSong && now.albumIsHere, c.hasSong && now.artistIsHere)
+        (c.hasAlbum, c.hasArtist) = (c.hasSong && now.hasAlbumPage, c.hasSong && now.hasArtistPage)
         c.hasPlayable = player.queue.isEmpty ? index.all.values.contains { $0.canPlay && !$0.isStream } : true
         c.hasAppleMusic = index.protected > 0
-        let isCovered = visualizerIsFull || page == .nowPlaying || page == .playlists && browser.openPlaylist == nil || panel != nil && panel != .appearance
-        (c.canGoBack, c.canGoForward) = (songView != nil || !isCovered && browser.path.count > 1, songView == nil && !isCovered && !browser.ahead.isEmpty)
+        let isCovered = visualizerIsFull || panel != nil && panel != .appearance
+        (c.canGoBack, c.canGoForward) = (songView != nil || !isCovered && !browser.behind.isEmpty, songView == nil && !isCovered && !browser.ahead.isEmpty)
         let level = volume
         (c.canTurnUp, c.canTurnDown) = (level.level < 1 || level.isMuted, level.level > 0)
         (c.hasSleepTimer, c.isLooking) = (player.sleepsAt != nil, isLookingForMusic)
@@ -144,8 +144,8 @@ extension AppModel {
         case .sleepOff: player.sleep(at: nil); say("Sleep timer off")
         case .favorite: now.toggleFavorite()
         case .addToPlaylist: if let track = player.current { pickPlaylist(for: [track.id]) }
-        case .goToAlbum: if let track = player.current, now.albumIsHere { open(.album(track.albumID)) }
-        case .goToArtist: if let track = player.current, now.artistIsHere { open(.artist(track.shownAlbumArtist)) }
+        case .goToAlbum: if let track = player.current { if now.albumIsHere { open(.album(track.albumID)) } else if now.hasAlbumPage { apple.openAlbum(of: track) } }
+        case .goToArtist: if let track = player.current { if now.artistIsHere { open(.artist(track.shownAlbumArtist)) } else if now.hasArtistPage { apple.openArtist(of: track) } }
         case .miniPlayer: if isMini { closeMini?() } else { openWindow?(.mini) }
         case .help: openWindow?(.help)
         case .allShortcuts: if panel == .shortcuts { closePanel() } else { show(.shortcuts) }
@@ -223,6 +223,7 @@ extension AppModel {
     /// Where "Playing from" leads, or nil if there is no such place, as for an album that isn't in the library.
     var playingFrom: Place? {
         guard let source = player.queue.source else { return nil }
+        if let place = AppleMusic.place(source) { return .apple(place) }
         switch source.kind {
         case .album:
             guard let track = player.current, track.albumID.value == source.key || source.key.isEmpty else { return nil }
@@ -236,7 +237,7 @@ extension AppModel {
         }
     }
 
-    private func show(_ new: Page) { withAnimation(DS.Motion.move) { page = new; visualizerIsFull = false }; enter(new) }
+    private func show(_ new: Page) { browser.move { withAnimation(DS.Motion.move) { page = new; visualizerIsFull = false }; enter(new) } }
     /// The library comes into view, so that the choice can be seen.
     private func show(only origin: TrackOrigin) {
         settings.choices.origin = origin

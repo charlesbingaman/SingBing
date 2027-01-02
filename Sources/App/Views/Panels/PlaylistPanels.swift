@@ -19,7 +19,7 @@ struct RenamePanel: View {
     var body: some View {
         NamePanel(title: "Rename playlist", detail: nil, button: "Rename", name: list.name) { name in
             guard name != list.name else { return }
-            app.changePlaylist { [id = list.id] in try await $0.rename(id, to: name) }
+            app.changePlaylist("Rename Playlist", says: "Renamed to \(name)") { [id = list.id] in try await $0.rename(id, to: name) }
         }
     }
 }

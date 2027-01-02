@@ -38,7 +38,7 @@ private struct AppleLoader: View {
                 if page != nil { AppleFoot() }
             }.padding(.bottom, DS.Space.l)
         }
-        .pageScrollBar(fades: false).followsPicks()
+        .pageScrollBar(fades: false).followsPicks().keepsPlace()
         .task(id: [tries, app.apple.attempt]) {
             trouble = nil
             do {

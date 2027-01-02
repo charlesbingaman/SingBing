@@ -33,6 +33,7 @@ struct CatalogArt: View {
     @Environment(AppModel.self) private var app
     @State private var image: CGImage?
     @State private var loaded: URL?
+    private struct Wanted: Equatable { let url: URL?, attempt: Int }
     var body: some View {
         let url = isLarge ? picture?.large : picture?.small
         let shape = isRound ? AnyShape(Circle()) : AnyShape(RoundedRectangle(radius))
@@ -44,8 +45,9 @@ struct CatalogArt: View {
         }
         .aspectRatio(1, contentMode: .fit).clipShape(shape)
         .animation(.easeOut(duration: 0.4), value: loaded)
-        .task(id: url) {
-            guard let url, let new = await app.pictures.image(url), !Task.isCancelled else { return }
+        // Once more when the internet is back.
+        .task(id: Wanted(url: url, attempt: app.apple.attempt)) {
+            guard loaded != url, let url, let new = await app.pictures.image(url), !Task.isCancelled else { return }
             (image, loaded) = (new, url)
         }
         .accessibilityHidden(true)

@@ -28,6 +28,11 @@ import SongInfo
     private(set) var isLookingForLyrics = false
     /// The service for lyrics couldn't be reached, which isn't the same as a song without words.
     private(set) var lyricsAreOutOfReach = false
+    private(set) var aboutIsOutOfReach = false
+    /// A song that streams has its album and its artist in Apple's catalog, if not in the library.
+    private var isInCatalog: Bool { track?.isStream == true && app.apple.isHere }
+    var hasAlbumPage: Bool { albumIsHere || isInCatalog && track?.album.isEmpty == false }
+    var hasArtistPage: Bool { artistIsHere || isInCatalog && track?.artist.isEmpty == false }
     private(set) var scheme: Scheme
 
     /// They hold each other, and that's fine: there is one app for as long as it runs, and a lookup may still be on its way at the end.
@@ -47,7 +52,7 @@ import SongInfo
         if !isSame { (analysis, lyrics, credits, aboutAlbum, aboutArtist, isUnmeasurable, isFavorite) = (nil, nil, [], nil, nil, false, false) }
         // A file always has both. For a song without one they are looked up below.
         if !isSame || new?.isStream != true { (albumIsHere, artistIsHere) = (new.map { !$0.isStream && !$0.album.isEmpty } ?? false, new.map { !$0.isStream && !$0.shownAlbumArtist.isEmpty } ?? false) }
-        if !isSame { (isLookingForLyrics, lyricsAreOutOfReach) = (new != nil, false) }
+        if !isSame { (isLookingForLyrics, lyricsAreOutOfReach, aboutIsOutOfReach) = (new != nil, false, false) }
         guard let new else { album = []; return }
         loader = Task { await load(new) }
     }
@@ -84,6 +89,9 @@ import SongInfo
         let artist = await lookups.artist(named: track.shownAlbumArtist)
         guard !Task.isCancelled else { return }
         aboutArtist = artist
+        let isNowhere = about == nil && artist == nil ? await lookups.rest(of: [.wikipedia]) != nil : false
+        guard !Task.isCancelled else { return }
+        aboutIsOutOfReach = isNowhere
     }
 
     /// Also when the analyzer has just finished this song.

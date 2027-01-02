@@ -75,6 +75,26 @@ extension EnvironmentValues {
 extension View {
     /// Words for a control when the pointer rests on it, and a hint for VoiceOver. A shortcut may also stand at the end in brackets.
     func tip(_ text: String, shortcut: String? = nil) -> some View { modifier(Tipped(text: text, shortcut: shortcut)) }
+    /// A name on one line, whole when the pointer rests on it, but only where it is cut.
+    func wholeName(_ name: String, _ font: Font) -> some View { self.font(font).lineLimit(1).modifier(CutName(name: name, font: font)) }
+}
+
+/// Measured only when the pointer comes, so that long lists pay nothing for it.
+private struct CutName: ViewModifier {
+    @MainActor final class Room { var width = 0.0 }
+    let name: String, font: Font
+    @Environment(\.fontResolutionContext) private var context
+    @State private var room = Room()
+    @State private var isCut = false
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Double.self) { $0.size.width } action: { room.width = $0 }
+            .onHover { isOver in
+                let isNow = isOver && NSAttributedString(string: name, attributes: [.font: font.resolve(in: context).ctFont]).size().width > room.width + 1
+                if isNow != isCut { isCut = isNow }
+            }
+            .tip(isCut ? name : "")
+    }
 }
 
 private struct Tipped: ViewModifier {

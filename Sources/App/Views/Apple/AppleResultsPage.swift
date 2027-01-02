@@ -6,15 +6,15 @@ import SwiftUI
 /// Everything Apple has for some words.
 struct AppleResultsPage: View {
     let words: String
-    private enum Part: Hashable { case top, kind(CatalogKind) }
     @Environment(AppModel.self) private var app
-    @State private var part = Part.top
-    /// What came after the first answer, kind by kind.
-    @State private var all = CatalogFinds()
-    @State private var ended: Set<CatalogKind> = []
     @State private var loading: CatalogKind?
     /// More couldn't be loaded.
     @State private var isStuck = false
+
+    /// What came so far stays for the way back.
+    private var results: AppleMusic.Results { app.apple.kept[words] ?? .init() }
+    private var all: CatalogFinds { results.all }
+    private func change(_ body: (inout AppleMusic.Results) -> Void) { body(&app.apple.kept[words, default: .init()]) }
 
     var body: some View {
         let apple: AppleMusic = app.apple, isFirst = all.isEmpty
@@ -28,22 +28,22 @@ struct AppleResultsPage: View {
                 else if isFirst, apple.state == .ready, apple.findsFor == words { AppleLine(text: "Nothing in Apple Music for “\(words)”.") }
                 else if isFirst { VStack(spacing: 2) { ForEach(0..<8, id: \.self) { WaitingRow(tile: DS.Size.thumb, number: $0).frame(height: DS.Size.songRow) } } }
                 else {
-                    switch part { case .top: top; case .kind(let kind): list(kind) }
-                    if isStuck { AppleLine(text: "Apple Music did not answer.", link: ("Try again", { if case .kind(let kind) = part { more(kind) } })) }
+                    if let kind = results.kind { list(kind) } else { top }
+                    if isStuck { AppleLine(text: "Apple Music did not answer.", link: ("Try again", { if let kind = results.kind { more(kind) } })) }
                     AppleFoot()
                 }
             }.padding(.bottom, DS.Space.l)
         }
-        .pageScrollBar().followsPicks()
+        .pageScrollBar().followsPicks().keepsPlace(results.kind?.rawValue ?? "")
         .task(id: apple.attempt) {
             guard all.isEmpty else { return }
             await apple.look(for: words)
-            if apple.findsFor == words { all = apple.finds }
+            if apple.findsFor == words, !apple.finds.isEmpty { change { $0.all = apple.finds } }
         }
     }
 
     private var parts: some View {
-        SegmentBar(options: [(Part.top, "Top"), (.kind(.songs), "Songs"), (.kind(.albums), "Albums"), (.kind(.artists), "Artists"), (.kind(.lists), "Playlists")], selected: part, isGlass: false) { part = $0 }
+        SegmentBar(options: [(CatalogKind?.none, "Top"), (.songs, "Songs"), (.albums, "Albums"), (.artists, "Artists"), (.lists, "Playlists")], selected: results.kind, isGlass: false) { kind in change { $0.kind = kind } }
     }
     private var source: QueueSource { QueueSource(kind: .search, name: words) }
 
@@ -57,7 +57,7 @@ struct AppleResultsPage: View {
         if !all.lists.isEmpty { section("Playlists", .lists, 6); AppleShelf(hits: all.lists.map(CatalogHit.list)) }
     }
     private func section(_ title: String, _ kind: CatalogKind, _ most: Int) -> some View {
-        AppleSection(title: title, all: all.count(kind) > most ? { part = .kind(kind) } : nil)
+        AppleSection(title: title, all: all.count(kind) > most ? { change { $0.kind = kind } } : nil)
     }
 
     private func best_(_ hit: CatalogHit) -> some View {
@@ -88,17 +88,17 @@ struct AppleResultsPage: View {
         if loading == kind { WaitingRow(tile: DS.Size.thumb).frame(height: DS.Size.songRow) }
     }
     private func more(_ kind: CatalogKind) {
-        guard loading == nil, !ended.contains(kind), all.count(kind) > 0 else { return }
+        guard loading == nil, !results.ended.contains(kind), all.count(kind) > 0 else { return }
         (loading, isStuck) = (kind, false)
         Task {
             defer { loading = nil }
             do {
                 let old = all.count(kind), new = try await app.apple.more(kind, for: words, from: old)
-                all.append(new)
-                if all.count(kind) == old { ended.insert(kind) }
+                change { $0.all.append(new) }
+                if all.count(kind) == old { change { $0.ended.insert(kind) } }
             } catch {
                 // The end of a list can look like an error.
-                if CatalogTrouble(error) == .notFound { ended.insert(kind) } else { isStuck = true }
+                if CatalogTrouble(error) == .notFound { change { $0.ended.insert(kind) } } else { isStuck = true }
             }
         }
     }

@@ -37,10 +37,17 @@ enum BrowserContent: Equatable {
     case apple(ApplePlace)
 }
 
-/// Where the library page is and what it shows.
+/// Where somebody is or was: one of the three pages, and the way in the library under it.
+struct Stand: Equatable { var page: Page; var path: [Place] }
+
+/// Where the library page is and what it shows, and the way there.
 @MainActor @Observable final class Browser {
-    private(set) var path: [Place]
-    private(set) var ahead: [Place] = []
+    private(set) var stand: Stand
+    private(set) var behind: [Stand] = []
+    private(set) var ahead: [Stand] = []
+    /// From a section to what is open in it, for the crumbs.
+    var path: [Place] { stand.path }
+    var page: Page { get { stand.page } set { move { stand.page = newValue } } }
     private(set) var content = BrowserContent.empty
     /// The place that `content` belongs to. It lags behind `place` for the few milliseconds of a load.
     private(set) var shown: Place?
@@ -54,9 +61,12 @@ enum BrowserContent: Equatable {
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loader: Task<Void, Never>?
-    init(_ library: Library, origin: TrackOrigin = .all, last: LastPlace = LastPlace()) {
+    init(_ library: Library, origin: TrackOrigin = .all, last: LastPlace = LastPlace(), page: Page = .library) {
         (self.library, self.origin) = (library, origin)
-        path = last.path.isEmpty ? [.section(.albums)] : last.path
+        let path = last.path.isEmpty ? [.section(.albums)] : last.path
+        stand = Stand(page: page, path: path)
+        // After a restart Back still leads out of what was open.
+        behind = (1..<path.count).map { Stand(page: .library, path: Array(path.prefix($0))) }
         (sort, isDescending, albumSort) = (last.sort, last.isDescending, last.albumSort)
     }
 
@@ -66,14 +76,45 @@ enum BrowserContent: Equatable {
 
     func open(_ new: Place) {
         guard new != place else { return }
-        ahead = []
-        if case .section = new { path = [new] } else if case .playlist = new { path = [new] } else { path.append(new) }
-        selection = []
-        reload()
+        let isTop = switch new { case .section, .playlist: true; default: false }
+        move { stand.path = isTop ? [new] : path + [new] }
     }
-    func back() { guard path.count > 1 else { return }; ahead.append(path.removeLast()); selection = []; reload() }
-    func forward() { guard let next = ahead.popLast() else { return }; path.append(next); selection = []; reload() }
-    func back(to index: Int) { while path.count > index + 1 { ahead.append(path.removeLast()) }; selection = []; reload() }
+    /// The app opens it by itself, in place of what was there, so Back doesn't lead there again.
+    func replace(with new: Place) {
+        guard new != place else { return }
+        isMoving = true
+        defer { isMoving = false }
+        stand.path = [new]
+        arrive()
+    }
+    func back() { if let last = behind.popLast() { ahead.append(stand); go(last) } }
+    func forward() { if let next = ahead.popLast() { behind.append(stand); go(next) } }
+    func back(to index: Int) { move { stand.path = Array(path.prefix(index + 1)) } }
+    /// A playlist that is gone is no longer on the way.
+    func forget(_ place: Place) {
+        behind.removeAll { $0.path.contains(place) }
+        ahead.removeAll { $0.path.contains(place) }
+    }
+
+    @ObservationIgnored private var isMoving = false
+    /// One step, whatever changes in it: Back undoes all of it.
+    func move(_ change: () -> Void) {
+        guard !isMoving else { return change() }
+        isMoving = true
+        defer { isMoving = false }
+        let old = stand
+        change()
+        guard stand != old else { return }
+        behind = behind.suffix(99) + [old]
+        if !ahead.isEmpty { ahead = [] }
+        if stand.path != old.path { arrive() }
+    }
+    private func go(_ new: Stand) {
+        let old = stand
+        stand = new
+        if new.path != old.path { arrive() }
+    }
+    private func arrive() { selection = []; reload() }
 
     /// What was open at the last start may be gone since. Then it is the place before it.
     func leaveWhatIsGone() async {
@@ -81,7 +122,10 @@ enum BrowserContent: Equatable {
         var kept = path
         while let last = kept.last, await !Self.exists(last, library) { kept.removeLast() }
         // Somebody was faster and is elsewhere.
-        if kept != before, path == before { path = kept.isEmpty ? [.section(.albums)] : kept }
+        if kept != before, path == before {
+            stand.path = kept.isEmpty ? [.section(.albums)] : kept
+            behind.removeAll { $0.path.count >= path.count }
+        }
     }
     private static func exists(_ place: Place, _ library: Library) async -> Bool {
         func has(_ filter: TrackFilter) async -> Bool { ((try? await library.tracks(filter, limit: 1)) ?? []).isEmpty == false }

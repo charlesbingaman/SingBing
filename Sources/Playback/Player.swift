@@ -15,6 +15,8 @@ import Shared
         public let count: Int
         /// So many failed that the music stopped, and this song waits. Otherwise the next one follows.
         public let hasStopped: Bool
+        /// Apple Music can't play anything at the moment, and this is why.
+        public var fault: CatalogFault?
         /// Tells the same problem at another try apart.
         let number: Int
     }
@@ -80,6 +82,8 @@ import Shared
     @ObservationIgnored private var seekIsWaiting: Double?
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var problems = 0
+    /// The Apple Music song that was last looked up ahead of its turn.
+    @ObservationIgnored private var prepared: TrackID?
     /// Where the song that is heard began.
     @ObservationIgnored private var begun = 0.0
     /// Until then nothing is saved, or the empty queue would replace the kept one.
@@ -405,6 +409,11 @@ import Shared
         let next = queue.following.flatMap { try? sound($0) }
         let sound = next?.isProtected == loaded.isProtected ? next?.sound : nil
         send { await $0.lineUp(sound) }
+        // Until then there is time to find it in Apple's catalog.
+        if let next, next.isProtected, !loaded.isProtected, let protected, prepared != next.sound.track?.id {
+            prepared = next.sound.track?.id
+            Task { await protected.prepare(next.sound) }
+        }
     }
 
     private func handle(_ event: PlayerEvent) {
@@ -445,6 +454,10 @@ import Shared
                 // The one after it couldn't be read. Starting it says why.
                 handle(.ended(item.id))
             }
+        case .refused(let id, let fault):
+            guard let item = queue.current, item.id == id, loaded?.item == id else { return }
+            loaded = nil
+            passApple(item, fault)
         }
     }
 
@@ -486,6 +499,26 @@ import Shared
         case nil: error.localizedDescription
         }
         skip(item, reason)
+    }
+
+    /// Every song of Apple Music would fail now. It goes on with the next one that is a file of the person's own,
+    /// or waits at this song if there is none.
+    private func passApple(_ item: QueueItem, _ fault: CatalogFault) {
+        problems += 1
+        var ahead = queue, found: QueueItem?
+        for _ in 0..<(queue.upNext.count + queue.rest.count) {
+            guard case .play(let next) = ahead.next() else { break }
+            if track(next.track)?.access == .open { found = next; break }
+        }
+        problem = Problem(track: item.track, reason: fault.words, count: 1, hasStopped: found == nil, fault: fault, number: problems)
+        if let found {
+            queue = ahead
+            follow(.play(found))
+            save()
+        } else {
+            isPlaying = false
+            wait(item, at: clock.seconds)
+        }
     }
 
     private func skip(_ item: QueueItem, _ reason: String) {

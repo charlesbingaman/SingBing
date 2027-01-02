@@ -8,6 +8,8 @@ import Observation
     @ObservationIgnored private var places: [Place] = []
     @ObservationIgnored private var columns = 1
     @ObservationIgnored private var open: (Place) -> Void = { _ in }
+    /// What Return opened. On the way back the ring is there again, so that the arrow keys go on from it.
+    @ObservationIgnored private var opened: Place?
 
     /// They came on the screen, in the order they are read, or the number beside each other changed.
     func offer(_ new: [Place], columns: Int, open: @escaping (Place) -> Void) {
@@ -16,6 +18,7 @@ import Observation
         places = new
         // Another page begins without a ring. A list that only got longer keeps it.
         if let cursor, !new.contains(cursor) { clear() }
+        if cursor == nil, let opened, new.contains(opened) { (cursor, self.opened) = (opened, nil) }
     }
     func withdraw(_ old: [Place]) {
         guard places == old else { return }
@@ -43,6 +46,7 @@ import Observation
     }
     func openCursor() -> Bool {
         guard let cursor else { return false }
+        opened = cursor
         open(cursor)
         return true
     }

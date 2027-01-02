@@ -5,7 +5,7 @@ import SwiftUI
 struct ShortcutsPanel: View {
     @Environment(AppModel.self) private var app
     /// One command stands for its whole menu, because SwiftUI has a CommandMenu too.
-    private static let columns: [[AppCommand]] = [[.playPause], [.showLibrary], [.settings, .chooseFolder, .commandSearch, .favorite, .miniPlayer, .help]]
+    private static let columns: [[AppCommand]] = [[.playPause], [.showLibrary], [.settings, .chooseFolder, .commandSearch, .miniPlayer, .help]]
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {

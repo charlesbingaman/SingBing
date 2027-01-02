@@ -92,6 +92,8 @@ enum DS {
         static let shortestPress = Duration.milliseconds(140)
         /// One thing in place of another.
         static let swap = Animation.easeInOut(duration: 0.16)
+        /// How long a finger rests on something, in seconds: until a row can be carried, until the menu of what can't be carried opens, and until the menu of a row opens.
+        static let holdLift = 0.25, hold = 0.4, holdRow = 0.6
         static let stillAfter = 4.0, fadeAway = Animation.easeOut(duration: 0.3)
         /// Small answers for fun: how long one takes at most, and how long until the same one may come again.
         static let treat = 0.6, treatRest = 10.0
@@ -157,7 +159,8 @@ extension Edge {
 
 extension View {
     /// What lies behind an open panel: no click, no key, no Tab and no VoiceOver gets there.
-    func covered(_ isCovered: Bool) -> some View { disabled(isCovered).environment(\.isCovered, isCovered).accessibilityHidden(isCovered) }
+    /// The container stays while its content is hidden and shown again. Without it VoiceOver finds the whole page where the keyboard is.
+    func covered(_ isCovered: Bool) -> some View { disabled(isCovered).environment(\.isCovered, isCovered).accessibilityElement(children: .contain).accessibilityHidden(isCovered) }
     /// Switched off, at 38 percent, also while a panel lies over it.
     func unavailable(_ isOff: Bool) -> some View { disabled(isOff).transformEnvironment(\.isCovered) { if isOff { $0 = false } } }
     func glassPanel(_ radius: Double = DS.Radius.panel) -> some View { modifier(GlassPanel(shape: RoundedRectangle(radius))) }

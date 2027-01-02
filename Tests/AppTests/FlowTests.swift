@@ -27,6 +27,30 @@ extension OneApp {
             #expect(app.notice == nil)
         }
 
+        @Test func backWalksTheWholeWay() async throws {
+            let app = try await AppTests.app(), album = try #require(try await app.library.albums(sort: .artist).first)
+            defer { app.perform(.showLibrary); app.open(.section(.albums)) }
+            app.panel = nil
+            app.open(.section(.albums))
+            app.open(.album(album.id)); app.open(.section(.artists)); app.perform(.showNowPlaying)
+            func back() -> Stand { app.perform(.goBack); return app.browser.stand }
+            #expect(app.commandContext.isAvailable(.goBack))
+            #expect(back() == Stand(page: .library, path: [.section(.artists)]))
+            #expect(back() == Stand(page: .library, path: [.section(.albums), .album(album.id)]))
+            app.perform(.goForward); app.perform(.goForward)
+            #expect(app.page == .nowPlaying && !app.commandContext.isAvailable(.goForward))
+            _ = back()
+            // Something new ends the way forward, and one step is one step, also from another page.
+            app.perform(.showNowPlaying); app.open(.section(.songs))
+            #expect(!app.commandContext.isAvailable(.goForward))
+            #expect(back().page == .nowPlaying)
+            // A playlist that is gone is not on the way any more.
+            let list = try await app.library.createPlaylist(named: "Short Walk", with: [])
+            app.open(.playlist(list.id)); app.open(.section(.songs))
+            app.browser.forget(.playlist(list.id)); _ = try await app.library.delete(list.id)
+            #expect(back().page == .nowPlaying)
+        }
+
         @Test func theEndOfTheMusic() async throws {
             let app = try await AppTests.app(), page = app.page
             defer { app.page = page; app.dismissNotice(); if app.player.isPlaying { app.player.togglePlay() } }

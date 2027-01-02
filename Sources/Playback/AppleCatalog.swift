@@ -26,6 +26,8 @@ public struct LibraryList: Sendable {
     /// Everything that Apple has named so far, also by the search.
     var songs: [String: Song] = [:]
     private var isAllowed = false
+    public private(set) var isAsking = false
+    public var isReady: Bool { Self.isAllowed }
     private var isLoaded = false
     /// The names of the song that is heard and the one after it. Apple's player gives its entries new names once it has
     /// loaded them, so their places in its queue count, and `place` is where the current one is.
@@ -123,6 +125,8 @@ public struct LibraryList: Sendable {
         if matches != old { keepMatches() }
     }
 
+    public func known(_ track: TrackID) -> CatalogSong? { matches[track.description] }
+
     private func keepMatches() {
         guard let storage else { return }
         let all = matches
@@ -138,7 +142,8 @@ public struct LibraryList: Sendable {
         player.state.shuffleMode = .off
         watch()
         try await player.prepareToPlay()
-        if seconds > 0 { player.playbackTime = seconds }
+        // By now it may be another song.
+        if seconds > 0, isLoaded, current == name { player.playbackTime = seconds }
         return name
     }
 
@@ -176,7 +181,10 @@ public struct LibraryList: Sendable {
     private func allow() async throws {
         guard !isAllowed else { return }
         guard Self.mayAsk else { throw CatalogFault.notAllowed }
-        guard await MusicAuthorization.request() == .authorized else { throw CatalogFault.notAllowed }
+        isAsking = true
+        let answer = await MusicAuthorization.request()
+        isAsking = false
+        guard answer == .authorized else { throw CatalogFault.notAllowed }
         guard try await MusicSubscription.current.canPlayCatalogContent else { throw CatalogFault.noSubscription }
         isAllowed = true
     }

@@ -45,6 +45,8 @@ struct EqualizerPage: View {
                     tools
                     HStack(spacing: EQSize.gap) {
                         EqualizerPlot(desk: desk).overlay { if desk.isLocked { locked } }
+                            // SwiftUI takes the corners away from the view's own layer.
+                            .clipShape(RoundedRectangle(DS.Radius.panel))
                             .overlay(RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.line, lineWidth: 1).allowsHitTesting(false))
                         if !isNarrow { EqualizerOutput(desk: desk, isRow: false).frame(width: EQSize.output) }
                     }.frame(height: plot)
@@ -62,7 +64,7 @@ struct EqualizerPage: View {
         .onChange(of: isStill, initial: true) { desk.isStill = isStill }
         // Whoever changes the sound or starts it, the picture follows.
         .onChange(of: desk.control.equalizer) { desk.wake() }
-        .onChange(of: isPlaying) { desk.wake() }
+        .onChange(of: isPlaying, initial: true) { desk.isPlaying = isPlaying }
         .accessibilityElement(children: .contain)
     }
 
