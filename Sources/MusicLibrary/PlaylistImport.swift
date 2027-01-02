@@ -4,8 +4,16 @@ import Shared
 /// A playlist from a file, and which of its songs are in the library.
 public struct PlaylistMatch: Sendable {
     public let list: PlaylistFile.List
+    public enum Item: Hashable, Sendable {
+        case file(TrackID)
+        /// Not in the music folder, but in Apple Music.
+        case stream(PlaylistFile.Song)
+    }
     /// In the order of the list.
-    public let found: [TrackID]
+    public let items: [Item]
+    /// Those of them that are in the music folder.
+    public var found: [TrackID] { items.compactMap { if case .file(let id) = $0 { id } else { nil } } }
+    /// What can't be used: no file here, and nothing that Apple Music could be asked for.
     public let missing: [PlaylistFile.Song]
     /// Apple Music downloads in the list of another player. It becomes one of the person's own, and those hold only their own files.
     public let leftOut: [PlaylistFile.Song]
@@ -13,19 +21,23 @@ public struct PlaylistMatch: Sendable {
 
 extension Library {
     /// First by the place of the file, then by title and artist, with the album and the length to tell versions apart.
-    /// A song that fits only by its name is reported as missing, because it may be another recording.
+    /// A song that fits only by its name doesn't count, because it may be another recording. In a list of the Music app
+    /// such a song streams instead.
     public func match(_ lists: [PlaylistFile.List]) throws -> [PlaylistMatch] {
         let known = try KnownSongs(db)
         var answers: [PlaylistFile.Song: TrackID?] = [:]
         return lists.map { list in
-            var found: [TrackID] = [], missing: [PlaylistFile.Song] = [], leftOut: [PlaylistFile.Song] = []
+            var items: [PlaylistMatch.Item] = [], missing: [PlaylistFile.Song] = [], leftOut: [PlaylistFile.Song] = []
             for song in list.songs {
                 let answer: TrackID?
                 if let before = answers[song] { answer = before } else { answer = known.find(song); answers[song] = .some(answer) }
-                guard let answer else { missing.append(song); continue }
-                if list.key == nil, known.protected.contains(answer) { leftOut.append(song) } else { found.append(answer) }
+                guard let answer else {
+                    if list.key != nil, song.canStream { items.append(.stream(song)) } else { missing.append(song) }
+                    continue
+                }
+                if list.key == nil, known.protected.contains(answer) { leftOut.append(song) } else { items.append(.file(answer)) }
             }
-            return PlaylistMatch(list: list, found: found, missing: missing, leftOut: leftOut)
+            return PlaylistMatch(list: list, items: items, missing: missing, leftOut: leftOut)
         }
     }
 }
@@ -39,11 +51,11 @@ private struct KnownSongs {
 
     init(_ db: Database) throws {
         // Of a song that is here twice, the other file leads to the one that is shown.
-        let paths = try db.rows("SELECT f.path, coalesce(c.uuid, f.uuid) FROM tracks t JOIN files f ON f.id = t.id LEFT JOIN files c ON c.id = t.copy_of") {
+        let paths = try db.rows("SELECT f.path, coalesce(c.uuid, f.uuid) FROM tracks t JOIN files f ON f.id = t.id LEFT JOIN files c ON c.id = t.copy_of WHERE f.stream = 0") {
             (Self.place($0.string(0)), UUID(uuidString: $0.string(1)))
         }
         for (path, id) in paths { if let id { byPath[path] = TrackID(id) } }
-        let all = try db.rows("SELECT f.uuid, t.title, t.artist, t.album_artist, t.album, f.seconds, f.access = 'protected' FROM tracks t JOIN files f ON f.id = t.id WHERE t.copy_of IS NULL ORDER BY t.id") { r in
+        let all = try db.rows("SELECT f.uuid, t.title, t.artist, t.album_artist, t.album, f.seconds, f.access = 'protected' FROM tracks t JOIN files f ON f.id = t.id WHERE t.copy_of IS NULL AND f.stream = 0 ORDER BY t.id") { r in
             (r.string(1), Song(id: TrackID(UUID(uuidString: r.string(0)) ?? UUID()), artists: Self.artists(r.string(2), r.string(3)),
                                album: Folding.key(r.string(4)), seconds: r.double(5), isProtected: r.bool(6)))
         }

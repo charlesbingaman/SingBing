@@ -106,7 +106,8 @@ extension Library {
     /// A playlist of the Music app. If it is here already, it becomes what the file says now.
     /// - Parameter key: what the Music app knows it by.
     @discardableResult
-    public func takeIn(_ name: String, key: String, songs: [TrackID]) throws -> Playlist {
+    public func takeIn(_ name: String, key: String, items: [PlaylistMatch.Item]) throws -> Playlist {
+        let songs = try streams(for: items)
         guard let known = try db.rows("SELECT uuid FROM playlists WHERE source = ?", [.text(key)], { UUID(uuidString: $0.string(0)) }).first ?? nil
         else { return try make(name, songs, source: key) }
         try change(PlaylistID(known), isImport: true) { playlist in

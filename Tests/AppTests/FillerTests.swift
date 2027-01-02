@@ -1,4 +1,5 @@
 import Analysis
+import AppKit
 import Foundation
 import LivingColor
 import MusicLibrary
@@ -94,6 +95,30 @@ import Testing
         #expect(asked.withLock { $0.count } == 1)
         #expect(!web.asked.isEmpty, "What Apple doesn't have is looked for elsewhere")
         await filler.stop()
+    }
+
+    /// Songs without a file: one question for each album, only when somebody looks.
+    @Test func coversOfSongsWithoutAFile() async throws {
+        let (library, _) = try await library()
+        let base = FileManager.default.temporaryDirectory.appending(path: "SingBing list " + UUID().uuidString + ".xml")
+        let songs = (1...6).map { ["Track ID": $0, "Name": "Kite \($0)", "Artist": "Mara Flint", "Album": "Box \(($0 - 1) / 2)", "Total Time": 90_000] as [String: Any] }
+        let list: [String: Any] = ["Name": "Kites", "Playlist Items": (1...6).map { ["Track ID": $0] }]
+        try PropertyListSerialization.data(fromPropertyList: ["Tracks": Dictionary(uniqueKeysWithValues: songs.enumerated().map { ("\($0.offset)", $0.element) }), "Playlists": [list]], format: .xml, options: 0).write(to: base)
+        let match = try #require(try await library.match(try PlaylistFile(base).lists).first)
+        try await library.takeIn("Kites", key: "kites", items: match.items)
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 300, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let picture = try #require(bitmap.representation(using: .png, properties: [:])), asked = Mutex<[String]>([])
+        let covers = StreamCovers(library: library) { song in
+            asked.withLock { $0.append(song.album) }
+            return song.album == "Box 2" ? nil : picture
+        }
+        let all = try await library.streams()
+        #expect(all.count == 6 && asked.withLock { $0.isEmpty })
+        await withTaskGroup { group in for song in all { group.addTask { await covers.look(for: song) } } }
+        for song in all { await covers.look(for: song) }
+        #expect(asked.withLock { $0.sorted() } == ["Box 0", "Box 1", "Box 2"])
+        for _ in 0..<100 where try await library.streams().count(where: { $0.cover != nil }) < 4 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(try await library.streams().filter { $0.cover == nil }.map(\.album) == ["Box 2", "Box 2"])
     }
 
     /// Settings from before a service existed have it switched on. One that was switched off stays off.

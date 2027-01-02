@@ -82,6 +82,11 @@ public struct Track: Identifiable, Hashable, Codable, Sendable {
         return isCompilation ? "Various Artists" : artist
     }
     public var albumID: AlbumID { AlbumID(artist: shownAlbumArtist, album: album) }
+
+    /// What stands in place of a path for a song that has no file.
+    public static let streamPrefix = "apple-music:"
+    /// A song of an Apple Music playlist that isn't in the music folder. Apple's own player finds it by its name.
+    public var isStream: Bool { path.hasPrefix(Self.streamPrefix) }
 }
 
 extension String {

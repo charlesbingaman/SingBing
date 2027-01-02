@@ -34,6 +34,7 @@ import UniformTypeIdentifiers
     let picks = Picks()
     private(set) var now: NowModel!
     @ObservationIgnored private let filler: InfoFiller
+    private let streamCovers: StreamCovers
     @ObservationIgnored private var system: SystemControls?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
@@ -76,6 +77,10 @@ import UniformTypeIdentifiers
         browser = Browser(library, origin: settings.choices.origin)
         levels = Levels(player)
         filler = InfoFiller(library: library, lookups: lookups, apple: { track in await catalog?.artwork(for: track, size: 1200) })
+        streamCovers = StreamCovers(library: library) { [lookups] track in
+            guard let catalog, await lookups.services.contains(.appleMusic), let address = await catalog.artwork(for: track, size: 600) else { return nil }
+            return await lookups.cover(at: address)
+        }
         folderStatus = folder.status
         now = NowModel(self)
         player.isLeveling = settings.choices.isLeveling
@@ -164,7 +169,8 @@ import UniformTypeIdentifiers
         let task = Task { [before = lastRefresh] in
             await before?.value
             nextRefresh = nil
-            guard let tracks = try? await library.tracks() else { return }
+            guard let files = try? await library.tracks() else { return }
+            let tracks = files + ((try? await library.streams()) ?? [])
             if let shown = try? await library.shownForCopies(), shown != index.shownForCopies { index.shownForCopies = shown }
             await index.fill(tracks)
             browser.reload()
@@ -177,6 +183,7 @@ import UniformTypeIdentifiers
         now.show(track)
         let next = ([player.queue.current].compactMap { $0 } + player.queue.upNext + player.queue.rest).prefix(5).compactMap { index[$0.track] }
         Task { await analyzer.prefer(Array(next)) }
+        for song in next where song.isStream { Task { await lookForCover(of: song) } }
     }
 
     // MARK: Folder
@@ -330,6 +337,12 @@ import UniformTypeIdentifiers
     /// Returns once the album's cover was looked for. It goes before all others.
     func lookForCover(of album: AlbumID) async { if !isDemo { await filler.look(for: album) } }
 
+    /// The same for an Apple Music song without a file, which is in no album of the library.
+    func lookForCover(of song: Track) async {
+        guard song.isStream, song.cover == nil, AppleCatalog.isAllowed else { return }
+        await streamCovers.look(for: song)
+    }
+
     // MARK: Playlists
 
     func changePlaylist(_ body: @escaping @Sendable (Library) async throws -> PlaylistSnapshot) {
@@ -389,6 +402,16 @@ import UniformTypeIdentifiers
     func readPlaylists(_ url: URL) async throws -> [PlaylistMatch] {
         try await library.match(try await Self.read(url).lists)
     }
+    /// The same playlists without a file, from Apple Music on this Mac. Nothing is changed there.
+    func readAppleMusic(progress: @escaping @MainActor (Int, Int) -> Void) async throws -> [PlaylistMatch] {
+        let all = try await AppleCatalog.playlists(progress: progress), known = browser.playlists
+        let names = Dictionary(all.map { ($0.name, 1) }, uniquingKeysWith: +)
+        return try await library.match(all.filter { !$0.songs.isEmpty }.map { one in
+            PlaylistFile.List(id: one.id, name: one.name, songs: one.songs.map {
+                .streamed(title: $0.title, artist: $0.artist, album: $0.album, seconds: $0.seconds, genre: $0.genre, year: $0.year, isVideo: $0.isVideo)
+            }, isOnlyOfItsName: names[one.name] == 1, known: known)
+        })
+    }
     /// A large library takes a moment to read, so this stays off the main thread.
     @concurrent nonisolated private static func read(_ url: URL) async throws -> PlaylistFile { try PlaylistFile(url) }
 
@@ -396,8 +419,8 @@ import UniformTypeIdentifiers
     /// become the person's own. Gives back the first.
     func importPlaylists(_ lists: [PlaylistMatch]) async -> PlaylistID? {
         var first: PlaylistID?
-        for one in lists where !one.found.isEmpty {
-            let made = if let key = one.list.key { try? await library.takeIn(one.list.name, key: key, songs: one.found) }
+        for one in lists where !one.items.isEmpty {
+            let made = if let key = one.list.key { try? await library.takeIn(one.list.name, key: key, items: one.items) }
                 else { try? await library.createPlaylist(named: one.list.name, with: one.found) }
             guard let made else { say("“\(one.list.name)” couldn't be made."); return first }
             if first == nil { first = made.id }

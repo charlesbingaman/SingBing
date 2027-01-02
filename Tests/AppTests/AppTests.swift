@@ -138,10 +138,11 @@ import Testing
         let file = base.appending(path: "Library.xml")
         let all = try await app.library.tracks(sort: .artist)
         var tracks = Dictionary(uniqueKeysWithValues: all.enumerated().map { i, t in ("\(i)", ["Track ID": i, "Name": t.title, "Artist": t.artist, "Album": t.album, "Total Time": Int(t.seconds * 1000)] as [String: Any]) })
-        for (i, name) in ["Paper Lighthouse", "Ninth Floor", "Violet Hour"].enumerated() { tracks["\(900 + i)"] = ["Track ID": 900 + i, "Name": name, "Artist": "Mirela Stone"] }
+        for (i, name) in ["Paper Lighthouse", "Ninth Floor", "Violet Hour"].enumerated() { tracks["\(900 + i)"] = ["Track ID": 900 + i, "Name": name, "Artist": "Mirela Stone", "Album": "Small Hours", "Total Time": 214_000, "Apple Music": true] }
+        tracks["903"] = ["Track ID": 903, "Name": "Untitled Memo"]
         func items(_ ids: [Int]) -> [[String: Any]] { ids.map { ["Track ID": $0] } }
         try PropertyListSerialization.data(fromPropertyList: ["Tracks": tracks, "Playlists": [
-            ["Name": "Rainy Sunday", "Playlist Items": items([3, 9, 27, 900, 41])], ["Name": "Long Drive", "Playlist Items": items(Array(10..<34))],
+            ["Name": "Rainy Sunday", "Playlist Items": items([3, 9, 27, 900, 41, 903])], ["Name": "Long Drive", "Playlist Items": items(Array(10..<34))],
             ["Name": "Top Rated", "Smart Info": Data([1]), "Distinguished Kind": 43, "Playlist Items": items([1, 2])], ["Name": "Not Here", "Playlist Items": items([901, 902])],
         ]] as [String: Any], format: .xml, options: 0).write(to: file)
         app.perform(.importPlaylists)
@@ -151,12 +152,15 @@ import Testing
         try await draw(ImportPanel(file: file).environment(app), "import-choose", CGSize(width: 700, height: 560))
         let lists = try await app.readPlaylists(file)
         #expect(lists.map(\.list.name) == ["Rainy Sunday", "Long Drive", "Top Rated", "Not Here"])
-        #expect(lists.map(\.found.count) == [4, 24, 2, 0] && lists.map(\.missing.count) == [1, 0, 0, 2])
+        #expect(lists.map(\.items.count) == [5, 24, 2, 2] && lists.map(\.found.count) == [4, 24, 2, 0] && lists.map(\.missing.count) == [1, 0, 0, 0])
+        let counts = (app.index.protected, app.index.needsReview)
         let first = try #require(await app.importPlaylists([lists[0], lists[3], lists[1]]))
-        try await Self.until("the playlists") { app.browser.playlists.map(\.name) == ["Rainy Sunday", "Long Drive"] }
+        try await Self.until("the playlists") { app.browser.playlists.map(\.name) == ["Rainy Sunday", "Not Here", "Long Drive"] }
+        try await Self.until("the songs without a file") { app.index.all.values.count { $0.isStream } == 3 }
+        #expect(counts == (app.index.protected, app.index.needsReview), "They don't count for the library")
         app.open(.playlist(first))
         // A playlist keeps all its songs, whatever the library shows.
-        try await Self.until("its songs") { if case .playlist(_, let entries) = app.browser.content { entries.map(\.track.id) == lists[0].found } else { false } }
+        try await Self.until("its songs") { if case .playlist(_, let entries) = app.browser.content { entries.map(\.track.title) == [all[3], all[9], all[27]].map(\.title) + ["Paper Lighthouse", all[41].title] } else { false } }
         try await draw(app, "import-playlist", big)
 
         // A list of Apple Music can be sorted, queued and played, and nothing else.
@@ -168,10 +172,10 @@ import Testing
         try await Self.until("the notice to leave") { app.notice == nil }
         try await draw(app, "playlist-apple-sorted", big)
         if let (songs, source) = await app.songs(in: .playlist(first)) { app.play(songs, from: source) }
-        #expect((app.player.queue.history.suffix(lists[0].found.count) + [app.player.queue.current].compactMap { $0 } + app.player.queue.rest).map(\.track).suffix(lists[0].found.count) == (try await app.library.entries(of: first).map(\.track.id))[...], "Queued in the order that is shown")
+        #expect((app.player.queue.history.suffix(5) + [app.player.queue.current].compactMap { $0 } + app.player.queue.rest).map(\.track).suffix(5) == (try await app.library.entries(of: first).map(\.track.id))[...], "Queued in the order that is shown")
         // The same file once more updates the lists instead of doubling them.
         #expect(await app.importPlaylists([lists[1], lists[0]]) != nil)
-        #expect(try await app.library.playlists().count == 2)
+        #expect(try await app.library.playlists().count == 3)
 
         // The person's own hold only their own songs.
         let apple = all.filter { $0.access == .protected }.map(\.id)

@@ -85,6 +85,16 @@ struct PretendSource: AudioSource {
         #expect(!player.isPlaying && player.queue.current == nil)
     }
 
+    /// It has no file that could be missing.
+    @Test func aSongWithoutAFileGoesToApplesPlayer() async {
+        var song = Track(path: Track.streamPrefix + "s1", access: .protected, title: "S1")
+        song.seconds = 100
+        let player = Player(source: PretendSource(missing: ["S1"]), storage: nil, files: files, protected: protected) { [song] _ in song }
+        player.play([song], from: source, startingAt: 0)
+        await settle()
+        #expect(player.problem == nil && player.isPlaying && protected.told.contains("start null at 0"))
+    }
+
     @Test func aRefusedSongIsSkippedWithAReason() async {
         let player = player()
         player.play([songs[3], songs[0]], from: source, startingAt: 0)

@@ -4,6 +4,15 @@ import Foundation
 @preconcurrency import MusicKit
 import Shared
 
+/// A playlist of the person's Apple Music library.
+public struct LibraryList: Sendable {
+    public struct Song: Sendable {
+        public let title, artist, album: String, seconds: Double, genre: String, year: Int?, isVideo: Bool
+    }
+    public let id, name: String
+    public let songs: [Song]
+}
+
 /// Apple's catalog and player, by way of MusicKit. Needs macOS's permission, an Apple Music subscription and an
 /// app ID that is registered for MusicKit. Without them every song fails with its reason, and nothing is asked
 /// of Apple before the first such song is played.
@@ -53,6 +62,29 @@ import Shared
         guard Self.isAllowed, let found = try? await match(track),
               CatalogMatch.isSameAlbum(found, track) else { return nil }
         return songs[found.id]?.artwork?.url(width: size, height: size)
+    }
+
+    /// The playlists of the person's Apple Music library, with all their songs, as the Music app on this Mac knows them.
+    /// Only reads. Asks for macOS's permission if it isn't there yet.
+    /// - Parameter progress: how many are read, and how many there are.
+    public static func playlists(progress: @MainActor (Int, Int) -> Void = { _, _ in }) async throws -> [LibraryList] {
+        guard mayAsk, await MusicAuthorization.request() == .authorized else { throw CatalogFault.notAllowed }
+        var all = try await MusicLibraryRequest<Playlist>().response().items
+        while all.hasNextBatch, let more = try await all.nextBatch() { all += more }
+        var lists: [LibraryList] = []
+        for (i, one) in all.enumerated() {
+            try Task.checkCancellation()
+            progress(i, all.count)
+            // The answer above has only the names. The songs have to be asked for, list by list.
+            guard var entries = try await one.with([.entries]).entries else { throw CatalogFault.unreadable }
+            while entries.hasNextBatch, let more = try await entries.nextBatch() { entries += more }
+            lists.append(LibraryList(id: one.id.rawValue, name: one.name, songs: entries.map { entry in
+                let isVideo = if case .musicVideo = entry.item { true } else { false }
+                return LibraryList.Song(title: entry.title, artist: entry.artistName, album: entry.albumTitle ?? "", seconds: entry.duration ?? 0,
+                                        genre: entry.genreNames.first { $0 != "Music" } ?? "", year: entry.releaseDate.map { Calendar(identifier: .gregorian).component(.year, from: $0) }, isVideo: isVideo)
+            }))
+        }
+        return lists
     }
 
     private func match(_ track: Shared.Track) async throws -> CatalogSong? {

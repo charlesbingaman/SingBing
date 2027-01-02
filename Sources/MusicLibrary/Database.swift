@@ -141,6 +141,8 @@ final class Database {
         ALTER TABLE playlists ADD COLUMN sort TEXT NOT NULL DEFAULT 'order';
         ALTER TABLE playlists ADD COLUMN descending INTEGER NOT NULL DEFAULT 0;
         CREATE UNIQUE INDEX playlist_source ON playlists(source);
+        """, """
+        ALTER TABLE files ADD COLUMN stream INTEGER NOT NULL DEFAULT 0;
         """]
 
     func migrate() throws {

@@ -14,7 +14,7 @@
 	<key>CFBundleVersion</key><string>1</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 	<key>LSMinimumSystemVersion</key><string>27.0</string>
-	<key>NSAppleMusicUsageDescription</key><string>SingBing plays your Apple Music songs with Apple's own player.</string>
+	<key>NSAppleMusicUsageDescription</key><string>SingBing plays your Apple Music songs with Apple's own player, and reads your playlists when you import them.</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

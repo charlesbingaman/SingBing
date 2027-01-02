@@ -204,12 +204,13 @@ import Shared
 }
 
 public enum CatalogFault: Error, Equatable {
-    case unknown, notFound, notAllowed, noSubscription
-    var words: String {
+    case unknown, notFound, notAllowed, noSubscription, unreadable
+    public var words: String {
         switch self {
         case .unknown: "The song isn't in the library any more."
         case .notFound: "Apple Music doesn't have this song any more."
         case .notAllowed: "SingBing may not use Apple Music. You can allow it in System Settings, under Privacy & Security, Media & Apple Music."
+        case .unreadable: "Apple Music didn't give the songs of a playlist."
         case .noSubscription: "This song needs an Apple Music subscription."
         }
     }

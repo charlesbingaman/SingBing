@@ -55,7 +55,7 @@ struct Catalog: Sendable {
 
     // MARK: Details
 
-    private static func corrected(_ s: Source) -> Tags {
+    static func corrected(_ s: Source) -> Tags {
         var t = s.tags
         // A service fills what the file leaves open or only its name suggests. A person's word always counts.
         func pick<V>(_ own: V?, _ path: KeyPath<Correction, V?>, guess: Tags.Guess? = nil) -> V? {

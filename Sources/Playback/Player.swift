@@ -338,7 +338,8 @@ import Shared
         if track.access == .unsupported { throw SourceError.unsupported }
         let isProtected = track.access == .protected
         if isProtected, protected == nil { throw SourceError.protected }
-        let url = try source.address(of: track)
+        // A song without a file is found by its name, and nobody opens this address.
+        let url = track.isStream ? URL(filePath: "/dev/null") : try source.address(of: track)
         return (Sound(item: item.id, url: url, track: track, gain: isProtected ? 1 : gain(track)), isProtected)
     }
 

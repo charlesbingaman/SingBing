@@ -32,9 +32,11 @@ import Shared
         var (needsReview, protected, both, isSame) = (0, 0, 0, tracks.count == old.count)
         for track in tracks {
             new[track.id] = track
+            if isSame, old[track.id] != track { isSame = false }
+            // These are only in playlists, and the counts are for the library.
+            if track.isStream { continue }
             if track.needsReview { needsReview += 1 }
             if track.access == .protected { protected += 1; if track.needsReview { both += 1 } }
-            if isSame, old[track.id] != track { isSame = false }
         }
         return isSame ? nil : (new, needsReview, protected, both)
     }

@@ -70,9 +70,9 @@ public enum Manual {
             "Mark songs you love as favorites to find them again quickly.",
         ], commands: [.newPlaylist, .addToPlaylist, .favorite]),
         Topic(id: "import", title: "Playlists from Apple Music", paragraphs: [
-            "In the Music app, choose File, then Library, then Export Library, and save the file. It holds all your playlists and no music. Export Playlist, in the same menu, saves a single one: choose XML as its format. Then import that file here and pick the lists you want.",
-            "Apple Music playlists can be looked at and sorted here, but not changed. Once one plays, you can put its songs in any order in the queue. Later changes in Apple Music don't arrive by themselves: save a new file and import it again to update them.",
-            "Only songs in your music folder can be in a playlist. Songs that were never downloaded to this Mac are left out, and SingBing lists them when the import is done. Playlists from other players work too, if they are saved as M3U or M3U8. Those become your own, and you can edit them.",
+            "Choose Import Playlists and press Read from Apple Music. SingBing only reads there. If that doesn't work, use a file: in the Music app, choose File, then Library, then Export Library, and save the file. It holds all your playlists and no music. Export Playlist, in the same menu, saves a single one: choose XML as its format. Then import that file here and pick the lists you want.",
+            "Apple Music playlists can be looked at and sorted here, but not changed. Once one plays, you can put its songs in any order in the queue. Later changes in Apple Music don't arrive by themselves: import them again to update them.",
+            "Apple Music playlists keep all their songs. One that isn't in your music folder streams from Apple Music, so it needs the internet and your subscription. It is in its playlists and in search, not in your albums. Playlists from other players work too, if they are saved as M3U or M3U8. Those become your own, hold only songs in your music folder, and can be edited.",
         ], commands: [.importPlaylists]),
         Topic(id: "layouts", title: "Now Playing layouts", paragraphs: [
             "There are three ways to arrange Now Playing. Reading shows the lyrics and credits beside the cover and the queue. Stage fills the page with the visualizer. Party has a large queue, the visualizer and a clock.",

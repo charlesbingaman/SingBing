@@ -11,10 +11,27 @@ public struct PlaylistFile: Sendable {
         public var albumArtist = ""
         public var album = ""
         public var seconds: Double = 0
+        var composer = "", genre = ""
+        var year, number, disc: Int?
+        var isCompilation = false
+        var added: Date?
+        /// Apple's catalog can be asked for it, so it doesn't need a file.
+        var canStream = false
         /// Where the file was for the other player.
         var path: String?
         /// M3U has "Title - Artist" from some players and "Artist - Title" from others.
         var isLabel = false
+        public init(title: String, artist: String = "", albumArtist: String = "", album: String = "", seconds: Double = 0) {
+            (self.title, self.artist, self.albumArtist, self.album, self.seconds) = (title, artist, albumArtist, album, seconds)
+        }
+        init(title: String, seconds: Double = 0, isLabel: Bool) { (self.title, self.seconds, self.isLabel) = (title, seconds, isLabel) }
+        /// One that Apple Music itself named.
+        public static func streamed(title: String, artist: String, album: String, seconds: Double, genre: String = "", year: Int? = nil, isVideo: Bool = false) -> Song {
+            func line(_ text: String) -> String { SafeText.line(text) ?? "" }
+            var song = Song(title: line(title), artist: line(artist), album: line(album), seconds: seconds.isFinite ? max(0, seconds) : 0)
+            (song.genre, song.year, song.canStream) = (line(genre), year, !isVideo && !song.title.isEmpty && !song.artist.isEmpty)
+            return song
+        }
         public var shown: String { artist.isEmpty ? title : title + " · " + artist }
     }
     public struct List: Hashable, Sendable {
@@ -26,6 +43,21 @@ public struct PlaylistFile: Sendable {
         public var isBuiltIn = false
         /// What the Music app knows it by, also in its next file. Nil for a playlist of another player.
         public var key: String?
+
+        /// A list that Apple Music gave without a file. Its name for a playlist may differ from the one in a file, so the
+        /// playlist that is here is found by its name as well, if only one is called that.
+        /// - Parameter known: the playlists that are here already.
+        public init(id: String, name: String, songs: [Song], isOnlyOfItsName: Bool, known: [Playlist]) {
+            self.name = SafeText.line(name, limit: 200) ?? "Playlist"
+            self.songs = songs
+            // A file writes the same number in hexadecimal.
+            let number = (UInt64(id) ?? Int64(id).map { UInt64(bitPattern: $0) }).map { String(format: "id %016llX", $0) }
+            let keys = Set(known.compactMap(\.key)), names = known.filter { $0.isAppleMusic && $0.name == self.name }
+            key = if let number, keys.contains(number) { number } else if isOnlyOfItsName, names.count == 1 { names[0].key } else { number ?? "id " + id }
+        }
+        init(name: String, songs: [Song], isSmart: Bool = false, isBuiltIn: Bool = false, key: String? = nil) {
+            (self.name, self.songs, self.isSmart, self.isBuiltIn, self.key) = (name, songs, isSmart, isBuiltIn, key)
+        }
     }
     public enum Problem: Error { case unreadable, noPlaylists }
 
@@ -55,6 +87,12 @@ public struct PlaylistFile: Sendable {
             var song = Song(title: title, artist: text("Artist"), albumArtist: text("Album Artist"), album: text("Album"))
             song.seconds = Double(max(0, track["Total Time"] as? Int ?? 0)) / 1000
             song.path = (track["Location"] as? String).flatMap(path)
+            (song.composer, song.genre) = (text("Composer"), text("Genre"))
+            (song.year, song.number, song.disc) = (track["Year"] as? Int, track["Track Number"] as? Int, track["Disc Number"] as? Int)
+            song.isCompilation = track["Compilation"] as? Bool == true
+            song.added = track["Date Added"] as? Date
+            // Without an artist nobody can tell which song it is.
+            song.canStream = !song.artist.isEmpty && !otherKinds.contains { track[$0] as? Bool == true }
             songs[id] = song
         }
         return playlists.compactMap { list in
@@ -71,6 +109,9 @@ public struct PlaylistFile: Sendable {
 
     /// The file marks lists that hold everything of a kind with one of these.
     private static let wholeKinds = ["Music", "Movies", "TV Shows", "Podcasts", "Audiobooks", "Books"]
+
+    /// What isn't a song.
+    private static let otherKinds = ["Has Video", "Music Video", "Movie", "TV Show", "Podcast", "Audiobook"]
 
     private static func withoutControls(_ data: Data) -> Data {
         func isBad(_ n: Int) -> Bool { n < 32 && n != 9 && n != 10 && n != 13 || n == 0xFFFE || n == 0xFFFF }
