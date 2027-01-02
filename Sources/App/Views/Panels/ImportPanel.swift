@@ -29,7 +29,7 @@ struct ImportPanel: View {
             case .start: start
             case .reading:
                 working(progress == nil ? "Reading the playlists and looking for their songs…" : "Reading the playlists…")
-                HStack { Spacer(); ActionButton(title: "Cancel") { stop() } }
+                HStack { Spacer(); ActionButton(title: "Cancel", isQuiet: true) { stop() } }
             case .importing: working("Importing…")
             case .choose: choose
             case .done(let first): done(first)
@@ -109,7 +109,7 @@ struct ImportPanel: View {
             HStack {
                 Text("\(songs.formatted()) \(songs == 1 ? "song" : "songs") to import").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                 Spacer()
-                ActionButton(title: "Cancel") { close() }
+                ActionButton(title: "Cancel", isQuiet: true) { close() }
                 ActionButton(title: "Import", isMain: true) { Task { await bring() } }.keyboardShortcut(.defaultAction).disabled(chosen.isEmpty)
             }.padding(.top, DS.Space.s)
         }

@@ -364,7 +364,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         for (subject, all) in share {
             let mean = all.reduce(0, +) / Double(all.count)
             print("BLACK \(subject): mean \(String(format: "%.0f", mean * 100)) %, least \(String(format: "%.0f", all.min()! * 100)) %")
-            #expect(mean > [.contour: 0.25, .strings: 0.7][subject, default: 0.45], "\(subject)")
+            #expect(mean > [.contour: 0.38, .strings: 0.7][subject, default: 0.45], "\(subject)")
         }
     }
 

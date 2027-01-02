@@ -97,7 +97,7 @@ private struct QuestionPanel: View {
             Text(question.text).font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
             HStack {
                 Spacer()
-                ActionButton(title: "Cancel", action: close).keyboardShortcut(.cancelAction)
+                ActionButton(title: "Cancel", isQuiet: true, action: close).keyboardShortcut(.cancelAction)
                 ActionButton(title: question.button, isMain: true) { close(); question.action() }.keyboardShortcut(.defaultAction).environment(\.scheme, scheme.warning)
             }.padding(.top, DS.Space.s)
         }

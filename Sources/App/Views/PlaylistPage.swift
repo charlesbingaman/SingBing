@@ -24,8 +24,8 @@ struct PlaylistOptions: View {
         PopUpButton(title: "Sort by", options: PlaylistSort.allCases.map { ($0, $0.title) }, selected: list.sort) { app.sort(list, by: $0, descending: $0.startsDescending) }
             .fixedSize().tip("Sort this playlist")
         Button { app.sort(list, by: list.sort, descending: !list.isDescending) } label: {
-            Image(systemName: list.isDescending ? "arrow.down" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: 36, height: DS.Size.touch)
-        }.buttonStyle(PressStyle()).tip("Turn the order around").accessibilityLabel("Turn the order around")
+            Image(systemName: list.isDescending ? "arrow.down" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch)
+        }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip("Turn the order around").accessibilityLabel("Turn the order around")
         ActionButton(title: app.roomWidth < 1300 ? "New" : "New Playlist", symbol: "plus", help: "Make a playlist of your own songs") { app.perform(.newPlaylist) }
     }
 }

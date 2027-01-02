@@ -40,7 +40,7 @@ import Commands
         // The arrow keys belong to the slider the keyboard is on.
         if SliderFocus.isOn, (123...126).contains(event.keyCode) { return false }
         // The queue and the playlists answer the arrow keys, Return and Escape themselves while the keyboard is in them.
-        if !isTyping, app.panel == nil, !app.visualizerIsFull, !ListFocus.isOn, pick(event, app) { return true }
+        if !isTyping, app.panel == nil, !app.visualizerIsFull, !ListFocus.shared.isOn, pick(event, app) { return true }
         guard !isTyping, app.panel == nil || app.panel == .appearance || app.panel == .shortcuts else { return false }
         return press(event, app) { _ in true }
     }

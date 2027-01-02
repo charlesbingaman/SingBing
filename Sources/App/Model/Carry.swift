@@ -35,8 +35,6 @@ import SwiftUI
     /// The pointer. Only the carried row reads it.
     private(set) var place = CGPoint.zero
     private(set) var isUp = false
-    /// Over something that doesn't take songs.
-    private(set) var isRefused = false
     /// The narrow list below the pointer. What is carried is as wide as its rows there.
     private(set) var list: CGRect?
     /// Where the drag that is going on began, in the window. Every place that could take the songs shows itself while it lasts.
@@ -152,8 +150,6 @@ import SwiftUI
         // The smallest of those that lie above each other: the list and not its card.
         let id = spots.filter { $0.value.frame.contains(point) && $0.key != source }.min { $0.value.frame.width * $0.value.frame.height < $1.value.frame.width * $1.value.frame.height }?.key
         if id != target { leave(); target = id }
-        let isRefused = id.flatMap { spots[$0] }?.accepts != true
-        if self.isRefused != isRefused { withAnimation(DS.Motion.hover) { self.isRefused = isRefused } }
         let list = id.flatMap { spots[$0] }.flatMap { $0.isList && $0.accepts && $0.frame.width <= 600 ? $0.frame : nil }
         if list != self.list { withAnimation(.easeOut(duration: 0.18)) { self.list = list } }
         if let id { spots[id]?.over(point) }
@@ -234,7 +230,7 @@ struct CarriedView: View {
     var body: some View {
         if let item = carry.item {
             CarriedSong(cover: item.cover, coverName: item.coverName, title: item.title, detail: item.detail, count: item.count, isUp: carry.isUp)
-                .opacity(!carry.isUp ? 0 : carry.isRefused ? 0.5 : 1)
+                .opacity(carry.isUp ? 1 : 0)
                 .modifier(Carried(at: carry.place))
         }
     }

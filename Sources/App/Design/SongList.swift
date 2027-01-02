@@ -67,7 +67,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
                 if let top = places.gapTop, let gap = layout.gap { Gap(count: layout.coming).frame(height: layout.gapHeight).offset(y: top).id(gap).transition(.opacity) }
                 ForEach(rows.filter { hand.lifted.contains($0.id) || places.tops[$0.id].map { seen.contains($0) } ?? false }) { row in
                     let isLifted = hand.lifted.contains(row.id)
-                    content(row, RowState(number: places.numbers[row.id], isSelected: selected.contains(row.id), isQuiet: hand.isBusy, isRinged: isByKeys && isFocused && cursor == row.id, isAboveGap: places.gapTop != nil && places.gapTop == places.tops[row.id].map { $0 + height(row) }))
+                    content(row, RowState(number: places.numbers[row.id], isSelected: selected.contains(row.id), isQuiet: hand.isBusy, isRinged: isByKeys && isFocused && Keyboard.shared.isUsed && cursor == row.id, isAboveGap: places.gapTop != nil && places.gapTop == places.tops[row.id].map { $0 + height(row) }))
                         .frame(maxWidth: .infinity).frame(height: height(row))
                         .simultaneousGesture(TapGesture().onEnded { tap(row) })
                         .modifier(MoveActions(isOn: isSong(row) && isMovable && !layout.isFixed(row.id)) { nudge([row.id], by: $0) })
@@ -111,8 +111,9 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
                 }
                 .onCommand(#selector(NSResponder.selectAll(_:))) { selected = Set(songs.map(\.id)) }
         }
-        .onChange(of: isFocused) { _, isOn in ListFocus.isOn = isOn }
-        .onDisappear { if isFocused { ListFocus.isOn = false }; if hand.isFollowing { Carry.shared.began = nil; Carry.shared.letGo() }; hand.letGo() }
+        .onChange(of: isFocused) { _, isOn in ListFocus.shared.isOn = isOn }
+        .onChange(of: ListFocus.shared.taken) { isFocused = false }
+        .onDisappear { if isFocused { ListFocus.shared.isOn = false }; if hand.isFollowing { Carry.shared.began = nil; Carry.shared.letGo() }; hand.letGo() }
         .onChange(of: rows.map(\.id)) { _, now in
             selected.formIntersection(now)
             // The order has changed: what was lifted is a row again, in the same place on the screen.
@@ -158,7 +159,8 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
             guard !hand.isBusy, pickUp(at: start) else { hand.isIgnored = true; return }
         }
         hand.pointer = now
-        hand.place = CGPoint(x: now.x - hand.grip.width, y: now.y - hand.grip.height)
+        // Within its list a row moves only up and down, and its edges stay on the edges of the others.
+        hand.place = CGPoint(x: isInside(now) ? 0 : now.x - hand.grip.width, y: now.y - hand.grip.height)
         follow()
     }
 
@@ -182,10 +184,12 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         return true
     }
 
+    private func isInside(_ point: CGPoint) -> Bool { CGRect(origin: .zero, size: size).insetBy(dx: -40, dy: -40).contains(point) }
+
     /// Opens the gap where the lifted row is now. Outside the list it is back where the song came from.
     private func follow() {
         if hand.coming > 0 { return open(isMovable ? layout.gap(near: hand.pointer.y + hand.scrolled) : rows.count) }
-        let isInside = CGRect(origin: .zero, size: size).insetBy(dx: -40, dy: -40).contains(hand.pointer)
+        let isInside = isInside(hand.pointer)
         let point = CGPoint(x: hand.pointer.x + hand.origin.x, y: hand.pointer.y + hand.origin.y)
         if tracks != nil { Carry.shared.rest(at: point) }
         // Over the queue or a playlist elsewhere, that is where they would go.
@@ -330,6 +334,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         let next = ids[at.map { min(max($0 + way, 0), ids.count - 1) } ?? cursor.flatMap(ids.firstIndex) ?? left ?? (way > 0 ? 0 : ids.count - 1)]
         vacated = nil
         isByKeys = true
+        Keyboard.shared.isUsed = true
         select(from: keys == .shift ? anchor ?? next : next, to: next)
         show(next)
         return .handled
@@ -360,7 +365,17 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
 }
 
 /// Whether the keyboard is in a list that answers the arrow keys itself.
-@MainActor enum ListFocus { static var isOn = false }
+@MainActor @Observable final class ListFocus {
+    static let shared = ListFocus()
+    @ObservationIgnored var isOn = false
+    /// Counts how often something else was clicked that the arrow keys belong to from then on.
+    private(set) var taken = 0
+    func take() {
+        guard isOn else { return }
+        isOn = false
+        taken += 1
+    }
+}
 
 private extension RowLayout { func isFixed(_ id: ID) -> Bool { rows.prefix(fixed).contains { $0.id == id } } }
 

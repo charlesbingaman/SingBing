@@ -49,8 +49,8 @@ private struct SideMenu: View {
                 HStack {
                     Text("Playlists").labelStyle()
                     Spacer()
-                    Button { app.perform(.newPlaylist) } label: { Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: 36) }
-                        .buttonStyle(PressStyle()).tip("New playlist (⌘N)").accessibilityLabel("New playlist")
+                    Button { app.perform(.newPlaylist) } label: { Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch) }
+                        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).padding(.vertical, -DS.Space.xs).tip("New playlist (⌘N)").accessibilityLabel("New playlist")
                         .popMenu { PopItem("New Playlist…") { app.perform(.newPlaylist) }; PopItem("Import Playlists…") { app.perform(.importPlaylists) } }
                 }
                 .padding(.leading, 14)
@@ -153,8 +153,8 @@ private struct Crumbs: View {
         arrow(symbol, command.title, shortcut: app.key(of: command)?.symbol, isOn) { app.perform(command) }
     }
     private func arrow(_ symbol: String, _ name: String, shortcut: String? = nil, _ isOn: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: 36, height: DS.Size.touch) }
-            .buttonStyle(PressStyle()).disabled(!isOn).tip(name, shortcut: shortcut).accessibilityLabel(name)
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }
+            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).disabled(!isOn).tip(name, shortcut: shortcut).accessibilityLabel(name)
     }
     @ViewBuilder private var options: some View {
         let browser = app.browser
@@ -816,7 +816,7 @@ struct SongRow: View {
             .opacity(track.canPlay ? 1 : 0.5)
             .padding(.horizontal, 10)
             .frame(height: (style == .numbered ? DS.Size.numberRow : DS.Size.songRow) + (app.settings.choices.largeRows ? 10 : 0))
-            .modifier(RowLook(isSelected: isPicked, isNow: isNow, isRinged: app.picks.isByKeys && app.picks.cursor == track.id, isHovered: $isHovered, play: start) { keys in
+            .modifier(RowLook(isSelected: isPicked, isNow: isNow, isRinged: app.picks.isByKeys && Keyboard.shared.isUsed && app.picks.cursor == track.id, isHovered: $isHovered, play: start) { keys in
                 if keys.contains(.shift) { app.picks.extend(to: track.id) } else if keys.contains(.command) { app.picks.toggle(track.id) } else if keys.isEmpty { app.picks.stand(on: track.id) }
             })
         .carries { let songs = app.picks.meant(by: track); return Carry.Item(title: track.title, detail: songs.count == 1 ? track.artist : "\(songs.count) songs", cover: track.cover, coverName: track.coverName, count: songs.count) { songs } }

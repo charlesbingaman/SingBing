@@ -39,15 +39,18 @@ import Shared
     /// A click without a key held: nothing is selected, but the next arrow key begins here.
     func stand(on id: TrackID) {
         clear()
+        ListFocus.shared.take()
         clicked = songs.firstIndex { $0.id == id }
     }
     func toggle(_ id: TrackID) {
         guard let at = songs.firstIndex(where: { $0.id == id }) else { return }
         if ids.remove(id) == nil { ids.insert(id) }
+        ListFocus.shared.take()
         (anchor, cursor, isByKeys) = (at, id, false)
     }
     func extend(to id: TrackID) {
         guard let at = songs.firstIndex(where: { $0.id == id }) else { return }
+        ListFocus.shared.take()
         select(from: anchor ?? at, to: at)
         isByKeys = false
     }
@@ -57,6 +60,7 @@ import Shared
         let next = at.map { min(max($0 + by, 0), songs.count - 1) } ?? clicked ?? (by > 0 ? 0 : songs.count - 1)
         select(from: extends ? anchor ?? next : next, to: next)
         isByKeys = true
+        Keyboard.shared.isUsed = true
         return true
     }
     func selectAll() -> Bool {

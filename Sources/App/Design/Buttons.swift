@@ -230,7 +230,7 @@ struct ModeKey: View {
                     .foregroundStyle(scheme.accentColor).frame(height: 12)
                 }
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular))))
         .animation(DS.Motion.press, value: isOn)
         .sensoryFeedback(.levelChange, trigger: value)
         .tip("\(name): \(value)")
@@ -315,6 +315,8 @@ struct ActionButton: View {
     var short: String?
     var symbol: String?
     var isMain = false
+    /// Leads away without doing anything, such as Cancel: only the words until the pointer comes.
+    var isQuiet = false
     /// Lit while what it starts is going on, such as Shuffle.
     var isOn = false
     /// "Added", shown in the button for a moment after a click, for what happens elsewhere on the screen.
@@ -340,7 +342,7 @@ struct ActionButton: View {
             .padding(.horizontal, short == nil ? 20 : 14).frame(minHeight: DS.Size.touch)
             .overlay(Capsule(style: .circular).strokeBorder(isMain ? isAlive ? scheme.accentColor : DS.Ink.primary : .clear, lineWidth: 3))
         }
-        .buttonStyle(PressStyle(kind: isMain ? .ring : .tonal, shape: AnyShape(Capsule(style: .circular))))
+        .buttonStyle(PressStyle(kind: isMain ? .ring : isQuiet ? .quiet : .tonal, shape: AnyShape(Capsule(style: .circular))))
         .animation(DS.Motion.hover, value: isDone)
         .task(id: clicks) {
             guard isDone, (try? await Task.sleep(for: .seconds(1.6))) != nil else { return }

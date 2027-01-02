@@ -64,7 +64,7 @@ struct NowPlayingPage: View {
                     Text(time.date.formatted(date: .omitted, time: .shortened)).font(DS.Font.title).foregroundStyle(DS.Ink.primary)
                         .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading).padding(.horizontal, DS.Space.l)
                 }.glassPanel()
-            }.frame(width: size.width * 0.27)
+            }.frame(maxWidth: app.queueIsShown ? size.width * 0.27 : .infinity)
         }
     }
 }
@@ -320,7 +320,9 @@ private struct VisualizerCard: View {
     var body: some View {
         let input = app.living(reduceMotion: isStill)
         Group {
-            if let style = app.settings.choices.visualizer { Visualizer(input, style: style) { [levels = app.levels] in levels.now() } } else { LivingBackground(input) }
+            if let style = app.settings.choices.visualizer { Visualizer(input, style: style) { [levels = app.levels] in levels.now() } }
+            else if let track = app.player.current { Color.clear.overlay { CoverArt(cover: track.cover, name: track.coverName, size: .large, radius: 0).scaledToFill().scaleEffect(1.6).blur(radius: 46, opaque: true).saturation(1.15) } }
+            else { LivingBackground(input) }
         }
             .clipShape(RoundedRectangle(DS.Radius.panel)).overlay(RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.edge, lineWidth: 1))
             .onTapGesture(count: 2) { app.perform(.fullScreenVisualizer) }

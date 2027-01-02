@@ -42,7 +42,7 @@ private struct NamePanel: View {
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(2) }
             HStack {
                 Spacer()
-                ActionButton(title: "Cancel") { withAnimation(DS.Motion.move) { app.panel = nil } }
+                ActionButton(title: "Cancel", isQuiet: true) { withAnimation(DS.Motion.move) { app.panel = nil } }
                 ActionButton(title: button, isMain: true, action: finish).disabled(trimmed.isEmpty)
             }
         }

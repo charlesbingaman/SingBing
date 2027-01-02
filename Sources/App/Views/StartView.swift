@@ -69,7 +69,7 @@ struct FolderPanel: View {
                 .font(DS.Font.body).foregroundStyle(DS.Ink.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                ActionButton(title: "Cancel") { app.closePanel() }
+                ActionButton(title: "Cancel", isQuiet: true) { app.closePanel() }
                 ActionButton(title: "Use This Folder", isMain: true) { app.closePanel(); app.use(folder: url) }.keyboardShortcut(.defaultAction)
             }.padding(.top, DS.Space.s)
         }
