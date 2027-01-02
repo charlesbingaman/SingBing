@@ -408,7 +408,7 @@ private struct LayoutSketch: View {
                 VStack(spacing: 5) { block(0.3); block(0.18).frame(height: 16) }.frame(width: 22)
             }
         }
-        .padding(10).background(.black)
+        .padding(10).background(.black, in: RoundedRectangle(DS.Radius.tile))
     }
     private func block(_ light: Double) -> some View { SwiftUI.RoundedRectangle(cornerRadius: 3).fill(.white.opacity(light)) }
 }

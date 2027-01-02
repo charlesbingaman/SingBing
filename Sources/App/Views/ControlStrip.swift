@@ -38,7 +38,7 @@ struct ControlStrip: View {
                 cover(DS.Radius.key).frame(width: DS.Size.stripCover)
                 TransportKeys(isTight: isTight, can: can)
                 // Beside the bar the times take a good part of it, so they go below it sooner than the rest gets smaller.
-                ProgressRow(isTight: space.size.width < 1440)
+                ProgressRow(isTight: space.size.width < 1600)
                 if space.size.width > 940 { modes(can) }
                 EqualizerKey()
                 HStack(spacing: 14) {
