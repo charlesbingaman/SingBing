@@ -122,7 +122,7 @@ private struct WordsView: View {
     }
 }
 
-/// Each word fills from left to right while it is sung.
+/// Each word fills from left to right while it is sung, if the Mac heard when that is.
 private struct SungLine: View {
     let line: SungWords.Line, clock: SongClock, size: Double
     @Environment(AppModel.self) private var app
@@ -132,7 +132,8 @@ private struct SungLine: View {
             let now = clock.seconds(), color = app.stage.colors.voice
             Flow(spacing: size * 0.2, lead: size * 0.02) {
                 ForEach(Array(line.words.enumerated()), id: \.offset) { _, word in
-                    let full = min(1, max(0, (now - word.start) / max(0.05, min(1.5, word.end - word.start))))
+                    // Where the words weren't heard, the whole line comes up at once. A wrong word is worse than none.
+                    let full = line.isHeard ? min(1, max(0, (now - word.start) / max(0.05, min(1.5, word.end - word.start)))) : now >= line.start ? 1 : 0
                     Text(word.text).foregroundStyle(DS.Ink.tertiary)
                         .overlay(alignment: .leading) { if full > 0 { Text(word.text).foregroundStyle(color).mask(alignment: .leading) { GeometryReader { Rectangle().frame(width: $0.size.width * full) } } } }
                 }

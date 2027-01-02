@@ -1,5 +1,6 @@
 import Foundation
 import Shared
+import Speech
 @testable import SongParts
 import TestSupport
 import Testing
@@ -82,7 +83,33 @@ struct Shares: PartsSplitting {
         // What was heard puts each word at its own moment, also where one was misheard.
         let heard = [("down", 1.4), ("by", 1.9), ("a", 2.2), ("harbor", 2.5), ("the", 9.5), ("lamps", 9.8), ("are", 10.4), ("low", 10.8)].map { SungWords.Word(text: $0.0, start: $0.1, end: $0.1 + 0.3, sure: 1) }
         let timed = words.timed(by: heard)
+        #expect(!words.lines.contains(where: \.isHeard) && timed.words.lines.allSatisfy(\.isHeard), "Only heard words light one by one")
         #expect(timed.share > 0.8 && timed.words.lines[0].words[0].start == 1.4 && timed.words.lines[1].words[3].start == 10.8)
         #expect(zip(timed.words.lines[0].words, timed.words.lines[0].words.dropFirst()).allSatisfy { $0.start <= $1.start })
+    }
+
+    nonisolated static func canHear() async -> Bool { await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == "en-US" } }
+    /// An app that never asked macOS for the language is refused, although the Mac has it. That was every copy of SingBing, and no
+    /// word had its own time. Here the request is taken back first, so the listener has to make it again.
+    @Test(.enabled("This Mac has Apple's English speech model") { await canHear() }) func itListensInAnAppThatNeverAsked() async throws {
+        let us = Locale(identifier: "en-US")
+        for one in await AssetInventory.reservedLocales { _ = await AssetInventory.release(reservedLocale: one) }
+        try #require(await !SongListener.isInstalled(us))
+        let sound = try await Self.spoken("The little boat went down the river in the morning"), quiet = [Float](repeating: 0, count: 2 * 44100)
+        let words = try await SongListener.hear(quiet + sound + quiet)
+        #expect(words.contains { $0.text.lowercased().contains("river") }, "\(words.map(\.text))")
+        // And each word when it comes, not before the voice sets in and not after it ends.
+        let first = Double((sound.firstIndex { abs($0) > 0.02 } ?? 0)) / 44100 + 2
+        #expect(abs((words.first?.start ?? 0) - first) < 0.35, "\(words.first?.start ?? 0) instead of \(first)")
+        #expect(zip(words, words.dropFirst()).allSatisfy { $0.start < $1.start })
+    }
+    /// A sentence in one of the Mac's own voices, one channel at 44.1 kHz. It is written to a file, and nothing plays.
+    private static func spoken(_ text: String) async throws -> [Float] {
+        let file = FileManager.default.temporaryDirectory.appending(path: "SingBing-" + UUID().uuidString + ".wav"), say = Process()
+        defer { try? FileManager.default.removeItem(at: file) }
+        (say.executableURL, say.arguments) = (URL(filePath: "/usr/bin/say"), ["-o", file.path, "--data-format=LEI16@44100", text])
+        try say.run(); say.waitUntilExit()
+        try #require(say.terminationStatus == 0)
+        return try await SongSound(file).left
     }
 }

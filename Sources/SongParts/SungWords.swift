@@ -10,6 +10,8 @@ public struct SungWords: Sendable, Equatable {
         public var start: Double { words.first?.start ?? 0 }
         public var end: Double { words.last?.end ?? 0 }
         public var text: String { words.map(\.text).joined(separator: " ") }
+        /// Most of its words were really heard. Otherwise their times are only shared out, and can be seconds away from the voice.
+        public var isHeard: Bool { words.count { $0.sure >= 1 } * 2 >= words.count }
     }
     public var lines: [Line]
 

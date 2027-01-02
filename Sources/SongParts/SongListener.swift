@@ -11,16 +11,22 @@ public enum SongListener {
         return await AssetInventory.status(forModules: [ear(it)]) == .installed
     }
 
-    /// Has macOS fetch Apple's free speech model for a language, if it isn't there yet.
-    public static func install(_ locale: Locale = Locale(identifier: "en-US")) async throws {
+    /// Every app has to ask macOS for a language by itself, once, also when the Mac has it already. Until then the status is only
+    /// "supported", and nothing can be heard. If the Mac doesn't have Apple's free model yet, macOS fetches it.
+    private static func prepare(_ locale: Locale) async throws {
+        if await isInstalled(locale) { return }
         guard let it = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw Trouble.notHere }
+        try await AssetInventory.reserve(locale: it)
+        if await isInstalled(locale) { return }
         try await AssetInventory.assetInstallationRequest(supporting: [ear(it)])?.downloadAndInstall()
+        guard await isInstalled(locale) else { throw Trouble.notHere }
     }
     private static func ear(_ it: Locale) -> SpeechTranscriber { SpeechTranscriber(locale: it, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange, .transcriptionConfidence]) }
 
     /// `sound` is one channel at 44.1 kHz.
     public static func hear(_ sound: [Float], locale: Locale = Locale(identifier: "en-US")) async throws -> [SungWords.Word] {
-        guard await isInstalled(locale), let it = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw Trouble.notHere }
+        try await prepare(locale)
+        guard let it = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw Trouble.notHere }
         let ear = ear(it)
         guard let goal = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [ear]),
               let from = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1), let converter = AVAudioConverter(from: from, to: goal) else { throw Trouble.notHere }
