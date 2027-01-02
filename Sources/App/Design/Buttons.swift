@@ -23,6 +23,8 @@ struct PressStyle: PrimitiveButtonStyle {
     var isSelected = false
     /// Its window is behind others, so what is selected there is lit less.
     var isBehind = false
+    /// A pill of glass, which sinks as a whole.
+    var isGlass = false
     /// False in a list that is one stop for the keyboard and draws the ring itself.
     var hasRing = true
     /// How far the shape reaches beyond the button's own edge.
@@ -90,6 +92,7 @@ private struct PressBody: View {
             configuration.label.environment(\.isDown, isDown)
                 .underline(style.kind == .link && isHovered && isEnabled)
                 .background { style.shape.fill(.white).opacity(light).padding(-style.outset).animation(isHovered || isDown ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
+                .modifier(Glass(isOn: style.isGlass))
                 .contentShape(Reach(by: style.reach))
                 .scaleEffect(isDown && !isStill ? style.depth : 1)
                 .opacity(!isEnabled && !isCovered ? 0.38 : style.kind == .link && isDown ? 0.82 : 1)
@@ -97,6 +100,11 @@ private struct PressBody: View {
         .focusRing(style.kind == .link ? AnyShape(RoundedRectangle(DS.Radius.thumb)) : style.shape, outset: style.outset, sides: style.kind == .link ? 2 : 0, isOn: style.hasRing)
         .pointerStyle(style.kind == .link && isEnabled ? .link : nil)
         .onHover { isHovered = $0 }
+    }
+
+    private struct Glass: ViewModifier {
+        let isOn: Bool
+        func body(content: Content) -> some View { if isOn { content.glassPill() } else { content } }
     }
 
     private func light(_ isDown: Bool) -> Double {
@@ -350,7 +358,7 @@ struct PillButton: View {
             .padding(.horizontal, title == nil ? 0 : 18)
             .frame(minWidth: DS.Size.field, minHeight: DS.Size.field)
         }
-        .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).glassPill().accessibilityAddTraits(isOn ? .isSelected : [])
+        .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)), isGlass: true)).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
