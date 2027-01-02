@@ -260,6 +260,9 @@ import Testing
         for (command, name) in [(AppCommand.stripLeft, "left"), (.stripTop, "top")] { app.perform(command); try await draw(app, "strip-" + name, big) }
         app.perform(.stripLeft); try await draw(app, "strip-left-small", small)
         app.perform(.stripBottom); app.perform(.shuffleOff); app.perform(.repeatOff); app.player.edit { queue, _ in queue.stopAfterSong(false) }
+        // "Recently played" after many different songs. This once crashed.
+        app.play(Array(try await app.library.tracks(sort: .title).prefix(12)), from: QueueSource(kind: .songs, name: "Many"))
+        for _ in 0..<10 { app.player.next() }
         for (panel, name) in [(AppModel.Panel.search, "search"), (.appearance, "appearance"), (.shortcuts, "shortcuts")] { app.panel = panel; try await draw(app, name, big) }
         app.panel = nil
         try await draw(MiniPlayer().environment(app), "mini", CGSize(width: 400, height: 132))

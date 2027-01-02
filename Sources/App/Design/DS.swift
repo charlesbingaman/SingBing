@@ -33,7 +33,7 @@ enum DS {
     enum Ink {
         static let primary = Color.white, secondary = Color.white.opacity(0.82), tertiary = Color.white.opacity(0.62), off = Color.white.opacity(0.38)
         static let line = Color.white.opacity(0.14), edge = Color.white.opacity(0.22)
-        static let hover = Color.white.opacity(0.1), fill = Color.white.opacity(0.14), fillStrong = Color.white.opacity(0.24), fillPressed = Color.white.opacity(0.36)
+        static let hover = Color.white.opacity(0.13), fill = Color.white.opacity(0.14), fillStrong = Color.white.opacity(0.24), fillPressed = Color.white.opacity(0.36)
         static let lampOff = Color.white.opacity(0.2), waveRest = Color.white.opacity(0.3)
         static let scrim = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 0.55)
         static let stripTop = Color(.sRGB, red: 0x19 / 255, green: 0x1A / 255, blue: 0x1F / 255), stripBottom = Color(.sRGB, red: 0x0B / 255, green: 0x0C / 255, blue: 0x0F / 255)

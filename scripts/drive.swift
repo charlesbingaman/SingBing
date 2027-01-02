@@ -119,6 +119,7 @@ func type(_ text: String) {
     wait(0.5)
 }
 let (space, enter, escape, left, right, down, up): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (49, 36, 53, 123, 124, 125, 126)
+setbuf(stdout, nil) // So that a run that is stopped still says what it saw.
 let digits: [CGKeyCode] = [29, 18, 19, 20]
 func load(_ name: String) { print("LOAD", name, run("/bin/ps", ["-o", "%cpu=,rss=", "-p", "\(app.processIdentifier)"]).trimmingCharacters(in: .whitespacesAndNewlines)) }
 
@@ -130,8 +131,10 @@ func shot(_ box: CGRect, _ name: String? = nil) -> Shot? {
     run("/usr/sbin/screencapture", ["-x", "-R\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))", file.path])
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
     var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
-    CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
-        .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    bytes.withUnsafeMutableBytes { place in
+        CGContext(data: place.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+            .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    }
     return Shot(wide: image.width, high: image.height, bytes: bytes)
 }
 /// The share of pixels that differ by more than 6 of 255 in any color, in percent.
@@ -154,11 +157,11 @@ func audit(_ page: String) {
         guard box.width > 8, box.height > 8, area.contains(CGPoint(x: box.midX, y: box.midY)), !all.contains(where: { $0.box == box }) else { return false }
         let kind = "\(role) \(Int(box.height)) \(Int(box.width / 40)) \(name.contains(", "))"
         alike[kind, default: 0] += 1
-        if !name.contains(", ") || alike[kind]! <= 2 { all.append((name, box)) }
+        if alike[kind]! <= 2 { all.append((name, box)) }
         return false
     }
     var silent = 0
-    for (n, one) in all.enumerated() {
+    for (n, one) in all.enumerated() where !app.isTerminated {
         let box = one.box.insetBy(dx: -4, dy: -4).intersection(area), middle = CGPoint(x: one.box.midX, y: one.box.midY)
         mouse(.mouseMoved, away); wait(0.3)
         let rest = shot(box), still = shot(box)

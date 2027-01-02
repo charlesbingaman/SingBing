@@ -208,7 +208,8 @@ struct SearchPanel: View {
         func rows(_ some: some Sequence<CommandMatch>) -> [Row] { some.map(Row.command) }
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
             var seen = Set<TrackID>()
-            let recent = app.player.queue.history.reversed().lazy.filter { seen.insert($0.track).inserted }.compactMap { app.index[$0.track] }.prefix(5)
+            // Not lazy: a lazy filter runs twice, and the second time everything was seen already.
+            let recent = app.player.queue.history.reversed().filter { seen.insert($0.track).inserted }.compactMap { app.index[$0.track] }.prefix(5)
             return [Group(id: "Recently played", rows: recent.map(Row.song)), Group(id: "Suggested", rows: rows(commands.prefix(6)))].filter { !$0.rows.isEmpty }
         }
         // Commands that only resemble the text come after the music, so that Return doesn't surprise anybody.
