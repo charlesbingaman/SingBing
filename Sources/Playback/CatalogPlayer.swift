@@ -7,8 +7,7 @@ import Shared
 @MainActor public protocol CatalogEngine: AnyObject {
     /// Told after anything changed: playing, pausing, another song.
     var onChange: (@MainActor () -> Void)? { get set }
-    /// The name that `load` or `follow` gave the song that is heard. Nil when nothing is, and another name if Apple's
-    /// player has gone back to what stands before that song.
+    /// The name that `load` or `follow` gave the song that is heard. Nil when nothing is.
     var heard: String? { get }
     var seconds: Double { get }
     var isPlaying: Bool { get }
@@ -18,8 +17,7 @@ import Shared
     var isReady: Bool { get }
     /// Nil if the catalog doesn't have the song.
     func find(_ track: Track) async throws -> CatalogSong?
-    /// - Parameter hasBefore: a song stands before it, so that the previous key has somewhere to go.
-    func load(_ song: CatalogSong, at seconds: Double, hasBefore: Bool) async throws -> String
+    func load(_ song: CatalogSong, at seconds: Double) async throws -> String
     /// What follows the song that is heard, in place of anything that was lined up.
     func follow(with song: CatalogSong?) async throws -> String?
     func play() async throws
@@ -50,8 +48,6 @@ import Shared
     /// Apple's player tells its state up to a third of a second late. Only what comes after it was seen playing
     /// can be an ending.
     private var hasPlayed = false
-    /// Apple's player has said that it is at the current song. Before that it may still name another one.
-    private var hasArrived = false
     private var clock = SongClock()
     /// Waits to see whether Apple's player was only late.
     private var doubt: Task<Void, Never>?
@@ -78,7 +74,7 @@ import Shared
         let mine = turn
         forgetDoubt()
         engine.stop()
-        (current, next, wanted, wantsToPlay, hasPlayed, hasArrived, startsAt) = (nil, nil, nil, playing, false, false, seconds)
+        (current, next, wanted, wantsToPlay, hasPlayed, startsAt) = (nil, nil, nil, playing, false, seconds)
         starter = Task { await begin(sound, mine) }
     }
 
@@ -93,7 +89,7 @@ import Shared
             guard let song = try await engine.find(track) else { throw CatalogFault.notFound }
             guard turn == mine else { return }
             let place = startsAt ?? 0
-            let name = try await engine.load(song, at: place, hasBefore: sound.hasBefore)
+            let name = try await engine.load(song, at: place)
             guard turn == mine else { return }
             current = Loaded(sound: sound, song: song, name: name)
             // Somebody moved on in the song while it was loading.
@@ -203,21 +199,10 @@ import Shared
         if let after = next, engine.heard == after.name {
             let place = clock.seconds(), isWhole = isNearEnd(current.song, place)
             forgetDoubt()
-            (self.current, next, hasArrived) = (after, nil, true)
+            (self.current, next) = (after, nil)
             if wanted == after.sound { wanted = nil }
             report.yield(isWhole ? .movedOn(from: current.sound.item, to: after.sound.item)
                                  : .skipped(current.sound.item, at: place, to: after.sound.item))
-        } else if isBack {
-            // With a song lined up, only the previous key leads here. Without one Apple's player also goes to the top of
-            // its queue at the end, and may say a moment too long that it plays.
-            if next != nil { return finish(.wentBack(current.sound.item)) }
-            guard doubt == nil else { return }
-            let place = clock.seconds()
-            doubt = Task { [weak self, patience] in
-                do { try await Task.sleep(for: patience) } catch { return }
-                self?.decide(place)
-            }
-            return
         } else if isOdd {
             let place = clock.seconds()
             // At the end it stops by itself, and may say so as a pause at the start of the song.
@@ -230,15 +215,8 @@ import Shared
             return
         }
         forgetDoubt()
-        if engine.heard == current.name { hasArrived = true }
         if wantsToPlay, engine.isPlaying { hasPlayed = true }
         tellClock()
-    }
-
-    /// Apple's player has gone back to what stands before the current song.
-    private var isBack: Bool {
-        guard hasArrived, let current, let heard = engine.heard else { return false }
-        return heard != current.name && heard != next?.name
     }
 
     /// Apple's player does something else than it was told. It may only be late.
@@ -249,10 +227,6 @@ import Shared
     private func decide(_ place: Double) {
         doubt = nil
         guard let current else { return }
-        if isBack {
-            let isMeant = !wantsToPlay || engine.isPlaying
-            return finish(isMeant ? .wentBack(current.sound.item) : isNearEnd(current.song, place) ? .ended(current.sound.item) : .skipped(current.sound.item, at: place, to: nil))
-        }
         guard isOdd else { return changed() }
         if !wantsToPlay {
             (wantsToPlay, hasPlayed) = (true, true)
@@ -269,7 +243,7 @@ import Shared
     private func finish(_ event: PlayerEvent) {
         forgetDoubt()
         turn += 1
-        (current, next, wanted, wantsToPlay, hasPlayed, hasArrived) = (nil, nil, nil, false, false, false)
+        (current, next, wanted, wantsToPlay, hasPlayed) = (nil, nil, nil, false, false)
         // Or it would stay in Control Center, paused, beside the song that follows.
         engine.stop()
         report.yield(event)

@@ -88,7 +88,7 @@ import Testing
     var isReady: Bool { true }
     var fault: CatalogFault?
     func find(_ track: Track) async throws -> CatalogSong? { if let fault { throw fault }; return known[track.id] }
-    func load(_ song: CatalogSong, at seconds: Double, hasBefore: Bool) async throws -> String { (heard, self.seconds) = (song.id, seconds); return song.id }
+    func load(_ song: CatalogSong, at seconds: Double) async throws -> String { (heard, self.seconds) = (song.id, seconds); return song.id }
     func follow(with song: CatalogSong?) async throws -> String? { song?.id }
     func play() async throws { isPlaying = true; onChange?() }
     func pause() { isPlaying = false; onChange?() }

@@ -533,7 +533,8 @@ import UniformTypeIdentifiers
             return say(why + (problem.hasStopped ? "" : " Playing the next song on this Mac."), isProblem: true, action: allow ?? again)
         }
         let isAway = if case .away = folderStatus { track?.access == .open } else { false }
-        let what = problem.hasStopped ? "The music stopped, because \(problem.count) songs in a row couldn't be played."
+        let what = problem.hasStopped && problem.count == 1 ? "\(track?.title ?? "This song") couldn't be played."
+            : problem.hasStopped ? "The music stopped, because \(problem.count) songs in a row couldn't be played."
             : problem.count == 1 ? "\(track?.title ?? "A song") was skipped." : "\(problem.count) songs were skipped."
         say(what + " " + (isAway ? "Your music folder is away." : problem.reason), isProblem: true,
             action: !problem.hasStopped ? nil : .init(title: "Try again") { [weak self] in if isAway { self?.tryFolderAgain() } else { self?.player.play() } })

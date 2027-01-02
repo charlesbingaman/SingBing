@@ -25,9 +25,7 @@ import Testing
         if let fault { throw fault }
         return missing.contains(track.title) ? nil : CatalogSong(id: track.title, title: track.title, artist: track.artist, album: track.album, seconds: 100)
     }
-    private(set) var hadBefore = false
-    func load(_ song: CatalogSong, at seconds: Double, hasBefore: Bool) async throws -> String {
-        hadBefore = hasBefore
+    func load(_ song: CatalogSong, at seconds: Double) async throws -> String {
         told.append("load \(song.id) at \(Int(seconds))")
         (heard, self.seconds) = (song.id, seconds)
         return song.id
@@ -143,58 +141,6 @@ import Testing
         guard case .skipped(1, let first, 2) = all[0], case .skipped(2, let second, nil) = all[1] else { Issue.record("\(all)"); return }
         // Real time passes meanwhile, on a busy machine more than half a minute.
         #expect((20..<400).contains(first) && (40..<400).contains(second))
-    }
-
-    /// The previous key goes straight to Apple's player, and SingBing decides what comes before.
-    @Test func thePreviousKeyIsTold() async {
-        var one = sound(1, "One")
-        one.hasBefore = true
-        await player.start(one, at: 0, playing: true)
-        await player.settled()
-        #expect(apple.hadBefore)
-        await player.lineUp(sound(2, "Two"))
-        await player.settled()
-        apple.change(heard: "before", seconds: 0, isPlaying: true)
-        #expect(await events(1) == [.wentBack(1)])
-        #expect(!apple.isPlaying && apple.heard == nil, "Nothing more is heard of what stands there")
-        // After it moved on by itself, the song before is the one that really was.
-        await player.start(sound(3, "Three"), at: 98, playing: true)
-        await player.settled()
-        #expect(!apple.hadBefore)
-        await player.lineUp(sound(4, "Four"))
-        await player.settled()
-        apple.change(heard: "Four", seconds: 0, isPlaying: true)
-        apple.change(heard: "Three", seconds: 0, isPlaying: true)
-        #expect(await events(2) == [.movedOn(from: 3, to: 4), .wentBack(4)])
-        // Paused.
-        await player.start(one, at: 20, playing: false)
-        await player.settled()
-        apple.change(heard: "before", seconds: 0, isPlaying: false)
-        #expect(await events(1) == [.wentBack(1)])
-    }
-
-    /// At the end of its queue Apple's player returns to the top, which is no press of the previous key.
-    @Test func theTopOfTheQueueIsNoPreviousKey() async {
-        var one = sound(1, "One")
-        one.hasBefore = true
-        // It names the top of the queue until the song is there.
-        await player.start(one, at: 99, playing: false)
-        await player.settled()
-        apple.change(heard: "One", seconds: 99, isPlaying: false)
-        await player.play()
-        apple.change(heard: "One", seconds: 99, isPlaying: true)
-        apple.change(heard: "before", seconds: 0, isPlaying: true)
-        apple.change(heard: "before", seconds: 0, isPlaying: false)
-        #expect(await events(1) == [.ended(1)])
-        await player.start(one, at: 30, playing: true)
-        await player.settled()
-        apple.change(heard: "before", seconds: 0, isPlaying: false)
-        guard case .skipped(1, _, nil)? = await events(1).first else { Issue.record("The next key with nothing after it"); return }
-        // Alone it goes back after a moment.
-        await player.start(one, at: 1, playing: true)
-        await player.settled()
-        apple.change(heard: "before", seconds: 0, isPlaying: true)
-        #expect(await events(1) == [.wentBack(1)])
     }
 
     /// As in tests, demos and on GitHub's Macs. Above all it must not ask.

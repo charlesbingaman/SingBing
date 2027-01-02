@@ -89,7 +89,7 @@ struct PretendSource: AudioSource {
         protected.report.yield(.ended(player.queue.current!.id))
         await settle(player)
         #expect(player.problem?.track == songs[4].id)
-        #expect(!player.isPlaying && player.queue.current == nil)
+        #expect(!player.isPlaying && player.current?.access == .unsupported && player.problem?.hasStopped == true, "The last one stays, with its reason")
     }
 
     /// It has no file that could be missing.
@@ -109,6 +109,39 @@ struct PretendSource: AudioSource {
         await settle(player)
         #expect(player.problem?.track == songs[3].id && player.problem?.reason == "Not allowed")
         #expect(player.current?.title == "A1" && player.isPlaying)
+    }
+
+    /// A single, for example: it stays, and nothing says that everything was played.
+    @Test func aSongThatCannotStartStaysIfNothingFollows() async {
+        let player = player()
+        player.play([songs[3]], from: source, startingAt: 0)
+        protected.report.yield(.failed(player.queue.current!.id, "Error 6"))
+        await settle(player)
+        #expect(player.current?.id == songs[3].id && !player.isPlaying && !player.isWaiting && !player.hasReachedEnd)
+        #expect(player.problem?.hasStopped == true && player.problem?.reason == "Error 6" && player.problem?.count == 1)
+        // It can be tried again.
+        let tries = protected.told.filter { $0.hasPrefix("start") }.count
+        player.play()
+        await settle(player)
+        #expect(player.isPlaying && protected.told.filter { $0.hasPrefix("start") }.count == tries + 1)
+    }
+
+    /// All of an album fail. The first one waits with the others behind it, and what was heard before stays heard.
+    @Test(arguments: [RepeatMode.off, .all]) func anAlbumThatCannotStartStaysInTheQueue(_ mode: RepeatMode) async {
+        var three = album("P", 3)
+        for i in three.indices { three[i].access = .protected }
+        let heard = songs[0], all = [heard] + three
+        let player = Player(source: PretendSource(), storage: nil, files: files, protected: protected) { id in all.first { $0.id == id } }
+        player.play([heard], from: source, startingAt: 0)
+        player.edit { queue, _ in queue.repeatMode = mode }
+        player.play(three, from: source, startingAt: 0)
+        for _ in 0..<10 where player.isPlaying {
+            protected.report.yield(.failed(player.queue.current!.id, "Error 6"))
+            await settle(player)
+        }
+        #expect(player.current?.title == "P1" || mode == .all)
+        #expect(player.current != nil && !player.isPlaying && !player.hasReachedEnd && player.problem?.hasStopped == true)
+        #expect(player.queue.rest.count >= 2)
     }
 
     /// Without the internet no song of Apple Music plays, and the person's own ones do.
@@ -305,8 +338,8 @@ struct PretendSource: AudioSource {
             protected.report.yield(.failed(item, "Not allowed"))
             await settle(player)
         }
-        #expect(!player.isPlaying && player.problem != nil)
-        #expect(player.queue.rest.count >= 25)
+        #expect(!player.isPlaying && player.problem?.hasStopped == true && player.problem?.count == 5)
+        #expect(player.current?.title == "P1" && player.queue.rest.count == 29 && !player.hasReachedEnd, "None was heard, so all are still there")
     }
 
     @Test func stopsAfterTheSongAndPlayGoesOn() async {
@@ -441,53 +474,6 @@ struct PretendSource: AudioSource {
         #expect(player.isPlaying && player.clock.isRunning)
         // It was told, so it needs no order.
         #expect(protected.told.isEmpty)
-    }
-
-    /// The song before is one of the person's own files, an Apple Music song, or gone.
-    @Test func thePreviousKeyOfApplesPlayer() async {
-        let player = player()
-        var heard: [Player.Heard] = []
-        player.onHeard = { heard.append($0) }
-        player.play([songs[0], songs[3], songs[3]], from: source, startingAt: 0)
-        player.next()
-        player.next()
-        await settle(player)
-        heard = []
-        let third = player.queue.current!.id
-        protected.report.yield(.wentBack(third))
-        await settle(player)
-        #expect(player.isPlaying && player.isWithApple && player.queue.history.count == 1 && player.queue.rest.first?.id == third)
-        // The same news once more, late, changes nothing.
-        protected.report.yield(.wentBack(third))
-        await settle(player)
-        #expect(player.queue.history.count == 1)
-        files.forgetAll()
-        protected.report.yield(.wentBack(player.queue.current!.id))
-        await settle(player)
-        #expect(player.current?.title == "A1" && player.isPlaying && !player.isWithApple && files.told.contains("start A1 at 0"))
-        #expect(heard.count == 2 && !heard.contains { $0.isWhole })
-        // Paused, it goes back and stays paused.
-        player.next()
-        player.pause()
-        await settle(player)
-        files.forgetAll()
-        protected.report.yield(.wentBack(player.queue.current!.id))
-        await settle(player)
-        #expect(player.current?.title == "A1" && !player.isPlaying && !files.told.contains { $0.hasPrefix("start") })
-    }
-
-    /// What was before it is gone from the queue: the song begins again.
-    @Test func thePreviousKeyWithNothingBefore() async {
-        let player = player()
-        player.play([songs[3]], from: source, startingAt: 0)
-        player.seek(to: 2)
-        await settle(player)
-        let only = player.queue.current!.id
-        protected.forgetAll()
-        protected.report.yield(.wentBack(only))
-        await settle(player)
-        #expect(player.queue.current?.id == only && player.isPlaying)
-        #expect(protected.told.contains { $0.hasPrefix("start") && $0.hasSuffix("at 0") })
     }
 
     @Test func aSkipFromOutsideCountsAsSkipped() async {

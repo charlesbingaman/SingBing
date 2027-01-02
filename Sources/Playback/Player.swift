@@ -385,9 +385,7 @@ import Shared
             isWaiting = isProtected
             clock = SongClock(item: item.id, seconds: seconds, isRunning: !isWaiting)
             begun = seconds
-            var first = sound
-            first.hasBefore = !queue.history.isEmpty
-            send { [first] in await $0.start(first, at: seconds, playing: true) }
+            send { await $0.start(sound, at: seconds, playing: true) }
             lineUp()
         } catch { skip(item, error) }
     }
@@ -441,11 +439,6 @@ import Shared
             left(item, at: seconds, isWhole: false)
             if new == nil { loaded = nil }
             arrive(queue.next(), at: new)
-        case .wentBack(let id):
-            guard queue.current?.id == id, loaded?.item == id else { return }
-            loaded = nil
-            // The song before was taken out of the queue meanwhile.
-            if queue.history.isEmpty { settle(at: 0) } else { edit { queue, _ in queue.previous() } }
         case .turned(let id, let plays):
             // An order that is on its way is newer.
             guard loaded?.item == id, queue.current?.id == id, ordersWaiting == 0, plays != isPlaying else { return }
@@ -534,16 +527,25 @@ import Shared
         }
     }
 
+    /// What can't be played is passed over, and the next one follows. If there is none, or too many have failed in a row,
+    /// the music stops at the first of them, with everything after it still in the queue: nothing was heard, so nothing is over.
     private func skip(_ item: QueueItem, _ reason: String) {
         failures += 1
         problems += 1
-        problem = Problem(track: item.track, reason: reason, count: failures, hasStopped: failures >= Self.mostFailures, number: problems)
+        var ahead = queue
+        let step = ahead.next(), hasStopped: Bool
         // A folder that is gone would otherwise run through the whole queue.
-        guard failures < Self.mostFailures else {
-            isPlaying = false
-            return wait(item, at: 0)
+        if failures < Self.mostFailures, case .play(let after) = step, after.id != item.id { hasStopped = false } else { hasStopped = true }
+        problem = Problem(track: item.track, reason: reason, count: failures, hasStopped: hasStopped, number: problems)
+        guard hasStopped else {
+            queue = ahead
+            return follow(step)
         }
-        follow(queue.next())
+        for _ in 1..<max(failures, 1) where !queue.history.isEmpty { queue.previous() }
+        failures = 0
+        isPlaying = false
+        wait(queue.current ?? item, at: 0)
+        save()
     }
 
     private func left(_ item: QueueItem, at seconds: Double, isWhole: Bool) {

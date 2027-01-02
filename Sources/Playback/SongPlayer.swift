@@ -12,11 +12,7 @@ public struct Sound: Sendable, Equatable {
     public let track: Track?
     /// For loudness leveling. 1 leaves the song as it is.
     public var gain: Float
-    /// A song was heard before it, and the previous key may lead there.
-    public var hasBefore: Bool
-    public init(item: Int, url: URL, track: Track? = nil, gain: Float = 1, hasBefore: Bool = false) {
-        (self.item, self.url, self.track, self.gain, self.hasBefore) = (item, url, track, gain, hasBefore)
-    }
+    public init(item: Int, url: URL, track: Track? = nil, gain: Float = 1) { (self.item, self.url, self.track, self.gain) = (item, url, track, gain) }
 }
 
 /// Where the song is, for any moment. Nobody has to ask the player again and again: a view works the place
@@ -48,8 +44,6 @@ public enum PlayerEvent: Sendable, Equatable {
     case turned(Int, isPlaying: Bool)
     /// Somebody outside skipped the rest of it, at that place. `to` is the lined-up song if it plays already.
     case skipped(Int, at: Double, to: Int?)
-    /// Somebody outside wants the song before this one. It has stopped.
-    case wentBack(Int)
     case clock(SongClock)
 }
 
