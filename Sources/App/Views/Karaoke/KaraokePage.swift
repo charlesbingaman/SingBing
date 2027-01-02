@@ -104,7 +104,7 @@ private struct LowLight: View {
     @Environment(\.scheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     var body: some View {
-        if !isOpaque, app.settings.choices.energy >= 0.005 {
+        if !isOpaque, app.settings.choices.songSetsEnergy || app.settings.choices.energy >= 0.005 {
             EllipticalGradient(stops: [.init(color: scheme.field1Color.opacity(0.18), location: 0), .init(color: scheme.field1Color.opacity(0.08), location: 0.5), .init(color: .clear, location: 1)], center: .bottom, startRadiusFraction: 0, endRadiusFraction: 1)
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.2), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
                 .animation(.easeInOut(duration: 0.6), value: scheme).allowsHitTesting(false).accessibilityHidden(true)

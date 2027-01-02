@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// How the window is shared out while the customization menu stands beside the page.
 extension AppModel {
@@ -13,9 +13,22 @@ extension AppModel {
     /// What the page and the menu have together.
     private var shared: Double {
         let gap = settings.choices.gapWidth
-        return windowSize.width - (isFullScreen ? 2 * gap : 0) - (edge.isUpright ? DS.Size.stripUpright + gap : 0)
+        return windowSize.width - (isFullScreen ? 2 * gap : 0) - (edge.isUpright ? stripReach(edge) + gap : 0)
     }
     private func page(beside menu: Double) -> Double { shared - menu - settings.choices.gapWidth }
+
+    /// The strip is a whole piece: in a window, too, there is room on its three outer sides. In full screen the frame gives it.
+    /// The window's three buttons stand above it and not in it.
+    func stripRoom(_ edge: Edge) -> EdgeInsets {
+        guard !isFullScreen else { return EdgeInsets() }
+        let gap = max(DS.Size.stripRoom, settings.choices.gapWidth)
+        return EdgeInsets(top: edge == .bottom ? 0 : edge == .right ? gap : DS.Size.titleBar, leading: edge == .right ? 0 : gap, bottom: edge == .top ? 0 : gap, trailing: edge == .left ? 0 : gap)
+    }
+    /// How far it reaches into the window, with that room.
+    func stripReach(_ edge: Edge) -> Double {
+        let room = stripRoom(edge)
+        return edge.isUpright ? DS.Size.stripUpright + room.leading + room.trailing : DS.Size.strip + room.top + room.bottom
+    }
 
     var menuIsOpen: Bool { panel == .appearance }
     var menuWidth: Double { page(beside: Self.wideMenu) >= Self.ample ? Self.wideMenu : page(beside: Self.narrowMenu) >= 560 ? Self.narrowMenu : Self.narrowestMenu }

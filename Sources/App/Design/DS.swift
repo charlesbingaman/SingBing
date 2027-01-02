@@ -9,6 +9,8 @@ enum DS {
     enum Space { static let xs = 4.0, s = 8.0, m = 12.0, n = 16.0, l = 24.0, xl = 32.0 }
     enum Size {
         static let strip = 152.0, stripUpright = 180.0
+        /// At least so much stays free between the strip and the window's edge, and so high is the place of the window's three buttons.
+        static let stripRoom = 10.0, titleBar = 32.0
         /// Nothing that can be touched is smaller.
         static let touch = 44.0, mode = 50.0
         /// The line of a lit ring.

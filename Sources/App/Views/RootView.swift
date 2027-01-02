@@ -75,7 +75,7 @@ struct RootView: View {
     }
 
     private func strip(_ edge: Edge) -> some View {
-        ControlStrip(edge: edge, isFramed: app.isFullScreen, lights: !app.isFullScreen && (edge == .top || edge == .left))
+        ControlStrip(edge: edge).padding(app.stripRoom(edge))
     }
 
     /// The page and, while it is open, the customization menu. The menu takes its width from the page and covers nothing.
@@ -283,7 +283,7 @@ private struct NoticeLayer: View {
     private var beside: EdgeInsets {
         let gap = app.settings.choices.gapWidth, frame = app.frame, edge = app.edge
         func side(_ one: Edge) -> Double {
-            (one == .top ? frame.top : frame.bottom) + DS.Space.n + (edge == one ? (edge.isUpright ? DS.Size.stripUpright : DS.Size.strip) + gap : 0) + (app.menuIsOpen && app.menuEdge == one ? app.menuWidth + gap : 0)
+            (one == .top ? frame.top : frame.bottom) + DS.Space.n + (edge == one ? app.stripReach(edge) + gap : 0) + (app.menuIsOpen && app.menuEdge == one ? app.menuWidth + gap : 0)
         }
         return EdgeInsets(top: side(.top), leading: side(.left), bottom: side(.bottom) + lift, trailing: side(.right))
     }
@@ -359,9 +359,10 @@ private struct StripGoal: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     var body: some View {
-        let shape = PieceShape(inner: app.isFullScreen ? nil : edge.opposite)
+        let shape = PieceShape(inner: nil)
         shape.fill(DS.Ink.solid.opacity(isLight ? 0 : 0.85)).overlay(shape.fill(scheme.accentColor.opacity(isLight ? 0 : 0.14))).overlay(shape.strokeBorder(scheme.accentColor, lineWidth: 3))
             .frame(width: edge.isUpright ? DS.Size.stripUpright : nil, height: edge.isUpright ? nil : DS.Size.strip)
+            .padding(app.stripRoom(edge))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .top ? .top : edge == .bottom ? .bottom : edge == .left ? .leading : .trailing)
             .padding(app.frame).allowsHitTesting(false).accessibilityHidden(true)
     }

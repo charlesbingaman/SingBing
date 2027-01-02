@@ -8,17 +8,13 @@ import SwiftUI
 /// The strip, on every page and at any edge. One set of parts, laid out flat or upright.
 struct ControlStrip: View {
     let edge: Edge
-    /// With space around it, in full screen.
-    var isFramed = false
-    /// Room for the window's three buttons when the strip lies under them.
-    var lights = false
     @Environment(AppModel.self) private var app
     @State private var coverIsHovered = false
 
     var body: some View {
         Group { if edge.isUpright { upright } else { flat } }
             .background {
-                let shape = PieceShape(inner: isFramed ? nil : edge.opposite)
+                let shape = PieceShape(inner: nil)
                 shape
                     .fill(LinearGradient(colors: [DS.Ink.stripTop, DS.Ink.stripBottom], startPoint: .top, endPoint: .bottom))
                     .overlay(shape.strokeBorder(DS.Ink.stripEdge, lineWidth: 1))
@@ -47,7 +43,7 @@ struct ControlStrip: View {
                     roller(showsNumber: isTight).frame(width: isTight ? 120 : DS.Size.rollerWidth, height: DS.Size.rollerHeight)
                 }
             }
-            .padding(.horizontal, DS.Space.xl).padding(.leading, lights ? 46 : 0)
+            .padding(.horizontal, DS.Space.xl)
             .frame(maxHeight: .infinity)
         }
         .frame(height: DS.Size.strip)
@@ -83,7 +79,7 @@ struct ControlStrip: View {
                     EqualizerKey(height: 44)
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, isLow ? DS.Space.n : DS.Space.l).padding(.top, lights ? 20 : 0)
+            .padding(.horizontal, 14).padding(.vertical, isLow ? DS.Space.n : DS.Space.l)
             .frame(maxWidth: .infinity)
         }
         .frame(width: DS.Size.stripUpright)

@@ -85,7 +85,7 @@ extension DragTests {
         try await hand.settle(0.6)
         try hand.picture("notice-above-panel")
         // In the middle of the page, 16 points above its lower edge. The button is at the right end.
-        let y = 700 - DS.Size.strip - app.settings.choices.gapWidth - DS.Space.n - DS.Size.touch / 2
+        let y = 700 - app.stripReach(.bottom) - app.settings.choices.gapWidth - DS.Space.n - DS.Size.touch / 2
         for x in stride(from: 660.0, through: 560, by: -20) where pressed == 0 && app.panel != nil { try await hand.click(CGPoint(x: x, y: y)) }
         #expect(pressed == 1)
         #expect(app.panel == .shortcuts)

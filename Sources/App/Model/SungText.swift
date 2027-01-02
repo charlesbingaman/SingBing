@@ -24,16 +24,23 @@ import SongParts
     @ObservationIgnored private var work: Task<Void, Never>?
     /// Says what is sung in one channel at 44.1 kHz. Tests bring their own.
     @ObservationIgnored var hear: @Sendable ([Float]) async throws -> [SungWords.Word] = { try await SongListener.hear($0) }
+    /// Where the song is.
+    @ObservationIgnored var place: () -> Double = { -1 }
     /// The words of this many of the written ones have to be understood, or the times of the lines are better.
     private nonisolated static let enough = 0.25
 
     /// What was heard in a song, also if that was too little. Then nobody has to try again.
-    private struct Kept: Codable { var lyrics: String, words: SungWords? }
-    private static func file(_ id: TrackID) -> String { "words/\(id)" }
+    private nonisolated struct Kept: Codable { var lyrics: String, words: SungWords? }
+    private nonisolated static func file(_ id: TrackID) -> String { "words/\(id)" }
     /// Other words for the same song, or another length of it, are another thing to listen for.
-    private static func mark(_ lyrics: Lyrics, _ length: Double) -> String {
+    private nonisolated static func mark(_ lyrics: Lyrics, _ length: Double) -> String {
         let text = "1 \(Int(length.rounded()))\n" + lyrics.lines.map { "\($0.start ?? -1) \($0.text)" }.joined(separator: "\n")
         return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// What was heard in this song, if it still has these words and this length.
+    nonisolated static func kept(_ id: TrackID, _ lyrics: Lyrics, length: Double, in storage: Storage) -> SungWords? {
+        storage.load(Kept.self, file(id)).flatMap { $0.lyrics == mark(lyrics, length) ? $0.words : nil }
     }
 
     init(storage: Storage? = nil) { self.storage = storage }
@@ -78,12 +85,19 @@ import SongParts
     }
     private func take(_ new: SungWords, for id: TrackID) {
         guard id == track, listened == id else { return }
-        words = new; plain = nil
+        words = Self.keep(words, at: place(), in: new); plain = nil
+    }
+    /// The line that is sung at this moment stays as it is, so that its light never goes back. What was heard counts from the next line on.
+    nonisolated static func keep(_ old: SungWords?, at seconds: Double, in new: SungWords) -> SungWords {
+        guard let old, old.lines.count == new.lines.count, let now = old.lines.lastIndex(where: { $0.start - WordRows.lead <= seconds }),
+              old.lines[now].text == new.lines[now].text, now + 1 == new.lines.count || old.lines[now].start < new.lines[now + 1].start else { return new }
+        var all = new; all.lines[now] = old.lines[now]
+        return all
     }
     private func keep(_ found: SungWords?, for id: TrackID) {
         guard id == track, listened == id, let lyrics else { return }
         isWaiting = false
-        if let found { take(found, for: id); heard = found }
+        if let found { take(found, for: id); heard = words }
         do { try storage?.save(Kept(lyrics: Self.mark(lyrics, length), words: found), Self.file(id)) } catch { AppModel.log.error("The times of the words can't be kept: \(String(describing: error), privacy: .public)") }
     }
     /// Until the song plays again.

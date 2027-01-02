@@ -100,7 +100,12 @@ key(40, .maskCommand); type("pier"); picture("search"); leave(); leave()
 
 for (name, wanted) in [("Shuffle", "Songs"), ("Repeat", "All"), ("Repeat", "This song"), ("Stop after", "This song")] { click(name); check("\(name) says \(says(name))", says(name) == wanted) }
 picture("icons lit")
-for name in ["Shuffle", "Repeat", "Stop after"] { click(name); check("\(name) is off again", says(name) == "Off") }
+for name in ["Shuffle", "Repeat", "Stop after"] {
+    // On a slow Mac the song may have ended meanwhile, and "Stop after" with it.
+    if says(name) != "Off" { click(name) }
+    for _ in 0..<20 where says(name) != "Off" { wait(0.1) }
+    check("\(name) is off again: \(says(name))", says(name) == "Off")
+}
 
 /// How far along the song is, 0 to 1, as the progress bar says it.
 func part() -> Double {
@@ -317,7 +322,8 @@ do {
         mouse(.mouseMoved, at); picture("a line under the pointer", after: 0.5)
         let start = lineTop()
         for _ in 0..<8 { CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -25, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap); wait(0.03) }
-        wait(0.6)
+        for _ in 0..<15 where start - lineTop() <= 60 { wait(0.1) }
+        wait(0.3)
         let moved = lineTop()
         check("The wheel moves the words", start - moved > 60)
         wait(1.8)
@@ -340,6 +346,36 @@ do {
     click("Reset"); wait(0.5); key(0, [cmd, option]); wait(0.5)
     click("Reading")
 }
+
+// The strip is a whole piece: room on its three outer sides, wherever it stands.
+for (side, arrow) in [("left", left), ("top", up), ("right", right), ("bottom", down)] {
+    key(arrow, [cmd, control]); wait(1.2)
+    if let window = mainWindow().map(frame), let strip = find("Controls", role: "AXGroup").map(frame) {
+        let room = [("left", strip.minX - window.minX), ("top", strip.minY - window.minY), ("right", window.maxX - strip.maxX), ("bottom", window.maxY - strip.maxY)]
+        print("STRIP", side, room.map { "\($0.0) \(Int($0.1))" }.joined(separator: ", "))
+        check("The strip is whole at the \(side)", room.allSatisfy { $0.1 >= 9.5 })
+    } else { check("The strip is there at the \(side)", false) }
+    picture("strip at the \(side)", after: 0.3)
+}
+
+// Karaoke with a visualizer in its window, and its queue on the way in and out. Then the same with nothing chosen.
+press("Control+Command+4 for karaoke", digits[4], [cmd, control]) { isMarked("Strings Visualizer") }
+key(40, [cmd, shift])
+check("Karaoke opens", holds(4) { has("Voice") })
+picture("karaoke with strings", after: 1.5); picture("karaoke with strings a moment later", after: 0.5)
+click("Queue"); picture("karaoke queue on its way", after: 0.05); picture("karaoke queue there", after: 1)
+click("Queue"); picture("karaoke queue on its way back", after: 0.05); picture("karaoke queue gone", after: 1)
+press("Control+Command+0 for karaoke", digits[0], [cmd, control]) { isMarked("Visualizer Off") }
+picture("karaoke with the cover", after: 1)
+key(53); wait(0.6)
+
+// The song sets the intensity, until a hand does.
+press("Option+Command+A for Auto", 0, [cmd, option]) { has("Automatic intensity") }
+click("Automatic intensity"); picture("intensity on Auto", after: 1.5)
+check("The song sets the intensity", says("Intensity").contains("set by this song"))
+click("Calm"); wait(0.5)
+check("A hand on it ends Auto", !says("Intensity").contains("set by this song"))
+click("Reset"); wait(0.5); key(0, [cmd, option]); wait(0.5)
 
 // Sharing with an iPhone, in the real app with its real permissions.
 press("Command+, for sharing", 43, cmd) { windows().contains { $0 == "General" || $0 == "Library" } }

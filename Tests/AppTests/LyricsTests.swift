@@ -62,12 +62,28 @@ extension OneApp {
         private struct Power: PowerSensing { let now: Allowance; func allowance() -> Allowance { now }; func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } } }
         private final class Count: @unchecked Sendable { var heard = 0 }
         /// While the words are on the screen, the song is listened to once. The sound doesn't know, and it isn't done twice.
+        /// What was heard can arrive in the middle of a line.
+        @Test func theLightNeverGoesBack() throws {
+            func words(_ late: Double, _ sure: Double) -> SungWords {
+                SungWords(heard: (0..<12).map { n in
+                    let start = Double(n / 4) * 5 + Double(n % 4) * 0.5 + late
+                    return SungWords.Word(text: "word", start: start, end: start + 0.5, sure: sure)
+                })
+            }
+            let old = words(0, 0.5), new = words(1, 1)
+            #expect(old.lines.count == 3)
+            let now = SungText.keep(old, at: 6, in: new)
+            #expect(now.lines[0] == new.lines[0] && now.lines[1] == old.lines[1] && now.lines[2] == new.lines[2])
+            #expect(SungText.keep(old, at: -1, in: new) == new && SungText.keep(nil, at: 6, in: new) == new)
+        }
         @Test func theSingerIsHeardOnceBehindTheWords() async throws {
             let app = try await AppTests.makeApp { FixedShares() }, count = Count()
             let songs = try await app.library.tracks(TrackFilter(), sort: .album), song = try #require(songs.first { Demo.words(for: $0).0?.isSynced == true })
             let lyrics = try #require(Demo.words(for: song).0), late = 0.7
             let said = try #require(SungWords(lyrics, length: song.seconds)).lines.flatMap(\.words).map { SungWords.Word(text: $0.text, start: $0.start + late, end: $0.end + late, sure: 0.9) }
             app.sung.hear = { _ in count.heard += 1; return said }
+            // No line is being sung when the times come, or that one would stay as it was.
+            app.sung.place = { -1 }
             app.stage.shop.patience = 0.1
             app.power = Power(now: .next(2))
             defer { app.player.pause() }
@@ -86,8 +102,12 @@ extension OneApp {
             let again = SungText(storage: app.storage)
             again.show(song.id, lyrics, length: song.seconds)
             #expect(again.heard == app.sung.heard && !again.isWaiting)
+            // A phone gets the same, and only for these words.
+            let sent = try #require(SungText.kept(song.id, lyrics, length: song.seconds, in: app.storage))
+            #expect(try JSONDecoder().decode(SungWords.self, from: JSONEncoder().encode(sent)) == app.sung.heard)
             var other = lyrics; other.lines.append(.init(start: song.seconds - 1, text: "One more"))
             again.show(song.id, other, length: song.seconds)
+            #expect(SungText.kept(song.id, other, length: song.seconds, in: app.storage) == nil)
             #expect(again.heard == nil && again.isWaiting, "Other words have to be listened for anew")
         }
 

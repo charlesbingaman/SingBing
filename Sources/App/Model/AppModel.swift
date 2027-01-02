@@ -147,9 +147,10 @@ import UniformTypeIdentifiers
         sung = SungText(storage: storage)
         takesApart = !isDemo || splitting != nil
         player = Player(source: folder, storage: storage, files: FilePlayer(parts: shop.core, equalizer: equalizer.control.core), protected: engine.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        sung.place = { [player] in player.position }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
-        phones = PhoneDesk(storage: storage, sharing: LibrarySharing(library: library) { [folder] track in
+        phones = PhoneDesk(storage: storage, sharing: LibrarySharing(library: library, storage: storage) { [folder] track in
             guard case .ready(let root) = folder.status else { throw SourceError.missing(track.title) }
             return (try folder.address(of: track), root)
         } measured: { [analyzer] id in if case .ready(let found) = await analyzer.analysis(of: id) { found } else { nil } }, isDemo: isDemo)
