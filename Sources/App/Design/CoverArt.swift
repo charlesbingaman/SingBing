@@ -11,44 +11,55 @@ struct CoverArt: View {
     var size = CoverStore.Size.card
     var radius = DS.Radius.thumb
     @Environment(AppModel.self) private var app
-    @State private var picture: CGImage?
-    @State private var loaded: CoverID?
+    @State private var held = Held()
+    /// Counts what came from the disk, so that the cover is drawn again only then.
+    @State private var loads = 0
+    /// The picture stays here, also when the covers in memory have let it go.
+    @MainActor private final class Held { var picture: CGImage?, cover: CoverID? }
 
     var body: some View {
         // What is in memory shows at once, without a frame in between.
-        let ready = loaded == cover ? picture : nil
+        let _ = loads, picture = ready
         Color.clear.aspectRatio(1, contentMode: .fit)
             .overlay {
-                if let image = ready ?? cover.flatMap({ app.covers.ready($0, size) }) {
+                if let image = picture {
                     Image(decorative: image, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fill).transition(.opacity)
-                } else if cover == nil || loaded == cover { MadeCover(name: name) } else { DS.Ink.fillFaint }
+                } else if cover == nil || held.cover == cover { MadeCover(name: name) } else { DS.Ink.fillFaint }
             }
             .clipShape(RoundedRectangle(radius))
-            .animation(.easeOut(duration: 0.4), value: ready == nil)
             .task(id: cover) {
-                guard let cover else { return }
+                guard let cover, ready == nil else { return }
+                let began = ContinuousClock.now
                 let image = await app.covers.image(cover, size)
                 guard !Task.isCancelled else { return }
-                (picture, loaded) = (image, cover)
+                (held.picture, held.cover) = (image, cover)
+                // One that was there within a few frames just shows. While a list scrolls some are always on their way, and fading
+                // them would draw the whole list anew for every frame.
+                let isLate = size == .large || ContinuousClock.now - began > .milliseconds(120)
+                withAnimation(isLate ? .easeOut(duration: 0.4) : nil) { loads += 1 }
             }
             .accessibilityHidden(true)
+    }
+    private var ready: CGImage? {
+        guard let cover else { return nil }
+        if held.cover != cover, let image = app.covers.ready(cover, size) { (held.picture, held.cover) = (image, cover) }
+        return held.cover == cover ? held.picture : nil
     }
 }
 
 extension View {
     /// Asks for an album's cover as long as it is on the screen without one, and says so in the corner.
-    func looksForCover(of album: AlbumID, hasCover: Bool) -> some View { modifier(CoverSearch(album: album, hasCover: hasCover)) }
+    func looksForCover(of album: AlbumID, hasCover: Bool) -> some View { overlay { if !hasCover { CoverSearch(album: album) } } }
 }
 
-private struct CoverSearch: ViewModifier {
+private struct CoverSearch: View {
     let album: AlbumID
-    let hasCover: Bool
     @Environment(AppModel.self) private var app
     @State private var isLooking = false
-    func body(content: Content) -> some View {
-        content
+    var body: some View {
+        Color.clear
             .overlay(alignment: .topTrailing) {
-                if isLooking, !hasCover {
+                if isLooking {
                     Image(systemName: "magnifyingglass").font(DS.Font.small).foregroundStyle(DS.Ink.primary)
                         .symbolEffect(.pulse, options: .repeating).frame(width: 30, height: 30)
                         .background(.black.opacity(0.45), in: Circle()).padding(8).transition(.opacity)
@@ -56,8 +67,7 @@ private struct CoverSearch: ViewModifier {
                 }
             }
             .animation(.easeOut(duration: 0.25), value: isLooking)
-            .task(id: hasCover) {
-                guard !hasCover else { return }
+            .task {
                 // Most answers are there at once. Only a wait is shown.
                 let sign = Task { if (try? await Task.sleep(for: .milliseconds(600))) != nil { isLooking = true } }
                 await app.lookForCover(of: album)
