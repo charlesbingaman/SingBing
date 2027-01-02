@@ -110,7 +110,7 @@ import Testing
         let picture = try #require(bitmap.representation(using: .png, properties: [:])), asked = Mutex<[String]>([])
         let covers = StreamCovers(library: library) { song in
             asked.withLock { $0.append(song.album) }
-            return song.album == "Box 2" ? nil : picture
+            return song.album == "Box 2" ? .none : .picture(picture)
         }
         let all = try await library.streams()
         #expect(all.count == 6 && asked.withLock { $0.isEmpty })
@@ -119,6 +119,57 @@ import Testing
         #expect(asked.withLock { $0.sorted() } == ["Box 0", "Box 1", "Box 2"])
         for _ in 0..<100 where try await library.streams().count(where: { $0.cover != nil }) < 4 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(try await library.streams().filter { $0.cover == nil }.map(\.album) == ["Box 2", "Box 2"])
+    }
+
+    /// Apple doesn't answer at first: it is asked again while somebody waits, and a few at a time.
+    @Test func coversAreAskedForAgain() async throws {
+        let (library, _) = try await library(), asked = Mutex<[String: Int]>([:]), busy = Mutex((now: 0, most: 0))
+        let covers = StreamCovers(library: library, pause: { _ in try? await Task.sleep(for: .milliseconds(2)) }) { song in
+            busy.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
+            try? await Task.sleep(for: .milliseconds(5))
+            busy.withLock { $0.now -= 1 }
+            return asked.withLock { $0[song.album, default: 0] += 1; return $0[song.album]! < 3 } ? .noAnswer : .none
+        }
+        let songs = (0..<12).map { n in var one = Track(path: Track.streamPrefix + "\(n)", access: .protected, title: "Kite \(n)"); (one.artist, one.album) = ("Mara Flint", "Box \(n)"); return one }
+        await withTaskGroup { group in for song in songs { group.addTask { await covers.look(for: song) } } }
+        #expect(asked.withLock { $0.count == 12 && $0.values.allSatisfy { $0 == 3 } })
+        #expect(busy.withLock { $0.most } == 4)
+        // Nobody waits any more: it isn't asked on and on.
+        await covers.startOver()
+        asked.withLock { $0 = ["Box 0": -1000] }
+        let row = Task { await covers.look(for: songs[0]) }
+        try await Task.sleep(for: .milliseconds(60))
+        row.cancel(); await row.value
+        try await Task.sleep(for: .milliseconds(60))
+        let count = asked.withLock { $0["Box 0"]! }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(count > -999 && asked.withLock { $0["Box 0"]! } == count)
+    }
+
+    /// Whole playlists of addresses are read once, and again after an import or a day, or if a part was missing.
+    @Test func addressesAreKept() async throws {
+        let (_, storage) = try await library(), reads = Mutex(0), isWhole = Mutex(false), day = Mutex(0.0)
+        let here = AlbumID(artist: "Mara Flint", album: "Box"), gone = AlbumID(artist: "Mara Flint", album: "Kites")
+        func book() -> CoverBook {
+            CoverBook(storage, power: Plugged(), now: { Date(timeIntervalSince1970: day.withLock { $0 } * 86_400) }) { give in
+                reads.withLock { $0 += 1 }
+                await give([.init(album: here, address: "https://is1-ssl.mzstatic.com/a/{w}x{h}bb.jpg")])
+                return isWhole.withLock { $0 }
+            }
+        }
+        var one = book()
+        #expect(await one.address(of: here, side: 600) == nil)
+        await one.fill(for: [here])
+        #expect(await one.address(of: here, side: 600)?.absoluteString == "https://is1-ssl.mzstatic.com/a/600x600bb.jpg")
+        await one.fill(for: [here]); #expect(reads.withLock { $0 } == 1, "Everything is known")
+        isWhole.withLock { $0 = true }
+        await one.fill(for: [gone]); #expect(reads.withLock { $0 } == 2, "A part was missing")
+        one = book()
+        #expect(await one.address(of: here, side: 300) != nil)
+        await one.fill(for: [gone]); #expect(reads.withLock { $0 } == 2)
+        await one.fill(for: [gone], isNew: true); #expect(reads.withLock { $0 } == 3)
+        day.withLock { $0 = 1.5 }
+        await one.fill(for: [gone]); #expect(reads.withLock { $0 } == 4)
     }
 
     /// Settings from before a service existed have it switched on. One that was switched off stays off.

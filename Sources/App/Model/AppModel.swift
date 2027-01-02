@@ -39,6 +39,7 @@ import UniformTypeIdentifiers
     @ObservationIgnored let pictures: CatalogPictures
     @ObservationIgnored private let filler: InfoFiller
     private let streamCovers: StreamCovers
+    private let coverBook: CoverBook
     @ObservationIgnored private var system: SystemControls?
     /// Whether the Mac's play, next and previous keys may come here.
     var takesMediaKeys: Bool { system != nil }
@@ -142,10 +143,17 @@ import UniformTypeIdentifiers
         let last = storage.load(LastPlace.self, LastPlace.file) ?? LastPlace()
         browser = Browser(library, origin: settings.choices.origin, last: last, page: settings.choices.start ?? last.page)
         levels = Levels(player)
-        filler = InfoFiller(library: library, lookups: lookups, apple: { track in await catalog?.artwork(for: track, size: 1200) })
-        streamCovers = StreamCovers(library: library) { [lookups] track in
-            guard let catalog, await lookups.services.contains(.appleMusic), let address = await catalog.artwork(for: track, size: 600) else { return nil }
-            return await lookups.cover(at: address)
+        coverBook = CoverBook(storage)
+        filler = InfoFiller(library: library, lookups: lookups, apple: { [coverBook] track in
+            if let known = await coverBook.address(of: track.albumID, side: 1200) { return known }
+            return try? await catalog?.artwork(for: track, size: 1200)
+        })
+        streamCovers = StreamCovers(library: library) { [lookups, coverBook] track in
+            guard let catalog, await lookups.services.contains(.appleMusic) else { return .none }
+            var address = await coverBook.address(of: track.albumID, side: 600)
+            if address == nil { do { address = try await catalog.artwork(for: track, size: 600) } catch { return .noAnswer } }
+            if let address { return await lookups.cover(at: address).map(StreamCovers.Answer.picture) ?? .noAnswer }
+            return await lookups.cover(for: track).map(StreamCovers.Answer.picture) ?? .none
         }
         folderStatus = folder.status
         now = NowModel(self)
@@ -198,12 +206,12 @@ import UniformTypeIdentifiers
             for await _ in Self.changes({ [settings.choices.pairing?.rawValue ?? "", settings.choices.albumPairings.description] }) { await self?.now.compose() }
         })
         tasks.append(Task { [weak self, settings] in
-            for await services in Self.changes({ settings.choices.services }) where self?.isDemo == false { await self?.lookups.use(services); await self?.filler.start() }
+            for await services in Self.changes({ settings.choices.services }) where self?.isDemo == false { await self?.lookups.use(services); await self?.filler.start(); self?.readCoverAddresses() }
         })
         // macOS asks when the first Apple Music song plays. From then on its catalog has covers, too.
         if !isDemo, !AppleCatalog.isAllowed {
-            tasks.append(Task { [player, filler] in
-                for await isWithApple in Observations({ player.isWithApple }) where isWithApple && AppleCatalog.isAllowed { return await filler.startOver() }
+            tasks.append(Task { [weak self, player, filler] in
+                for await isWithApple in Observations({ player.isWithApple }) where isWithApple && AppleCatalog.isAllowed { self?.readCoverAddresses(); return await filler.startOver() }
             })
         }
         tasks.append(Task { [browser, settings] in
@@ -679,7 +687,17 @@ import UniformTypeIdentifiers
         await streamCovers.look(for: song)
     }
 
+    /// Reads where the covers of whole playlists are, so that they are there at once when a list is opened.
+    func readCoverAddresses(isNew: Bool = false) {
+        guard !isDemo, AppleCatalog.isAllowed else { return }
+        Task(priority: .utility) {
+            guard await lookups.services.contains(.appleMusic), let songs = try? await library.streams() else { return }
+            await coverBook.fill(for: Set(songs.filter { $0.cover == nil }.map(\.albumID)), isNew: isNew)
+        }
+    }
+
     func lookForCoversAgain() {
+        readCoverAddresses()
         Task {
             await streamCovers.startOver()
             for song in [player.queue.current].compactMap({ $0 }) + (player.queue.upNext + player.queue.rest).prefix(5) { if let track = index[song.track] { await lookForCover(of: track) } }
@@ -780,6 +798,7 @@ import UniformTypeIdentifiers
             guard let made else { say("“\(one.list.name)” couldn't be made. Import it again.", isProblem: true); return first }
             if first == nil { first = made.id }
         }
+        readCoverAddresses(isNew: true)
         return first
     }
 

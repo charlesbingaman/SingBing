@@ -144,8 +144,8 @@ import Testing
     }
 
     /// As in tests, demos and on GitHub's Macs. Above all it must not ask.
-    @Test func noCoverWithoutPermission() async {
-        #expect(await AppleCatalog(storage: nil).artwork(for: Track(path: "a", title: "One"), size: 600) == nil)
+    @Test func noCoverWithoutPermission() async throws {
+        #expect(try await AppleCatalog(storage: nil).artwork(for: Track(path: "a", title: "One"), size: 600) == nil)
     }
 
     @Test func reasonsAreTold() async {

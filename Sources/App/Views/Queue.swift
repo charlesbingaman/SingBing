@@ -204,6 +204,7 @@ private struct QueueRow: View {
         .foregroundStyle(DS.Ink.primary)
         .padding(.horizontal, 8).frame(height: DS.Size.songRow + (app.settings.choices.largeRows ? 10 : 0))
         .modifier(RowLook(isSelected: state.isSelected, isQuiet: state.isQuiet, isRinged: state.isRinged, isHovered: $isHovered, play: play))
+        .task(id: track?.id) { if let track { await app.lookForCover(of: track) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")\(track?.isStream == true ? ", streams from Apple Music" : track?.access == .protected ? ", Apple Music download" : "")\(isMissing ? ", missing" : "")")
         .accessibilityAddTraits(state.isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, play)

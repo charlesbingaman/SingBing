@@ -61,8 +61,9 @@ public struct LibraryList: Sendable {
     /// Where the cover of the song's album is, in Apple's catalog. Never makes macOS ask for permission: nil without
     /// it, as when the album isn't there. A cover of another album that has the song doesn't count. For many albums,
     /// ask for one after the other: Apple stops answering when it is asked too fast.
-    public func artwork(for track: Shared.Track, size: Int) async -> URL? {
-        guard Self.isAllowed, let found = try? await match(track),
+    /// - Throws: if Apple doesn't answer, which says nothing about the cover.
+    public func artwork(for track: Shared.Track, size: Int) async throws -> URL? {
+        guard Self.isAllowed, let found = try await match(track),
               CatalogMatch.isSameAlbum(found, track) else { return nil }
         return songs[found.id]?.artwork?.url(width: size, height: size)
     }
