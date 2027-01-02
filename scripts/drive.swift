@@ -151,9 +151,9 @@ check("Control+Command+F goes back to the window", !isFull())
 
 let (cmd, shift, option, control): (CGEventFlags, CGEventFlags, CGEventFlags, CGEventFlags) = (.maskCommand, .maskShift, .maskAlternate, .maskControl)
 /// Presses the key and waits for its effect.
-func press(_ name: String, _ code: CGKeyCode, _ flags: CGEventFlags = [], _ effect: () -> Bool) {
+func press(_ name: String, _ code: CGKeyCode, _ flags: CGEventFlags = [], within seconds: Double = 3, _ effect: () -> Bool) {
     key(code, flags)
-    let works = holds { effect() }
+    let works = holds(seconds) { effect() }
     check("Key: \(name)", works)
     if !works { picture("failed " + name) }
 }
@@ -294,7 +294,8 @@ press("Command+F", 3, cmd) { isInField() }
 leave()
 press("Command+R", 15, cmd) { has("The library is up to date") }
 let before = windows().count
-press("Command+O", 31, cmd) { windows().count > before || has("Cancel") }
+// The system's own window, which takes 3 to 4 seconds on GitHub's Macs.
+press("Command+O", 31, cmd, within: 10) { windows().count > before || has("Cancel") }
 picture("choose folder"); leave(); wait(1)
 
 if let window = mainWindow() {
