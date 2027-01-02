@@ -112,6 +112,14 @@ struct FixedShares: PartsSplitting {
         for i in 0..<4 { #expect((b.bodies[i].at - b.home(i)).size < 0.5 && b.sound(i).level == 1, "\(i) at \(b.bodies[i].at)") }
     }
 
+    /// What was left of the way back together once carried them on from their ring.
+    @Test func withReducedMotionTheyStandOnTheirRingAtOnce() {
+        let b = inside()
+        b.goTogether(); run(b, 0.04)
+        b.reduceMotion = true; b.goInside(); run(b, 2)
+        for i in 0..<4 { #expect(b.bodies[i].at == b.home(i)) }
+    }
+
     @Test func aPressShowsAtOnceAndTheShowingGivesWay() {
         let b = Bodies(); b.half = StagePoint(720, 380); b.goInside()
         var t = 0.0

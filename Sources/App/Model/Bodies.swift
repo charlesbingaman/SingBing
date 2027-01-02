@@ -100,7 +100,7 @@ extension StagePoint { var size: Double { (x * x + y * y).squareRoot() } }
         for i in bodies.indices {
             bodies[i].touched = false; bodies[i].placed = 0
             bodies[i].place = .springing; bodies[i].goal = home(i); bodies[i].wait = Double(i) * 0.04
-            if reduceMotion { bodies[i].at = home(i); bodies[i].place = .free }
+            if reduceMotion { bodies[i].at = home(i); bodies[i].place = .free; bodies[i].goal = nil; bodies[i].speed = .zero }
         }
     }
     func goTogether() {
