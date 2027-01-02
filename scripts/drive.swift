@@ -317,7 +317,9 @@ do {
     let steps = zip(way, way.dropFirst()).map { $1 - $0 }
     print("WORDS moved", (way.first ?? 0) - (way.last ?? 0), "largest step", steps.min() ?? 0, "back", steps.max() ?? 0, "looks", way.count)
     check("The words move on with the song and never back", (way.first ?? 0) - (way.last ?? 0) > 60 && (steps.max() ?? 0) < 1)
-    if let line = find(far).map(frame), line.width > 0 {
+    if let element = find(far), case let line = frame(element), line.width > 0 {
+        // Looking for the line anew takes so long on a slow Mac that the words are on their way back already.
+        func lineTop() -> Double { frame(element).minY }
         let at = CGPoint(x: line.minX + 60, y: line.midY)
         mouse(.mouseMoved, at); picture("a line under the pointer", after: 0.5)
         let start = lineTop()
