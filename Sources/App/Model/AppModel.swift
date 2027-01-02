@@ -62,6 +62,13 @@ import UniformTypeIdentifiers
     /// The open tab beside the cover in Now Playing, for the next start. Nil lets the song decide.
     var wordsTab: String?
     var isFullScreen = false
+    /// The Mac leaves the screen black beside its camera, and a full screen begins under that.
+    var hasBlackAbove = false
+    /// The black frame of a full screen. At the top the Mac's own black is frame enough.
+    var frame: EdgeInsets {
+        let gap = isFullScreen ? settings.choices.gapWidth : 0
+        return EdgeInsets(top: hasBlackAbove ? 0 : gap, leading: gap, bottom: gap, trailing: gap)
+    }
     var windowSize = CGSize.zero
     var visualizerIsFull = false
     var isMini = false

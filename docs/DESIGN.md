@@ -159,7 +159,7 @@ Exact values are in `tokens.json`. The app's Swift is written by the build from 
 
 | Element | Rules |
 |---|---|
-| **Top bar** | 62 pt tall, same on every page, top left first. Glass `SegmentBar` 46 tall with Library, Playlists, Now Playing (order set in Settings, also ⌘1 to ⌘3), then a round search button 46, spacer, glass pills: Queue (accent text when on), "Playing from <album>", Appearance. |
+| **Top bar** | 46 pt tall, 12 pt from the top of the page and 16 pt above the cards, same on every page, top left first. Glass `SegmentBar` 46 tall with Library, Playlists, Now Playing (order set in Settings, also ⌘1 to ⌘3), then a round search button 46, spacer, glass pills: Queue (accent text when on), "Playing from <album>", Appearance. |
 | **Side menu** (library) | 250 wide glass card. Search field first, then Artists, Albums, Songs, Genres, Composers, Recently added, then Playlists, then Shelves (Apple Music, Needs review) with mono counts in `ink-3`. Rows 44 tall, radius 14, selected `fill-selected`. Now Playing is not listed here. |
 | **SongRow** | 66 tall with a 52 thumb, 52 tall with a mono track number. Title `row-title`, subtitle `caption` in `ink-2`, duration mono in `ink-3`. Playing: title in accent, three small bars over the thumb, fill as in "One shape, one light". History rows in `ink-off`. Protected songs carry a hairline "APPLE MUSIC" badge, never a warning color. |
 | **CoverArt** | Radius 14 for thumbs and tiles, 26 on the strip, 28 for the large cover, 1 pt white 10% edge. Missing art shows the generated cover and crossfades in 400 ms when art arrives. |
@@ -230,6 +230,6 @@ Every new control and page is checked against this list, in the real window, by 
 | **Reading** | Text stays readable over every visualizer at the strongest energy, and with Increase Contrast. |
 | **VoiceOver** | Every control has a name, and its state is spoken. |
 | **Mac** | Every action is in the menu bar with its key. Tooltips name the key too. |
-| **Window** | The color runs to the window's edge. Only the gap between the page and the strip shows through. In full screen the black frame stays. |
+| **Window** | The color runs to the window's edge. Only the gap between the page and the strip shows through. In full screen the black frame stays, except at the top of a screen with a camera: the Mac keeps that strip black itself. |
 
 Starting something new replaces the queue. "Bring back" beside Clear, or Command+Z, returns the old one while the new song plays on.

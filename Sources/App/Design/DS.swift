@@ -15,7 +15,7 @@ enum DS {
         static let ring = 2.0
         /// Up Next and Queue in a row: how large they look, the space between them, and how wide a row has to be to have room for them.
         static let rowKey = 32.0, rowKeyGap = 12.0, rowWithKeys = 440.0
-        static let topBar = 62.0, songHead = 64.0, rail = 250.0, queue = 466.0, stageCover = 432.0, thumb = 52.0, row = 54.0
+        static let topBar = 46.0, songHead = 64.0, rail = 250.0, queue = 466.0, stageCover = 432.0, thumb = 52.0, row = 54.0
         /// A song with its cover, or with its number alone, and the space between two songs.
         static let songRow = 66.0, numberRow = 52.0, rowGap = 2.0, field = 46.0
         static let stripCover = 93.0, rollerWidth = 172.0, rollerHeight = 96.0

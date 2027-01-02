@@ -25,7 +25,7 @@ struct RootView: View {
                 if edge == .bottom || edge == .right { strip(edge).focusSection() }
             }
             // In a window the color runs to the edge. The black frame belongs to full screen.
-            .padding(app.isFullScreen ? gap : 0)
+            .padding(app.frame)
             .animation(DS.Motion.calm(), value: edge)
             .covered(isCovered)
             if let goal = app.stripGoal, goal != app.edge { StripGoal(edge: goal).transition(.opacity) }
@@ -102,7 +102,7 @@ struct RootView: View {
             }
             if app.equalizerIsOpen { EqualizerGround(isMono: app.equalizer.isMono).transition(.opacity) }
             if !app.showsOnlyVisualizer {
-                VStack(spacing: DS.Space.l) {
+                VStack(spacing: app.pageWidth < 620 ? DS.Space.m : DS.Space.n) {
                     TopBar().padding(.leading, !app.isFullScreen && (edge == .bottom || edge == .right) && !(app.menuIsOpen && app.menuEdge == .left) ? 60 : 0).focusSection()
                         .fadesWhenStill()
                     Group {
@@ -121,7 +121,8 @@ struct RootView: View {
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(app.pageWidth < 620 ? DS.Space.n : DS.Space.l)
+                // The bar is close to the top: the cards get the height.
+                .padding(.top, DS.Space.m).padding([.horizontal, .bottom], app.pageWidth < 620 ? DS.Space.n : DS.Space.l)
                 .transition(.opacity)
             } else {
                 // Only here: a double click that is waited for on the whole page makes every button on it answer late.
@@ -235,7 +236,7 @@ private struct WindowWatcher: NSViewRepresentable {
             // The gap and the top bar move the window. Everywhere would take the drags of songs and of the strip.
             window.isMovableByWindowBackground = false
             look(window)
-            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.willExitFullScreenNotification, NSWindow.didChangeOcclusionStateNotification, NSWindow.didExitFullScreenNotification] {
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.willExitFullScreenNotification, NSWindow.didChangeOcclusionStateNotification, NSWindow.didExitFullScreenNotification, NSWindow.didChangeScreenNotification] {
                 tasks.append(Task { [weak self, weak window] in
                     for await _ in NotificationCenter.default.notifications(named: name, object: window).map({ _ in () }) {
                         guard let self, let window else { return }
@@ -247,6 +248,8 @@ private struct WindowWatcher: NSViewRepresentable {
         private func look(_ window: NSWindow) {
             let isFull = window.styleMask.contains(.fullScreen), isSeen = window.occlusionState.contains(.visible)
             if app.isFullScreen != isFull { app.isFullScreen = isFull }
+            let hasBlack = isFull && (window.screen?.safeAreaInsets.top ?? 0) > 0
+            if app.hasBlackAbove != hasBlack { app.hasBlackAbove = hasBlack }
             if app.isVisible != isSeen { app.isVisible = isSeen }
         }
     }
@@ -277,9 +280,9 @@ private struct NoticeLayer: View {
     }
     /// The strip and the customization menu, so that it stands in the middle of the page.
     private var beside: EdgeInsets {
-        let gap = app.settings.choices.gapWidth, frame = app.isFullScreen ? gap : 0, edge = app.edge
+        let gap = app.settings.choices.gapWidth, frame = app.frame, edge = app.edge
         func side(_ one: Edge) -> Double {
-            frame + DS.Space.n + (edge == one ? (edge.isUpright ? DS.Size.stripUpright : DS.Size.strip) + gap : 0) + (app.menuIsOpen && app.menuEdge == one ? app.menuWidth + gap : 0)
+            (one == .top ? frame.top : frame.bottom) + DS.Space.n + (edge == one ? (edge.isUpright ? DS.Size.stripUpright : DS.Size.strip) + gap : 0) + (app.menuIsOpen && app.menuEdge == one ? app.menuWidth + gap : 0)
         }
         return EdgeInsets(top: side(.top), leading: side(.left), bottom: side(.bottom) + lift, trailing: side(.right))
     }
@@ -355,11 +358,11 @@ private struct StripGoal: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     var body: some View {
-        let shape = PieceShape(inner: app.isFullScreen ? nil : edge.opposite), gap = app.settings.choices.gapWidth
+        let shape = PieceShape(inner: app.isFullScreen ? nil : edge.opposite)
         shape.fill(DS.Ink.solid.opacity(isLight ? 0 : 0.85)).overlay(shape.fill(scheme.accentColor.opacity(isLight ? 0 : 0.14))).overlay(shape.strokeBorder(scheme.accentColor, lineWidth: 3))
             .frame(width: edge.isUpright ? DS.Size.stripUpright : nil, height: edge.isUpright ? nil : DS.Size.strip)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .top ? .top : edge == .bottom ? .bottom : edge == .left ? .leading : .trailing)
-            .padding(app.isFullScreen ? gap : 0).allowsHitTesting(false).accessibilityHidden(true)
+            .padding(app.frame).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
