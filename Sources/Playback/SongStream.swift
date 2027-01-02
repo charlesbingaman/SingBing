@@ -13,6 +13,12 @@ final class SongStream {
         let seconds: Double
         /// Which song of the stream this is, counted from 0. The same song can follow itself.
         let number: Int
+        let url: URL
+        let gain: Float
+        /// The frames at its start in which the sound comes up.
+        let fade: Int
+        /// Where it is in the song, also between two frames. For what has to fit the song sample by sample.
+        let exact: Double
     }
     struct Fault: Error { let item: Int, reason: String }
 
@@ -29,6 +35,8 @@ final class SongStream {
         /// The first frame of the output that belongs to it, and the place in the song it stands for.
         let start: Int64
         let seconds: Double
+        /// Where it really begins, which may be between two frames of the output.
+        let exact: Double
     }
     private var songs: [Open]
     /// The number of `songs[0]`.
@@ -55,7 +63,7 @@ final class SongStream {
         // The place comes from a saved file or from Control Center, so it can be anything.
         let frame = seconds.isFinite ? Int64(min(max(0, seconds * rate), Double(file.length))) : 0
         file.framePosition = frame
-        songs = [Open(sound: sound, file: file, start: 0, seconds: Double(frame) / rate)]
+        songs = [Open(sound: sound, file: file, start: 0, seconds: Double(frame) / rate, exact: 0)]
         // Starting in the middle of a wave makes a click.
         fadeIn = frame == 0 ? 0 : Int(format.sampleRate * 0.008)
         (converter, input) = try Self.converter(from: file, to: format, item: sound.item)
@@ -126,7 +134,7 @@ final class SongStream {
                     return input
                 }
             }
-            let end = base + Int64((Double(consumed) * format.sampleRate / input.format.sampleRate).rounded())
+            let exact = Double(base) + Double(consumed) * format.sampleRate / input.format.sampleRate, end = Int64(exact.rounded())
             ends.append(end)
             guard let next = lineUp else { return nil }
             lineUp = nil
@@ -136,7 +144,7 @@ final class SongStream {
                     waiting = next
                     return nil
                 }
-                songs.append(Open(sound: next, file: file, start: end, seconds: 0))
+                songs.append(Open(sound: next, file: file, start: end, seconds: 0, exact: exact))
             } catch {
                 fault = error as? Fault
                 return nil
@@ -156,7 +164,7 @@ final class SongStream {
         base = written
         consumed = 0
         first += songs.count
-        songs = [Open(sound: sound, file: file, start: written, seconds: 0)]
+        songs = [Open(sound: sound, file: file, start: written, seconds: 0, exact: Double(written))]
         ends = []
     }
 
@@ -173,9 +181,10 @@ final class SongStream {
             let length = isLastSong ? total - place : min(total - place, ending)
             let reachesEnd = length == ending
             if length > 0, let part = length == total ? buffer : copy(buffer, place, length) {
+                let fade = min(fadeIn, length)
                 finish(part, song.sound.gain)
-                let seconds = song.seconds + Double(written - song.start) / format.sampleRate
-                pieces.append(Piece(buffer: part, item: song.sound.item, seconds: seconds, number: first))
+                let seconds = song.seconds + Double(written - song.start) / format.sampleRate, exact = song.seconds + (Double(written) - song.exact) / format.sampleRate
+                pieces.append(Piece(buffer: part, item: song.sound.item, seconds: seconds, number: first, url: song.sound.url, gain: song.sound.gain, fade: fade, exact: exact))
                 written += Int64(length)
                 place += length
             }

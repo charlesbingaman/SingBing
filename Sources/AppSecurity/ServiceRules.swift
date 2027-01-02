@@ -22,6 +22,8 @@ struct ServiceRules: Sendable {
             (host, onward, pause, maxBytes, types) = ("lrclib.net", ["lrclib.net"], .milliseconds(400), 2 << 20, ["application/json"])
         case .wikipedia: // One after the other. https://www.mediawiki.org/wiki/API:Etiquette
             (host, onward, pause, maxBytes, types) = ("en.wikipedia.org", ["en.wikipedia.org"], .milliseconds(300), 2 << 20, ["application/json"])
+        case .appleMusic: // Several servers with numbered names. MusicKit says which one has the picture. They are made for lists full of covers.
+            (host, onward, pause, maxBytes, types) = ("is1-ssl.mzstatic.com", ["mzstatic.com"], .milliseconds(10), 15 << 20, ["image/jpeg", "image/png"])
         }
     }
 

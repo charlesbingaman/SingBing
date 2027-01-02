@@ -19,28 +19,33 @@ struct SettingsWindow: View {
         var symbol: String {
             switch self {
             case .general: "gearshape"; case .library: "music.note.house"; case .playback: "play.circle"; case .queue: "list.bullet"
-            case .appearance: "paintpalette"; case .touch: "hand.tap"; case .shortcuts: "command"; case .lookups: "globe"; case .advanced: "wrench.and.screwdriver"
+            case .appearance: "paintbrush.pointed.fill"; case .touch: "hand.tap"; case .shortcuts: "command"; case .lookups: "globe"; case .advanced: "wrench.and.screwdriver"
             }
         }
     }
 
-    @Environment(AppModel.self) private var app
     @SceneStorage("settingsPane") private var pane = Pane.general
+    var body: some View { SettingsPanes(pane: $pane) }
+}
+
+/// Apart from the window, so that it can also be shown where there is no scene, as in tests.
+struct SettingsPanes: View {
+    @Binding var pane: SettingsWindow.Pane
+    @Environment(AppModel.self) private var app
+    @Environment(\.appearsActive) private var isInFront
 
     var body: some View {
-        NavigationSplitView(columnVisibility: .constant(.all)) {
-            List(Pane.allCases, selection: Binding { pane } set: { if let new = $0 { pane = new } }) { pane in
-                Label(pane.title, systemImage: pane.symbol)
-            }
-            .navigationSplitViewColumnWidth(200)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            Form { content }
-                .formStyle(.grouped)
-                .navigationTitle(pane.title)
+        HStack(spacing: 0) {
+            SideList(name: "Settings", groups: [(nil, SettingsWindow.Pane.allCases.map { SideItem(id: $0, title: $0.title, symbol: $0.symbol) })], chosen: $pane)
+                .padding(.leading, DS.Space.s).padding(.top, WindowSize.top).padding(.bottom, DS.Space.s).frame(width: WindowSize.side)
+            WindowPage(title: pane.title) { content }.id(pane)
         }
-        .frame(width: 780, height: 600)
-        .tint(app.now.scheme.accentColor)
+        // What a button here did is said here, not in the window behind.
+        .overlay(alignment: .bottom) { if isInFront || !app.isVisible { NoticeView(isPassingOnly: true).padding(DS.Space.n) } }
+        .phoneSheet()
+        .ownWindow(.settings)
+        .navigationTitle(pane.title)
+        .frame(width: WindowSize.settings.width, height: WindowSize.settings.height)
     }
 
     @ViewBuilder private var content: some View {
@@ -65,29 +70,7 @@ struct SettingsWindow: View {
 struct DefaultsRow: View {
     var isDefault = false
     let reset: () -> Void
-    var body: some View {
-        SwiftUI.Section {
-            HStack {
-                Spacer()
-                Button("Restore Defaults", action: reset).disabled(isDefault)
-            }
-        }
-    }
-}
-
-private struct PartSlider: View {
-    let title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let text: (Double) -> String
-    var body: some View {
-        LabeledContent(title) {
-            HStack {
-                Slider(value: $value, in: range) { Text(title) }.labelsHidden()
-                Text(text(value)).monospacedDigit().foregroundStyle(.secondary).frame(width: 56, alignment: .trailing)
-            }
-        }
-    }
+    var body: some View { ActionButton(title: "Restore defaults", action: reset).disabled(isDefault).frame(maxWidth: .infinity, alignment: .trailing) }
 }
 
 /// Puts these fields back and leaves the others alone.
@@ -103,44 +86,40 @@ private struct GeneralPane: View {
     @Binding var choices: Choices
 
     var body: some View {
-        SwiftUI.Section {
-            Picker("Start with", selection: $choices.startPage) { ForEach(choices.pageOrder) { Text($0.title).tag($0) } }
+        WindowCard {
+            ChoiceRow(title: "Start with", options: [(Page?.none, "Where I left off")] + choices.pageOrder.map { ($0, $0.title) }, selected: $choices.start, setsFirstApart: true)
         }
-        SwiftUI.Section {
+        WindowCard(title: "Pages", note: "The order of the pages in the top bar, from left to right.") {
             ForEach(Array(choices.pageOrder.enumerated()), id: \.element) { index, page in
-                LabeledContent(page.title) {
-                    HStack {
-                        Button("Move Earlier", systemImage: "chevron.up") { choices.pageOrder.swapAt(index, index - 1) }
-                            .disabled(index == 0)
-                        Button("Move Later", systemImage: "chevron.down") { choices.pageOrder.swapAt(index, index + 1) }
-                            .disabled(index == choices.pageOrder.count - 1)
+                WindowRow(title: page.title) {
+                    HStack(spacing: 0) {
+                        SymbolButton(title: "Move earlier", symbol: "chevron.up") { move(index, by: -1) }.disabled(index == 0)
+                        SymbolButton(title: "Move later", symbol: "chevron.down") { move(index, by: 1) }.disabled(index == choices.pageOrder.count - 1)
                     }
-                    .labelStyle(.iconOnly)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(page.title)
+                    .padding(.trailing, -DS.Space.s)
+                    .accessibilityElement(children: .contain).accessibilityLabel(page.title)
                 }
             }
-        } header: { Text("Pages") } footer: { Text("The order of the pages in the top bar, from left to right.") }
-        SwiftUI.Section("Albums") {
-            Picker("Show albums as", selection: $choices.albumView) {
-                Text("Covers").tag(AlbumView.grid)
-                Text("List").tag(AlbumView.list)
-            }
-            PartSlider(title: "Cover size", value: $choices.tileWidth, range: 110...280) { "\(Int($0)) pt" }
         }
-        SwiftUI.Section("Now Playing") {
-            Picker("Layout", selection: $choices.layout) {
-                Text("Reading").tag(CardLayout.reading)
-                Text("Stage").tag(CardLayout.stage)
-                Text("Party").tag(CardLayout.party)
-            }
+        WindowCard(title: "Albums") {
+            ChoiceRow(title: "Show albums as", options: [(.grid, "Covers"), (.list, "List")], selected: $choices.albumView)
+            SliderRow(title: "Cover size", value: $choices.tileWidth, range: 110...280, stops: [Choices().tileWidth]) { "\(Int($0)) pt" }
+        }
+        WindowCard(title: "Now Playing") {
+            ChoiceRow(title: "Layout", options: CardLayout.allCases.map { ($0, $0.title) }, selected: $choices.layout)
+        }
+        WindowCard {
+            let isOff = Clicks.isOffInSystem
+            SwitchRow(title: "Trackpad clicks", detail: isOff ? "Turned off in System Settings, Trackpad." : "A small tap in the trackpad at stops and ends.",
+                      isOn: isOff ? .constant(false) : $choices.trackpadClicks).disabled(isOff)
         }
         DefaultsRow(isDefault: sameAsNew(choices, reset)) { reset(&choices) }
     }
 
+    private func move(_ index: Int, by way: Int) { withAnimation(DS.Motion.calm()) { choices.pageOrder.swapAt(index, index + way) } }
     private func reset(_ c: inout Choices) {
         let new = Choices()
-        (c.startPage, c.pageOrder, c.albumView, c.tileWidth, c.layout) = (new.startPage, new.pageOrder, new.albumView, new.tileWidth, new.layout)
+        (c.start, c.pageOrder, c.albumView, c.tileWidth, c.layout, c.trackpadClicks) = (new.start, new.pageOrder, new.albumView, new.tileWidth, new.layout, new.trackpadClicks)
     }
 }
 
@@ -152,54 +131,44 @@ private struct LibraryPane: View {
     @State private var refusal: String?
 
     private var root: URL? { if case .ready(let url) = app.folderStatus { url } else { nil } }
+    private var isAway: Bool { if case .away = app.folderStatus { true } else { false } }
+    private var place: String {
+        switch app.folderStatus { case .ready(let url): url.path(percentEncoded: false); case .away(let url): "Out of reach: " + url.lastPathComponent; case .notChosen: "Not chosen" }
+    }
 
     var body: some View {
-        SwiftUI.Section {
-            LabeledContent("Music folder") {
-                HStack {
-                    switch app.folderStatus {
-                    case .ready(let url): Text(url.path(percentEncoded: false)).lineLimit(1).truncationMode(.middle).help(url.path(percentEncoded: false))
-                    case .away(let url): Text("Out of reach: " + url.lastPathComponent).foregroundStyle(.orange)
-                    case .notChosen: Text("Not chosen")
-                    }
-                    Button("Choose…") { app.chooseFolder() }
-                }
+        WindowCard(note: "SingBing only reads this folder. It never changes, moves or deletes a file in it.") {
+            WindowRow(title: "Music folder", detail: place, isProblem: isAway) {
+                if isAway { ActionButton(title: "Try again", why: "SingBing is looking already") { app.tryFolderAgain() }.disabled(app.isLookingForMusic) }
+                ActionButton(title: "Choose…") { app.chooseFolder() }
             }
-            LabeledContent("Songs", value: app.index.all.count.formatted())
-            LabeledContent("Apple Music downloads", value: app.index.protected.formatted())
-            LabeledContent("Needs review", value: app.index.needsReview.formatted())
-            LabeledContent("New music") {
+            ValueRow(title: "Songs", value: app.index.all.count.formatted())
+            ValueRow(title: "Apple Music downloads", value: app.index.protected.formatted())
+            ValueRow(title: "Needs review", value: app.index.needsReview.formatted())
+            WindowRow(title: "New music") {
                 if let reading = app.reading {
-                    ProgressView(value: Double(reading.done), total: Double(max(reading.total, 1))).frame(width: 180)
+                    WorkBar(part: Double(reading.done) / Double(max(reading.total, 1))).frame(width: WindowSize.slider)
                 } else {
-                    Button("Look Now") { rescan() }.disabled(root == nil)
+                    ActionButton(title: app.isLookingForMusic ? "Looking…" : "Look now") { app.tryFolderAgain() }.disabled(root == nil || app.isLookingForMusic)
                 }
             }
-        } footer: { Text("SingBing only reads this folder. It never changes, moves or deletes a file in it.") }
-        SwiftUI.Section {
+        }
+        PhoneCard(choices: $choices)
+        WindowCard(title: "Skipped folders", note: "Folders inside the music folder that don't hold songs. Logic's sounds and recording projects are always left out.") {
             ForEach(choices.skippedPaths.sorted(), id: \.self) { path in
-                LabeledContent(path) {
-                    Button("Stop Skipping", systemImage: "minus.circle") { choices.skippedPaths.remove(path) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .help("Read this folder again")
+                WindowRow(title: path) {
+                    SymbolButton(title: "Stop skipping", symbol: "minus.circle", help: "Read this folder again") { choices.skippedPaths.remove(path) }.padding(.trailing, -DS.Space.s)
                 }
             }
-            Button("Skip a Folder…") { skipFolder() }.disabled(root == nil)
-            if let refusal { Text(refusal).foregroundStyle(.orange) }
-        } header: { Text("Skipped folders") } footer: {
-            Text("Folders inside the music folder that don't hold songs. Logic's sounds and recording projects are always left out.")
+            ActionButton(title: "Skip a folder…") { skipFolder() }.disabled(root == nil).padding(.horizontal, DS.Space.n).padding(.vertical, DS.Space.s)
+            if let refusal { Text(refusal).font(DS.Font.small).foregroundStyle(DS.Ink.warn).padding(.horizontal, DS.Space.n).padding(.bottom, DS.Space.s) }
         }
         DefaultsRow(isDefault: choices.skippedPaths.isEmpty) { choices.skippedPaths = [] }
     }
 
-    private func rescan() {
-        Task { do { try await app.rescan() } catch { app.say("The music folder couldn't be read.") } }
-    }
-
     private func skipFolder() {
         guard let root else { return }
-        let panel = NSOpenPanel()
+        let panel = NSOpenPanel.dark()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (true, false, true)
         panel.directoryURL = root
         panel.prompt = "Skip"
@@ -225,20 +194,19 @@ private struct PlaybackPane: View {
 
     var body: some View {
         @Bindable var player = app.player
-        SwiftUI.Section {
-            Picker("Play through", selection: $player.output) {
-                Text("The Mac's choice" + (app.devices.all.first { $0.id == app.devices.standard }.map { " (\($0.name))" } ?? "")).tag(String?.none)
-                ForEach(app.devices.all) { Text($0.name).tag(String?.some($0.id)) }
-                // Chosen earlier and not connected now.
-                if let chosen = player.output, !app.devices.all.contains(where: { $0.id == chosen }) { Text("Not connected").tag(String?.some(chosen)) }
-            }
-        } footer: { Text("When the device in use is unplugged, the music pauses.") }
-        SwiftUI.Section {
-            Toggle("Even out loudness", isOn: $choices.isLeveling)
-        } footer: {
-            Text("Turns loud songs down to the level of the others, for songs that carry a ReplayGain value. Never turns a song up. Counts from the next song on. Apple Music downloads play as they are.")
+        WindowCard(note: "When the device in use is unplugged, the music pauses.") { ChoiceRow(title: "Play through", options: outputs, selected: $player.output) }
+        WindowCard(note: "Turns loud songs down to the level of the others, for songs that carry a ReplayGain value. Never turns a song up. Counts from the next song on. Apple Music downloads play as they are.") {
+            SwitchRow(title: "Even out loudness", isOn: $choices.isLeveling)
         }
         DefaultsRow(isDefault: !choices.isLeveling && player.output == nil) { choices.isLeveling = false; player.output = nil }
+    }
+
+    private var outputs: [(String?, String)] {
+        let standard = app.devices.all.first { $0.id == app.devices.standard }.map { " (\($0.name))" } ?? ""
+        var all = [(String?.none, "The Mac's choice" + standard)] + app.devices.all.map { ($0.id, $0.name) }
+        // Chosen earlier and not connected now.
+        if let chosen = app.player.output, !app.devices.all.contains(where: { $0.id == chosen }) { all.append((chosen, "Not connected")) }
+        return all
     }
 }
 
@@ -256,22 +224,13 @@ private struct QueuePane: View {
     }
 
     var body: some View {
-        SwiftUI.Section("Order") {
-            Picker("Shuffle", selection: shuffle) {
-                Text("Off").tag(ShuffleMode.off)
-                Text("Songs").tag(ShuffleMode.songs)
-                Text("Whole albums").tag(ShuffleMode.albums)
-                Text("Songs, artists kept apart").tag(ShuffleMode.spaced)
-            }
-            Picker("Repeat", selection: repeating) {
-                Text("Off").tag(RepeatMode.off)
-                Text("All").tag(RepeatMode.all)
-                Text("This song").tag(RepeatMode.one)
-            }
+        WindowCard(title: "Order") {
+            ChoiceRow(title: "Shuffle", options: [(.off, "Off"), (.songs, "Songs"), (.albums, "Whole albums"), (.spaced, "Songs, artists kept apart")], selected: shuffle)
+            ChoiceRow(title: "Repeat", options: [(.off, "Off"), (.all, "All"), (.one, "This song")], selected: repeating)
         }
-        SwiftUI.Section("Show the queue beside") {
+        WindowCard(title: "Show the queue beside") {
             ForEach(choices.pageOrder) { page in
-                Toggle(page.title, isOn: Binding { choices.queueShown[page] ?? true } set: { choices.queueShown[page] = $0 })
+                SwitchRow(title: page.title, isOn: Binding { choices.queueShown[page] ?? true } set: { choices.queueShown[page] = $0 })
             }
         }
         DefaultsRow(isDefault: choices.queueShown == Choices().queueShown && shuffle.wrappedValue == .off && repeating.wrappedValue == .off) {
@@ -284,114 +243,56 @@ private struct QueuePane: View {
 
 // MARK: Appearance
 
+/// The same choices as in the Appearance panel, in the same order.
 private struct AppearancePane: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var choices: Choices
 
-    /// Nil once something was changed by hand.
-    private var preset: Binding<Preset?> {
-        Binding {
-            var copy = choices
-            copy.use(choices.preset)
-            return copy == choices ? choices.preset : nil
-        } set: { if let new = $0 { choices.use(new) } }
-    }
-
     var body: some View {
-        SwiftUI.Section {
-            Picker("Preset", selection: preset) {
-                Text("Calm").tag(Preset?.some(.calm))
-                Text("Standard").tag(Preset?.some(.standard))
-                Text("Vivid").tag(Preset?.some(.vivid))
-                Text("Still").tag(Preset?.some(.still))
-                if preset.wrappedValue == nil { Text("My own").tag(Preset?.none) }
+        WindowCard(note: reduceMotion ? "Reduce Motion is on in System Settings, so the colors stand still whatever is chosen here." : nil) {
+            WindowRow(title: "Visualizer") {
+                SegmentBar(options: [(VisualizerStyle?.none, "Off")] + VisualizerStyle.allCases.map { ($0, $0.rawValue.capitalized) }, selected: choices.visualizer, isGlass: false, isSmall: true) { choices.visualizer = $0 }
             }
-            .pickerStyle(.segmented)
-        } footer: { if reduceMotion { Text("Reduce Motion is on in System Settings, so the colors stand still whatever is chosen here.") } }
-        SwiftUI.Section("Color") {
-            Picker("Pairing", selection: $choices.pairing) {
-                Text("Fitting the cover").tag(Pairing?.none)
-                Divider()
-                ForEach(Pairing.allCases, id: \.self) { Text($0.rawValue.capitalized + ": " + Self.words($0)).tag(Pairing?.some($0)) }
+            if let album = app.now.track?.albumID.value {
+                ChoiceRow(title: "Colors for this album", options: pairings, selected: Binding { choices.albumPairings[album] } set: { choices.albumPairings[album] = $0 }, setsFirstApart: true)
             }
-            PartSlider(title: "Strength", value: $choices.strength, range: 0...1) { $0.formatted(.percent.precision(.fractionLength(0))) }
-            Toggle("Tinted ground instead of pure black", isOn: $choices.tintedGround)
-            Toggle("Brighter highlights on screens that can show them", isOn: $choices.highlights)
-            Picker("Glass", selection: $choices.glass) {
-                Text("Clear").tag(GlassStyle.clear)
-                Text("Frosted").tag(GlassStyle.frosted)
-                Text("Solid").tag(GlassStyle.solid)
+            SwitchRow(title: "Automatic intensity", detail: "Each song sets how strong its colors are.", isOn: Binding { choices.songSetsEnergy } set: { _ in app.toggleAutoIntensity() })
+            SliderRow(title: "Intensity", value: Binding { choices.songSetsEnergy ? app.intensity : choices.energy } set: { choices.hold($0) }, range: 0...1, stops: Preset.allCases.map(\.energy), hasEnds: false, isLoose: choices.songSetsEnergy) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
+        }
+        WindowCard(title: "Layout") {
+            ChoiceRow(title: "Now Playing", options: CardLayout.allCases.map { ($0, $0.title) }, selected: $choices.layout)
+            ChoiceRow(title: "Control strip in a window", options: edges, selected: $choices.edge)
+            ChoiceRow(title: "Control strip in full screen", options: edges, selected: $choices.fullScreenEdge)
+            ChoiceRow(title: "Space between in a window", options: gaps, selected: $choices.windowGap)
+            ChoiceRow(title: "Space between in full screen", options: Array(gaps.prefix(2)), selected: $choices.fullScreenGap)
+            SliderRow(title: "Width", value: $choices.gapWidth, range: 8...24, stops: [Choices().gapWidth]) { "\(Int($0)) pt" }
+        }
+        WindowCard(title: "Color and glass") {
+            ChoiceRow(title: "Colors for all music", options: pairings, selected: $choices.pairing, setsFirstApart: true)
+            ChoiceRow(title: "Surfaces", options: [(.clear, "Clear glass"), (.frosted, "Frosted"), (.solid, "Solid")], selected: $choices.glass)
+            SwitchRow(title: "Tinted background", isOn: $choices.tintedGround)
+            SwitchRow(title: "Brighter highlights on screens that can show them", isOn: $choices.highlights)
+            if !choices.albumPairings.isEmpty {
+                ActionButton(title: "Forget the colors chosen for \(choices.albumPairings.count == 1 ? "one album" : "\(choices.albumPairings.count) albums")") { choices.albumPairings = [:] }.padding(.horizontal, DS.Space.n).padding(.vertical, DS.Space.s)
             }
         }
-        SwiftUI.Section("Movement follows") {
+        WindowCard(title: "What moves the colors") {
             driver("Tempo", .tempo)
             driver("Beat", .beat)
-            driver("Sections of the song", .sections)
+            driver("Sections", .sections)
             driver("Loudness", .loudness)
             driver("Instruments", .instruments)
-            driver("Kind of music", .songType)
-            PartSlider(title: "Speed", value: $choices.speed, range: 0...1) { $0.formatted(.percent.precision(.fractionLength(0))) }
+            driver("Song type", .songType)
         }
-        SwiftUI.Section("Visualizer") {
-            Picker("Style", selection: $choices.visualizer) {
-                Text("Off").tag(VisualizerStyle?.none)
-                ForEach(VisualizerStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(VisualizerStyle?.some($0)) }
-            }
-            Picker("Place", selection: $choices.visualizerPlace) {
-                Text("Behind everything").tag(VisualizerPlace.behind)
-                Text("On the stage").tag(VisualizerPlace.stage)
-            }
-            .disabled(choices.visualizer == nil)
-        }
-        SwiftUI.Section("Control strip") {
-            edge("In a window", $choices.edge)
-            edge("In full screen", $choices.fullScreenEdge)
-        }
-        SwiftUI.Section("Space between elements") {
-            gap("In a window", $choices.windowGap)
-            gap("In full screen", $choices.fullScreenGap)
-            PartSlider(title: "Width", value: $choices.gapWidth, range: 8...24) { "\(Int($0)) pt" }
-        }
-        DefaultsRow(isDefault: sameAsNew(choices, reset)) { reset(&choices) }
+        DefaultsRow(isDefault: !choices.hasOwnLook) { app.resetLook(); app.sayWithUndo("Appearance reset") }
     }
 
+    private var pairings: [(Pairing?, String)] { [(nil, "Auto")] + Pairing.allCases.map { ($0, "\($0.rawValue.capitalized): \(AppearancePanel.words($0))") } }
+    private var edges: [(Edge, String)] { Edge.allCases.map { ($0, $0.rawValue.capitalized) } }
+    private var gaps: [(GapStyle, String)] { [(.black, "Black"), (.scheme, "Song colors"), (.desktop, "Behind the app")] }
     private func driver(_ title: String, _ one: LivingInput.Drivers) -> some View {
-        Toggle(title, isOn: Binding { choices.drivers.contains(one) } set: { if $0 { choices.drivers.insert(one) } else { choices.drivers.remove(one) } })
-    }
-    private func edge(_ title: String, _ value: Binding<Edge>) -> some View {
-        Picker(title, selection: value) {
-            Text("Bottom").tag(Edge.bottom)
-            Text("Top").tag(Edge.top)
-            Text("Left").tag(Edge.left)
-            Text("Right").tag(Edge.right)
-        }
-    }
-    private func gap(_ title: String, _ value: Binding<GapStyle>) -> some View {
-        Picker(title, selection: value) {
-            Text("Pure black").tag(GapStyle.black)
-            Text("Frosted in the song's colors").tag(GapStyle.scheme)
-            Text("Frosted over what is behind").tag(GapStyle.desktop)
-        }
-    }
-
-    static func words(_ pairing: Pairing) -> String {
-        switch pairing {
-        case .echo: "the cover's own colors and a neighbor"
-        case .counterpoint: "one deep color and its opposite"
-        case .ember: "graphite and one vivid accent"
-        case .lift: "dull colors turned into jewels"
-        case .mediate: "one loud color, the others calmed"
-        case .shade: "a faint tint, deepened"
-        case .anchor: "the two largest colors"
-        case .invent: "from the genre, tempo and name"
-        }
-    }
-
-    private func reset(_ c: inout Choices) {
-        let new = Choices()
-        (c.preset, c.pairing, c.tintedGround, c.drivers, c.strength, c.speed) = (new.preset, new.pairing, new.tintedGround, new.drivers, new.strength, new.speed)
-        (c.visualizer, c.visualizerPlace, c.highlights, c.glass) = (new.visualizer, new.visualizerPlace, new.highlights, new.glass)
-        (c.edge, c.fullScreenEdge, c.fullScreenGap, c.windowGap, c.gapWidth) = (new.edge, new.fullScreenEdge, new.fullScreenGap, new.windowGap, new.gapWidth)
+        SwitchRow(title: title, isOn: Binding { choices.drivers.contains(one) } set: { choices.set(one, $0) })
     }
 }
 
@@ -401,12 +302,10 @@ private struct TouchPane: View {
     @Binding var choices: Choices
 
     var body: some View {
-        SwiftUI.Section {
-            PartSlider(title: "Volume roller", value: $choices.volumeTravel, range: 0.5...2) { $0.formatted(.number.precision(.fractionLength(1))) + "×" }
-        } footer: { Text("How far the volume moves for one swipe. Lower is finer, higher is faster.") }
-        SwiftUI.Section {
-            Toggle("Taller rows", isOn: $choices.largeRows)
-        } footer: { Text("Gives songs in lists and in the queue more room for a finger.") }
+        WindowCard(note: "How far the volume moves for one swipe. Lower is finer, higher is faster.") {
+            SliderRow(title: "Volume roller", value: $choices.volumeTravel, range: 0.5...2, stops: [Choices().volumeTravel]) { $0.formatted(.number.precision(.fractionLength(1))) + "×" }
+        }
+        WindowCard(note: "Gives songs in lists and in the queue more room for a finger.") { SwitchRow(title: "Taller rows", isOn: $choices.largeRows) }
         DefaultsRow(isDefault: choices.volumeTravel == Choices().volumeTravel && choices.largeRows == Choices().largeRows) {
             (choices.volumeTravel, choices.largeRows) = (Choices().volumeTravel, Choices().largeRows)
         }
@@ -418,33 +317,27 @@ private struct TouchPane: View {
 private struct LookupsPane: View {
     @Environment(AppModel.self) private var app
     @Binding var choices: Choices
-    @State private var isAsking = false
+    @Environment(\.asker) private var asker
 
     var body: some View {
-        SwiftUI.Section {
+        WindowCard(note: "These services cost nothing. Apple Music uses the subscription you have. To find something, SingBing sends them names from your music, such as the artist, album and title. It never sends sound or files.") {
             ForEach(WebService.allCases, id: \.self) { service in
-                Toggle(isOn: Binding { choices.services.contains(service) } set: { if $0 { choices.services.insert(service) } else { choices.services.remove(service) } }) {
-                    let (name, use) = Self.words(service)
-                    Text(name)
-                    Text(use)
-                }
+                let (name, use) = Self.words(service)
+                SwitchRow(title: name, detail: use, isOn: Binding { choices.services.contains(service) } set: { if $0 { choices.services.insert(service) } else { choices.services.remove(service) } })
             }
-        } footer: {
-            Text("These services are free and need no account. To find something, SingBing sends them names from your music, such as the artist, album and title. It never sends sound or files.")
         }
-        SwiftUI.Section {
-            LabeledContent("Lyrics, credits and texts found so far") {
-                Button("Clear…") { isAsking = true }
-            }
-        } footer: { Text("Clears what was found, and SingBing looks again when it is needed. Covers and corrected tags stay.") }
-        .confirmationDialog("Clear everything that was found online?", isPresented: $isAsking) {
-            Button("Clear", role: .destructive) {
-                Task {
-                    do { try await app.lookups.forgetEverything(); app.say("Cleared") } catch { app.say("It couldn't be cleared.") }
-                }
-            }
+        WindowCard(note: "Clears what was found, and SingBing looks again when it is needed. Covers and corrected tags stay.") {
+            WindowRow(title: "Lyrics, credits and texts found so far") { ActionButton(title: "Clear…", action: ask) }
         }
         DefaultsRow(isDefault: choices.services == Choices().services) { choices.services = Choices().services }
+    }
+
+    private func ask() {
+        asker?.ask("Clear everything that was found online?", "SingBing looks again when it is needed. Covers and corrected tags stay.", button: "Clear") {
+            Task {
+                do { try await app.lookups.forgetEverything(); app.say("Cleared") } catch { app.say("It couldn't be cleared.", isProblem: true) }
+            }
+        }
     }
 
     static func words(_ service: WebService) -> (String, String) {
@@ -453,6 +346,7 @@ private struct LookupsPane: View {
         case .coverArtArchive: ("Cover Art Archive", "Missing covers")
         case .lrclib: ("LRCLIB", "Lyrics")
         case .wikipedia: ("Wikipedia", "Texts about albums and artists")
+        case .appleMusic: ("Apple Music", "Covers for your Apple Music albums")
         }
     }
 }
@@ -461,22 +355,19 @@ private struct LookupsPane: View {
 
 private struct AdvancedPane: View {
     @Binding var choices: Choices
-    @State private var isAsking = false
+    @Environment(\.asker) private var asker
 
     var body: some View {
-        SwiftUI.Section {
-            LabeledContent("Albums with colors of their own", value: choices.albumPairings.count.formatted())
-            LabeledContent("Go back to the colors chosen for all") {
-                Button("Forget Them") { choices.albumPairings = [:] }.disabled(choices.albumPairings.isEmpty)
+        WindowCard(title: "Album colors", note: "Another Color Pairing in the View menu picks colors for one album.") {
+            ValueRow(title: "Albums with colors of their own", value: choices.albumPairings.count.formatted())
+            WindowRow(title: "Go back to the colors chosen for all") { ActionButton(title: "Forget them") { choices.albumPairings = [:] }.disabled(choices.albumPairings.isEmpty) }
+        }
+        WindowCard(note: "Your music folder, playlists, favorites and queue stay.") {
+            WindowRow(title: "All settings") {
+                ActionButton(title: "Restore all defaults…") {
+                    asker?.ask("Put every setting back to its default?", "Your music folder, playlists, favorites and queue stay.", button: "Restore all defaults") { choices = Choices() }
+                }.disabled(choices == Choices())
             }
-        } header: { Text("Album colors") } footer: { Text("Another Color Pairing in the View menu picks colors for one album.") }
-        SwiftUI.Section {
-            LabeledContent("All settings") {
-                Button("Restore All Defaults…") { isAsking = true }.disabled(choices == Choices())
-            }
-        } footer: { Text("Your music folder, playlists, favorites and queue stay.") }
-        .confirmationDialog("Put every setting back to its default?", isPresented: $isAsking) {
-            Button("Restore All Defaults", role: .destructive) { choices = Choices() }
         }
     }
 }

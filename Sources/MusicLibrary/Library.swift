@@ -18,7 +18,9 @@ public actor Library {
     private var listeners: [UUID: AsyncStream<LibraryChange>.Continuation] = [:]
     private var running: Task<ScanSummary, Error>?
     private var waiting: Set<String> = []
-    private var groupCache: [NameKind: [Heading]] = [:]
+    private var groupCache: [GroupKey: [Heading]] = [:]
+
+    private struct GroupKey: Hashable { let kind: NameKind, origin: TrackOrigin }
 
     private enum NameKind: Int64 { case albumArtist = 0, artist = 1, composer = 2, genre = 3 }
 
@@ -108,7 +110,7 @@ public actor Library {
         try Task.checkCancellation()
 
         func inside(_ path: String, _ list: [String]) -> Bool { list.contains { $0.isEmpty || path == $0 || path.hasPrefix($0 + "/") } }
-        let known = try db.rows("SELECT id, path, size, modified, inode, missing IS NOT NULL, reader FROM files") {
+        let known = try db.rows("SELECT id, path, size, modified, inode, missing IS NOT NULL, reader FROM files WHERE stream = 0") {
             Known(id: $0.int64(0), path: $0.string(1), size: $0.int64(2), modified: $0.double(3), inode: $0.int64(4), missing: $0.bool(5), reader: $0.int(6))
         }
         let byPath = Dictionary(known.map { ($0.path, $0) }) { a, _ in a }
@@ -239,11 +241,12 @@ public actor Library {
         for (id, edit) in try db.rows("SELECT id, value FROM edits", [], { ($0.int64(0), try decoder.decode(Correction.self, from: Data($0.string(1).utf8))) }) {
             edits[id, default: [:]][edit.origin] = edit
         }
-        let sources = try db.rows("SELECT id, path, access, seconds, size, added, cover, tags FROM files WHERE missing IS NULL ORDER BY id") { r in
-            Source(id: r.int64(0), path: r.string(1), access: Track.Access(rawValue: r.string(2)) ?? .unsupported, seconds: r.double(3),
-                   size: r.int64(4), added: r.date(5), cover: r.stringOrNil(6), tags: try decoder.decode(Tags.self, from: Data(r.string(7).utf8)),
-                   byPerson: edits[r.int64(0)]?[.person], byService: edits[r.int64(0)]?[.service])
+        let all = try db.rows("SELECT id, path, access, seconds, size, added, cover, tags, stream FROM files WHERE missing IS NULL ORDER BY id") { r in
+            (Source(id: r.int64(0), path: r.string(1), access: Track.Access(rawValue: r.string(2)) ?? .unsupported, seconds: r.double(3),
+                    size: r.int64(4), added: r.date(5), cover: r.stringOrNil(6), tags: try decoder.decode(Tags.self, from: Data(r.string(7).utf8)),
+                    byPerson: edits[r.int64(0)]?[.person], byService: edits[r.int64(0)]?[.service]), isStream: r.bool(8))
         }
+        let sources = all.filter { !$0.isStream }.map(\.0)
         let covers = Dictionary(try db.rows("SELECT folder, cover FROM covers") { ($0.string(0), $0.string(1)) }) { a, _ in a }
         let catalog = Catalog(sources, covers: covers)
         groupCache = [:]
@@ -263,12 +266,7 @@ public actor Library {
             for s in catalog.songs {
                 let t = s.tags, id = s.source.id
                 let artist = t.artist ?? t.albumArtist ?? "", albumArtist = t.albumArtist ?? artist
-                try db.run("""
-                    INSERT INTO tracks(id, title, artist, album_artist, album, album_id, composer, genre, year, number, disc, compilation, bpm, gain, cover, recording, release, title_sort, artist_sort, album_sort, copy_of)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    """, [.int(id), .text(t.title ?? ""), .text(artist), .text(t.albumArtist ?? ""), .text(t.album ?? ""), Value(s.albumKey.flatMap { ids[$0] }), .text(t.composer ?? ""), .text(t.genre ?? ""),
-                          Value(t.year), Value(t.number), Value(t.disc), Value(t.compilation ?? false), Value(t.bpm), Value(t.gain), Value(s.cover), Value(t.recordingMBID), Value(t.releaseMBID),
-                          .text(Folding.sortKey(t.title ?? "")), .text(Folding.sortKey(albumArtist)), .text(Folding.sortKey(t.album ?? "")), Value(s.copyOf)])
+                try insert(t, id, album: s.albumKey.flatMap { ids[$0] }, cover: s.cover, copyOf: s.copyOf)
                 guard s.copyOf == nil else { continue }
                 func name(_ kind: NameKind, _ names: [String]) throws {
                     for n in names where !n.isEmpty {
@@ -279,10 +277,78 @@ public actor Library {
                 try name(.artist, [artist, albumArtist])
                 try name(.composer, Catalog.split(t.composer ?? "", people: true))
                 try name(.genre, Catalog.split(t.genre ?? ""))
-                try db.run("INSERT INTO search(rowid, title, artist, album, composer, genre) VALUES(?,?,?,?,?,?)",
-                           [.int(id), .text(Folding.indexed(t.title)), .text(Folding.indexed(artist, albumArtist)), .text(Folding.indexed(t.album)), .text(Folding.indexed(t.composer)), .text(Folding.indexed(t.genre))])
+                try index(t, id)
+            }
+            for one in all where one.isStream { try show(stream: one.0) }
+        }
+    }
+
+    private func insert(_ t: Tags, _ id: Int64, album: Int64?, cover: String?, copyOf: Int64? = nil) throws {
+        let artist = t.artist ?? t.albumArtist ?? "", albumArtist = t.albumArtist ?? artist
+        try db.run("""
+            INSERT INTO tracks(id, title, artist, album_artist, album, album_id, composer, genre, year, number, disc, compilation, bpm, gain, cover, recording, release, title_sort, artist_sort, album_sort, copy_of)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """, [.int(id), .text(t.title ?? ""), .text(artist), .text(t.albumArtist ?? ""), .text(t.album ?? ""), Value(album), .text(t.composer ?? ""), .text(t.genre ?? ""),
+                  Value(t.year), Value(t.number), Value(t.disc), Value(t.compilation ?? false), Value(t.bpm), Value(t.gain), Value(cover), Value(t.recordingMBID), Value(t.releaseMBID),
+                  .text(Folding.sortKey(t.title ?? "")), .text(Folding.sortKey(albumArtist)), .text(Folding.sortKey(t.album ?? "")), Value(copyOf)])
+    }
+
+    private func index(_ t: Tags, _ id: Int64) throws {
+        let artist = t.artist ?? t.albumArtist ?? "", albumArtist = t.albumArtist ?? artist
+        try db.run("INSERT INTO search(rowid, title, artist, album, composer, genre) VALUES(?,?,?,?,?,?)",
+                   [.int(id), .text(Folding.indexed(t.title)), .text(Folding.indexed(artist, albumArtist)), .text(Folding.indexed(t.album)), .text(Folding.indexed(t.composer)), .text(Folding.indexed(t.genre))])
+    }
+
+    // MARK: Songs without a file
+
+    /// Songs of Apple Music playlists that aren't in the music folder. They are in playlists, in search and among the
+    /// favorites, but in no album and no list of the library. One that was only played from Apple's catalog isn't even in search.
+    public func streams() throws -> [Track] {
+        try db.rows("SELECT \(Self.trackColumns) FROM \(Self.trackTables) WHERE f.stream = 1", [], Self.track)
+    }
+
+    /// The songs behind these items. One without a file is written down the first time, and is the same song in every playlist.
+    func streams(for items: [PlaylistMatch.Item]) throws -> [TrackID] {
+        let encoder = JSONEncoder(), now = Date()
+        var ids: [TrackID] = []
+        try db.transaction {
+            for item in items {
+                guard case .stream(let song) = item else { if case .file(let id) = item { ids.append(id) }; continue }
+                let path = Track.streamPrefix + [song.title, song.artist, song.album, String(Int(song.seconds.rounded()))].map(Folding.key).joined(separator: "/")
+                if let known = try db.rows("SELECT uuid FROM files WHERE path = ?", [.text(path)], { UUID(uuidString: $0.string(0)) }).first ?? nil { ids.append(TrackID(known)); continue }
+                var tags = Tags()
+                (tags.title, tags.artist, tags.album) = (song.title, song.artist, song.album.nonEmpty)
+                (tags.albumArtist, tags.composer, tags.genre) = (song.albumArtist.nonEmpty, song.composer.nonEmpty, song.genre.nonEmpty)
+                (tags.year, tags.number, tags.disc, tags.compilation) = (song.year, song.number, song.disc, song.isCompilation)
+                let id = UUID(), added = song.added ?? now
+                try db.run("INSERT INTO files(uuid, path, size, modified, inode, added, access, format, seconds, tags, reader, stream) VALUES(?,?,0,0,0,?,?,'Apple Music',?,?,0,1)",
+                           [Value(id), .text(path), Value(added), .text(Track.Access.protected.rawValue), .real(song.seconds), .text(String(decoding: try encoder.encode(tags), as: UTF8.self))])
+                try show(stream: Source(id: db.lastID, path: path, access: .protected, seconds: song.seconds, size: 0, added: added, tags: tags))
+                ids.append(TrackID(id))
             }
         }
+        return ids
+    }
+
+    private func show(stream s: Source) throws {
+        let t = Catalog.corrected(s)
+        // An album that is partly in the folder lends its cover.
+        let album = AlbumID(artist: t.albumArtist ?? t.artist ?? "", album: t.album ?? "")
+        let cover = try s.byPerson?.cover?.value ?? s.cover ?? s.byService?.cover?.value
+            ?? db.rows("SELECT cover FROM albums WHERE key = ?", [.text(album.value)]) { $0.stringOrNil(0) }.first ?? nil
+        try insert(t, s.id, album: nil, cover: cover)
+        try index(t, s.id)
+    }
+
+    /// Covers that were found for songs without a file.
+    public func setCovers(_ covers: [TrackID: CoverID]) throws {
+        try db.transaction {
+            for (song, cover) in covers {
+                try db.run("UPDATE files SET cover = ? WHERE uuid = ? AND stream = 1", [.text(cover.value), Value(song.value)])
+                try db.run("UPDATE tracks SET cover = ? WHERE id = (SELECT id FROM files WHERE uuid = ? AND stream = 1)", [.text(cover.value), Value(song.value)])
+            }
+        }
+        tell(.updated)
     }
 
     // MARK: Lists
@@ -305,7 +371,13 @@ public actor Library {
         return t
     }
 
-    private static let albumColumns = "a.title, a.artist, a.year, a.genre, a.tracks, a.open, a.seconds, a.cover, a.added, a.title_sort"
+    /// An album that is only partly of this origin counts only those songs.
+    private static func albumColumns(_ origin: TrackOrigin = .all) -> String {
+        func part(_ what: String, _ whole: String) -> String {
+            origin.condition.map { "(SELECT \(what) FROM tracks t JOIN files f ON f.id = t.id WHERE t.album_id = a.id AND t.copy_of IS NULL AND \($0))" } ?? whole
+        }
+        return "a.title, a.artist, a.year, a.genre, \(part("count(*)", "a.tracks")), \(part("coalesce(sum(f.access = 'open'), 0)", "a.open")), \(part("coalesce(sum(f.seconds), 0)", "a.seconds")), a.cover, a.added, a.title_sort"
+    }
 
     private static func album(_ r: Row) -> Album {
         Album(title: r.string(0), artist: r.string(1), year: r.intOrNil(2), genre: r.string(3), trackCount: r.int(4), openCount: r.int(5),
@@ -322,7 +394,8 @@ public actor Library {
         named(.genre, filter.genre); named(.artist, filter.artist); named(.composer, filter.composer)
         if let album = filter.album { parts.append("t.album_id = (SELECT id FROM albums WHERE key = ?)"); values.append(.text(album.value)) }
         if let access = filter.access { parts.append("f.access = ?"); values.append(.text(access.rawValue)) }
-        if filter.favoritesOnly { parts.append("l.favorite = 1") }
+        if filter.favoritesOnly { parts.append("l.favorite = 1") } else { parts.append("f.stream = 0") }
+        if let origin = filter.origin.condition { parts.append(origin) }
         return (parts.joined(separator: " AND "), values)
     }
 
@@ -356,28 +429,30 @@ public actor Library {
         }
         let (condition, values) = condition(filter)
         let some = filter == .everything ? "" : "WHERE a.id IN (SELECT t.album_id FROM \(Self.trackTables) WHERE \(condition))"
-        return try db.rows("SELECT \(Self.albumColumns) FROM albums a \(some) ORDER BY \(order), a.id LIMIT ?", (some.isEmpty ? [] : values) + [Value(limit ?? -1)], Self.album)
+        return try db.rows("SELECT \(Self.albumColumns(filter.origin)) FROM albums a \(some) ORDER BY \(order), a.id LIMIT ?", (some.isEmpty ? [] : values) + [Value(limit ?? -1)], Self.album)
     }
 
     /// Artists of albums, as in Apple Music. With guests, everyone who is named on a song.
-    public func artists(includingGuests: Bool = false) throws -> [Heading] { try groups(includingGuests ? .artist : .albumArtist) }
-    public func genres() throws -> [Heading] { try groups(.genre) }
-    public func composers() throws -> [Heading] { try groups(.composer) }
+    public func artists(includingGuests: Bool = false, origin: TrackOrigin = .all) throws -> [Heading] { try groups(includingGuests ? .artist : .albumArtist, origin) }
+    public func genres(origin: TrackOrigin = .all) throws -> [Heading] { try groups(.genre, origin) }
+    public func composers(origin: TrackOrigin = .all) throws -> [Heading] { try groups(.composer, origin) }
 
-    private func groups(_ kind: NameKind) throws -> [Heading] {
-        if let known = groupCache[kind] { return known }
+    private func groups(_ kind: NameKind, _ origin: TrackOrigin = .all) throws -> [Heading] {
+        let key = GroupKey(kind: kind, origin: origin)
+        if let known = groupCache[key] { return known }
+        let some = origin.condition.map { "JOIN files f ON f.id = t.id AND \($0)" } ?? ""
         let list = try db.rows("""
-            SELECT n.name, count(*), count(DISTINCT t.album_id), max(t.cover), min(n.sort) FROM names n JOIN tracks t ON t.id = n.track
+            SELECT n.name, count(*), count(DISTINCT t.album_id), max(t.cover), min(n.sort) FROM names n JOIN tracks t ON t.id = n.track \(some)
             WHERE n.kind = ? GROUP BY n.key ORDER BY min(n.sort)
             """, [.int(kind.rawValue)]) { r in
             Heading(name: r.string(0), trackCount: r.int(1), albumCount: r.int(2), cover: r.stringOrNil(3).map(CoverID.init), section: Folding.section(ofSortKey: r.string(4)))
         }
-        groupCache[kind] = list
+        groupCache[key] = list
         return list
     }
 
-    public func album(_ id: AlbumID) throws -> Album? {
-        try db.rows("SELECT \(Self.albumColumns) FROM albums a WHERE a.key = ?", [.text(id.value)], Self.album).first
+    public func album(_ id: AlbumID, origin: TrackOrigin = .all) throws -> Album? {
+        try db.rows("SELECT \(Self.albumColumns(origin)) FROM albums a WHERE a.key = ?", [.text(id.value)], Self.album).first
     }
 
     /// In the order asked for. Ids without a song are left out.
@@ -389,6 +464,13 @@ public actor Library {
     /// Other files with the same recording in the same album, such as the AAC next to the AIFF.
     public func copies(of id: TrackID) throws -> [Track] {
         try db.rows("SELECT \(Self.trackColumns) FROM \(Self.trackTables) WHERE t.copy_of = (SELECT id FROM files WHERE uuid = ?) ORDER BY t.id", [Value(id.value)], Self.track)
+    }
+
+    /// Copies that are not shown, each with the song that is shown for it. For queues that were saved when it was the other way round.
+    public func shownForCopies() throws -> [TrackID: TrackID] {
+        Dictionary(try db.rows("SELECT c.uuid, f.uuid FROM tracks t JOIN files c ON c.id = t.id JOIN files f ON f.id = t.copy_of") {
+            (TrackID(UUID(uuidString: $0.string(0)) ?? UUID()), TrackID(UUID(uuidString: $0.string(1)) ?? UUID()))
+        }) { first, _ in first }
     }
 
     public func details(of id: TrackID) throws -> TrackDetails? {
@@ -411,11 +493,12 @@ public actor Library {
         guard let query = Folding.query(text) else { return SearchResults() }
         var results = SearchResults()
         results.tracks = try db.rows("""
-            SELECT \(Self.trackColumns) FROM (SELECT rowid AS hit, bm25(search, 10, 6, 4, 2, 1) AS score FROM search WHERE search MATCH ? ORDER BY score LIMIT ?)
+            SELECT \(Self.trackColumns) FROM (SELECT rowid AS hit, bm25(search, 10, 6, 4, 2, 1) AS score FROM search WHERE search MATCH ?
+                AND rowid NOT IN (SELECT id FROM files WHERE stream = 1 AND id NOT IN (SELECT song FROM playlist_songs) AND id NOT IN (SELECT id FROM listening WHERE favorite = 1)) ORDER BY score LIMIT ?)
             JOIN tracks t ON t.id = hit JOIN files f ON f.id = t.id LEFT JOIN listening l ON l.id = t.id ORDER BY score, t.title_sort
             """, [.text(query), Value(limit)], Self.track)
         results.albums = try db.rows("""
-            SELECT \(Self.albumColumns) FROM albums a WHERE a.id IN (SELECT album_id FROM tracks WHERE id IN (SELECT rowid FROM search WHERE search MATCH ?))
+            SELECT \(Self.albumColumns()) FROM albums a WHERE a.id IN (SELECT album_id FROM tracks WHERE id IN (SELECT rowid FROM search WHERE search MATCH ?))
             ORDER BY a.title_sort LIMIT ?
             """, [.text("{album artist} : (\(query))"), Value(limit)], Self.album)
         let words = Folding.words(text)

@@ -50,6 +50,25 @@ func cover(_ colors: [(UInt32, Double)]) -> CGImage {
         }
     }
 
+    /// Beside white text an accent has to look colored, above all for covers that have no color.
+    @Test func noAccentLooksWhite() {
+        for (name, image, _) in Self.covers {
+            for pairing in Pairing.allCases {
+                for song in 0..<40 {
+                    let scheme = Composer.scheme(cover: image, genre: ["Jazz", "Rock", ""][song % 3], tempo: Double(song * 18 % 200), name: "\(song)", pairing: pairing)
+                    let accent = Oklab(srgb: SIMD3<Double>(scheme.accent))
+                    #expect(accent.chroma >= 0.11 && accent.l <= 0.861, "\(name) \(pairing): \(accent.chroma) at \(accent.l)")
+                    #expect(scheme.accent.contrast(with: scheme.ground) >= 7, "\(name) \(pairing)")
+                    for card in Scheme.Card.allCases {
+                        let text = Oklab(srgb: SIMD3<Double>(scheme.smallText(on: card).color))
+                        #expect(text.chroma >= 0.08 && text.l <= 0.921 && text.l >= accent.l - 0.001, "\(name) \(pairing) \(card): \(text.chroma) at \(text.l)")
+                        #expect(Composer.distance(text.hue, accent.hue) < 1.5 && (pow(1 - text.l, 2) + pow(text.chroma, 2)).squareRoot() >= 0.10)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func theSameAlbumLooksTheSameAndGrayCoversDiffer() {
         let gray = Self.covers[1].1
         func scheme(_ name: String, _ tempo: Double?) -> Scheme { Composer.scheme(cover: gray, genre: "", tempo: tempo, name: name, pairing: nil) }

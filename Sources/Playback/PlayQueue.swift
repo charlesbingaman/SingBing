@@ -10,7 +10,7 @@ public struct QueueItem: Identifiable, Hashable, Codable, Sendable {
     /// Folded, for shuffling an artist's songs apart.
     public let artist: String
     public let seconds: Double
-    /// In Up Next because the person put it there, not because it belongs to what is playing.
+    /// Here because the person put it there, not because it belongs to what is playing.
     public internal(set) var isAdded = false
     /// Its place in the source, which stays the same when the source starts again.
     var slot: Int?
@@ -62,7 +62,7 @@ public struct PlayQueue: Codable, Sendable {
 
     /// Names the change in the Edit menu.
     public enum Change: String, Codable, Sendable {
-        case play, playNow, playNext, playLast, playAfterAlbum, replace, jump, goBack, move, remove, clear, shuffle
+        case play, playNow, playNext, playLast, playAfterAlbum, jump, goBack, move, remove, clear, shuffle
     }
 
     /// What should be heard after a song ended or the person moved on.
@@ -94,9 +94,10 @@ public struct PlayQueue: Codable, Sendable {
     struct Undoable: Codable, Sendable {
         var change: Change
         var state: State
-        /// Where the song was, if the change put another one in its place.
-        var position: Double
+        /// Whether it put another song in place of the one that was playing.
         var changedSong: Bool
+        /// How many songs it was about.
+        var count: Int
     }
 
     private(set) var state: State
@@ -104,6 +105,8 @@ public struct PlayQueue: Codable, Sendable {
     private var future: [Undoable] = []
     public var repeatMode = RepeatMode.off
     public private(set) var stopPoint = StopPoint.never
+    /// Counts the changes that undo can take back, so that whoever keeps undo steps notes only real ones.
+    public private(set) var edits = 0
 
     static let historyLimit = 500
     static let undoLimit = 100
@@ -124,6 +127,8 @@ public struct PlayQueue: Codable, Sendable {
     public var shuffle: ShuffleMode { state.shuffle }
     public var undoable: Change? { past.last?.change }
     public var redoable: Change? { future.last?.change }
+    /// How many songs `undoable` was about.
+    public var undoableCount: Int { past.last?.count ?? 0 }
     public var isEmpty: Bool { state.current == nil && state.upNext.isEmpty && state.rest.isEmpty }
 
     /// Seconds until it falls silent, or nil if it repeats for good.
@@ -145,26 +150,27 @@ public struct PlayQueue: Codable, Sendable {
         return left
     }
 
+    /// The place after which it stops, for a mark in the list. Nil if it plays on.
+    public var stopItem: Int? {
+        switch stopPoint {
+        case .never: nil
+        case .song(let id): id
+        case .album(let album): (state.upNext + state.rest).last { $0.album == album }?.id ?? state.current?.id
+        }
+    }
+
     // MARK: Playing something
 
-    /// A tap on a song in a list: it plays, and the list follows. What the person added stays.
-    /// Without a start, a shuffled list starts anywhere and a plain one at its top.
+    /// A tap on a song in a list: it plays, and the list follows. Whatever was to come before is gone, also what
+    /// the person added; undo brings it back. Without a start, a shuffled list starts anywhere and a plain one at its top.
+    /// - Parameter shuffle: a new mode in the same step, or nil to keep the one there is.
     @discardableResult
-    public mutating func play(_ tracks: [Track], from source: QueueSource, startingAt start: Int? = nil, position: Double = 0) -> Step {
-        load(tracks, source, start, clearing: false, .play, position)
-    }
-
-    /// The same, but what the person added goes too.
-    @discardableResult
-    public mutating func replace(with tracks: [Track], from source: QueueSource, startingAt start: Int? = nil, position: Double = 0) -> Step {
-        load(tracks, source, start, clearing: true, .replace, position)
-    }
-
-    private mutating func load(_ tracks: [Track], _ source: QueueSource, _ start: Int?, clearing: Bool, _ change: Change, _ position: Double) -> Step {
+    public mutating func play(_ tracks: [Track], from source: QueueSource, startingAt start: Int? = nil, shuffle: ShuffleMode? = nil, position: Double = 0) -> Step {
         guard !tracks.isEmpty, start.map(tracks.indices.contains) ?? true else { return currentStep }
-        edit(change, at: position) { state in
+        edit(.play, count: tracks.count) { state in
             state.retire()
-            if clearing { state.upNext = [] }
+            if let shuffle { state.shuffle = shuffle }
+            state.upNext = []
             state.source = source
             state.whole = tracks.enumerated().map { slot, track in
                 var item = QueueItem(track)
@@ -176,11 +182,32 @@ public struct PlayQueue: Codable, Sendable {
         return currentStep
     }
 
+    /// The rest of an album that was still being looked up when one of its songs began. The song plays on, and this is
+    /// part of the step that started it, so there is nothing more to undo.
+    /// - Returns: whether that song was still the only one of its source.
+    @discardableResult
+    public mutating func complete(with tracks: [Track], at place: Int) -> Bool {
+        guard tracks.indices.contains(place), let old = state.current, old.track == tracks[place].id, old.slot == 0, state.whole.count == 1, state.whole[0].track == old.track else { return false }
+        state.whole = tracks.enumerated().map { slot, track in
+            var item = QueueItem(track)
+            item.slot = slot
+            return item
+        }
+        let items = state.whole.map { item in var item = state.number(item); item.pass = old.pass; return item }
+        state.current?.slot = place
+        // What the person added meanwhile stays behind the album.
+        let added = state.rest
+        state.rest = Array(items[(place + 1)...])
+        if state.shuffle != .off { state.shuffleRest(items[..<place]) }
+        state.rest += added
+        return true
+    }
+
     /// At once, before everything else. Both lanes stay as they are.
     @discardableResult
     public mutating func playNow(_ tracks: [Track], position: Double = 0) -> Step {
         guard !tracks.isEmpty else { return currentStep }
-        edit(.playNow, at: position) { state in
+        edit(.playNow, at: position, count: tracks.count) { state in
             state.retire()
             var items = state.number(tracks, added: true)
             state.current = items.removeFirst()
@@ -195,8 +222,16 @@ public struct PlayQueue: Codable, Sendable {
         add(tracks, .playNext, position) { state, items in state.upNext.insert(contentsOf: items, at: 0) }
     }
 
+    /// At the very end, behind what is left of the source.
     public mutating func playLast(_ tracks: [Track], position: Double = 0) {
-        add(tracks, .playLast, position) { state, items in state.upNext += items }
+        add(tracks, .playLast, position) { state, items in state.rest += items }
+    }
+
+    /// Where they were dropped: before the item with this number, or at the end of the lane.
+    public mutating func insert(_ tracks: [Track], in lane: Lane, before target: Int?, position: Double = 0) {
+        add(tracks, lane == .upNext ? .playNext : .playLast, position) { state, items in
+            state[lane].insert(contentsOf: items, at: target.flatMap { id in state[lane].firstIndex { $0.id == id } } ?? state[lane].endIndex)
+        }
     }
 
     /// Behind what is left of the album that is playing, before what follows it.
@@ -215,17 +250,17 @@ public struct PlayQueue: Codable, Sendable {
 
     private mutating func add(_ tracks: [Track], _ change: Change, _ position: Double, _ place: (inout State, [QueueItem]) -> Void) {
         guard !tracks.isEmpty else { return }
-        edit(change, at: position) { state in place(&state, state.number(tracks, added: true)) }
+        edit(change, at: position, count: tracks.count) { state in place(&state, state.number(tracks, added: true)) }
     }
 
     // MARK: Arranging
 
     /// Before the item with this number, or at the end of the lane.
     public mutating func move(_ ids: Set<Int>, to lane: Lane, before target: Int? = nil, position: Double = 0) {
-        edit(.move, at: position) { state in
+        edit(.move, at: position, count: ids.count) { state in
             let moving = (state.upNext + state.rest).filter { ids.contains($0.id) }.map { item in
                 var item = item
-                item.isAdded = lane == .upNext
+                item.isAdded = lane == .upNext || item.slot == nil
                 return item
             }
             guard !moving.isEmpty else { return }
@@ -242,12 +277,12 @@ public struct PlayQueue: Codable, Sendable {
 
     /// Removed songs don't come back when the source repeats.
     public mutating func remove(_ ids: Set<Int>, position: Double = 0) {
-        edit(.remove, at: position) { $0.remove { ids.contains($0.id) } }
+        edit(.remove, at: position, count: ids.count) { $0.remove { ids.contains($0.id) } }
     }
 
     public mutating func clear(_ lane: Lane, position: Double = 0) {
         let ids = Set(state[lane].map(\.id))
-        edit(.clear, at: position) { $0.remove { ids.contains($0.id) } }
+        edit(.clear, at: position, count: ids.count) { $0.remove { ids.contains($0.id) } }
     }
 
     /// The library no longer has these songs. Not a change the person made, so there is nothing to undo.
@@ -383,49 +418,45 @@ public struct PlayQueue: Codable, Sendable {
 
     // MARK: Undo
 
-    private mutating func edit(_ change: Change, at position: Double, _ body: (inout State) -> Void) {
+    private mutating func edit(_ change: Change, at position: Double = 0, count: Int = 1, _ body: (inout State) -> Void) {
         let before = state
         body(&state)
         guard state != before else { return }
-        past.append(Undoable(change: change, state: before, position: position, changedSong: before.current?.id != state.current?.id))
+        edits += 1
+        past.append(Undoable(change: change, state: before, changedSong: before.current?.id != state.current?.id, count: count))
         if past.count > Self.undoLimit { past.removeFirst() }
         future = []
         dropPassedStopPoint()
     }
 
-    /// Where to go on, if the undone change had put another song in place of the one that was playing.
-    public struct Return: Equatable, Sendable {
-        public let item: QueueItem?
-        public let position: Double
-    }
+    /// Brings back what was to come before the last change. The song that is playing plays on, whatever the change was.
+    public mutating func undo() { Self.step(&state, &past, &future) }
+    public mutating func redo() { Self.step(&state, &future, &past) }
 
-    /// Nil when the song that is playing stays.
-    public mutating func undo(at position: Double = 0) -> Return? { Self.step(&state, &past, &future, position) }
-    public mutating func redo(at position: Double = 0) -> Return? { Self.step(&state, &future, &past, position) }
-
-    private static func step(_ now: inout State, _ from: inout [Undoable], _ to: inout [Undoable], _ position: Double) -> Return? {
-        guard let old = from.popLast() else { return nil }
-        to.append(Undoable(change: old.change, state: now, position: position, changedSong: old.changedSong))
+    private static func step(_ now: inout State, _ from: inout [Undoable], _ to: inout [Undoable]) {
+        guard let old = from.popLast() else { return }
+        to.append(Undoable(change: old.change, state: now, changedSong: old.changedSong, count: old.count))
         var back = old.state
         back.nextID = max(back.nextID, now.nextID)
-        if old.changedSong {
-            // What was heard stays in the history, apart from songs that are to come again.
-            let coming = Set(([back.current].compactMap { $0 } + back.upNext + back.rest).map(\.id))
-            let known = Set(back.history.map(\.id))
-            let heard = (now.history + [now.current].compactMap { $0 }).filter { !known.contains($0.id) && !coming.contains($0.id) }
-            back.history += heard
-            now = back
-            return Return(item: back.current, position: old.position)
-        }
-        // The music went on since. Songs that played stay played, and ones the person went back over stay ahead.
+        // Songs that played stay played.
         let played = Set((now.history + [now.current].compactMap { $0 }).map(\.id))
-        let wasBehind = Set((old.state.history + [old.state.current].compactMap { $0 }).map(\.id))
+        // Ones the person went back over stay ahead, unless going back is what is being undone.
+        let wasBehind = old.changedSong ? [] : Set((old.state.history + [old.state.current].compactMap { $0 }).map(\.id))
         back.upNext = now.upNext.filter { wasBehind.contains($0.id) } + back.upNext.filter { !played.contains($0.id) }
         back.rest = now.rest.filter { wasBehind.contains($0.id) } + back.rest.filter { !played.contains($0.id) }
-        back.history = now.history
-        back.current = now.current
+        // A song from another source has no place in this one. It counts as one that came in between.
+        let known = Dictionary((back.history + [back.current].compactMap { $0 } + old.state.upNext + old.state.rest).map { ($0.id, $0) }) { first, _ in first }
+        func fit(_ item: QueueItem) -> QueueItem {
+            if let same = known[item.id] { return same }
+            guard old.changedSong, item.slot != nil else { return item }
+            var item = item
+            item.slot = nil
+            item.isAdded = true
+            return item
+        }
+        back.history = now.history.map(fit)
+        back.current = now.current.map(fit)
         now = back
-        return nil
     }
 }
 

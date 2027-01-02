@@ -1,15 +1,18 @@
 import AVFAudio
 import Foundation
 import QuartzCore
+import Shared
 
 /// One song, ready to be played.
 public struct Sound: Sendable, Equatable {
     /// The number of its place in the queue.
     public let item: Int
     public let url: URL
+    /// For the player that finds the song by its name instead of opening the file.
+    public let track: Track?
     /// For loudness leveling. 1 leaves the song as it is.
     public var gain: Float
-    public init(item: Int, url: URL, gain: Float = 1) { (self.item, self.url, self.gain) = (item, url, gain) }
+    public init(item: Int, url: URL, track: Track? = nil, gain: Float = 1) { (self.item, self.url, self.track, self.gain) = (item, url, track, gain) }
 }
 
 /// Where the song is, for any moment. Nobody has to ask the player again and again: a view works the place
@@ -35,6 +38,12 @@ public enum PlayerEvent: Sendable, Equatable {
     /// It ended and nothing was lined up.
     case ended(Int)
     case failed(Int, String)
+    /// Apple Music can't play this song, nor any other at the moment.
+    case refused(Int, CatalogFault)
+    /// Somebody outside SingBing paused it or let it go on, such as a media key that reached Apple's player.
+    case turned(Int, isPlaying: Bool)
+    /// Somebody outside skipped the rest of it, at that place. `to` is the lined-up song if it plays already.
+    case skipped(Int, at: Double, to: Int?)
     case clock(SongClock)
 }
 
@@ -44,7 +53,7 @@ public struct SoundNow: Sendable, Equatable {
     public let sampleRate: Double
 }
 
-/// Something that makes sound. One plays ordinary files, one what only the system may open.
+/// Something that makes sound. One plays ordinary files, one the Apple Music songs.
 public protocol SongPlayer: Sendable {
     /// Read by one listener, for as long as the player lives.
     var events: AsyncStream<PlayerEvent> { get }
@@ -52,6 +61,8 @@ public protocol SongPlayer: Sendable {
     func start(_ sound: Sound, at seconds: Double, playing: Bool) async
     /// What comes after the current song. Nil to stop there.
     func lineUp(_ sound: Sound?) async
+    /// It may be this player's turn soon.
+    func prepare(_ sound: Sound) async
     func play() async
     func pause() async
     func seek(to seconds: Double) async
@@ -62,4 +73,7 @@ public protocol SongPlayer: Sendable {
     func soundNow(_ count: Int, at time: Double) -> SoundNow?
     /// A device's own name from `OutputDevices`, or nil to follow the Mac's choice.
     func setOutput(_ device: String?) async
+}
+public extension SongPlayer {
+    func prepare(_ sound: Sound) async {}
 }

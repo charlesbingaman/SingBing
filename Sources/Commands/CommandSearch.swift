@@ -62,15 +62,16 @@ public struct CommandSearch: Sendable {
         let (title, detail, available): (String, String, Bool) = switch typed {
         case .app(let command): (context.title(of: command), command.explanation, context.isAvailable(command))
         case .volume(let value): ("Set Volume to \(value)", "From 0 to 100.", true)
+        case .voice(let value): (value == 0 ? "Take the Voice Out" : "Turn the Voice to \(value)", "In Karaoke, from 0 to 100.", context.hasSong)
         case .sleep(let minutes): ("Sleep in \(Self.spoken(minutes: minutes))", "Stops the music then.", context.hasSong)
         case .skip(let seconds): ("Skip to \(Self.clock(seconds))", "In the playing song.", context.hasSong)
         case .play(let name): ("Play “\(name)”", "Plays the best match in your library.", context.hasFolder)
-        case .playNext(let name): ("Play “\(name)” Next", "Puts the best match right after this song.", context.hasFolder)
-        case .queue(let name): ("Add “\(name)” to the Queue", "Puts the best match at the end of Up Next.", context.hasFolder)
+        case .playNext(let name): ("Add “\(name)” to Up Next", "Plays the best match right after this song.", context.hasFolder)
+        case .queue(let name): ("Add “\(name)” to Queue", "Plays the best match after everything else.", context.hasFolder)
         case .shuffle(let name): ("Shuffle “\(name)”", "Plays the best match in random order.", context.hasFolder)
         case .goTo(let name): ("Go to “\(name)”", "Opens the album, artist, genre or playlist.", context.hasFolder)
         case .output(let name): ("Play Through “\(name)”", "Switches to that speaker or those headphones.", true)
-        case .search(let text): ("Search for “\(text)”", "Looks through your whole library.", context.hasFolder)
+        case .search(let text): ("Search for “\(text)”", "Looks through your library and Apple Music.", context.hasFolder)
         }
         return CommandMatch(action: typed, title: title, detail: detail, isAvailable: available)
     }

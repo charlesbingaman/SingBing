@@ -50,6 +50,15 @@ public struct OutputDevice: Identifiable, Hashable, Sendable {
         if chosen != standard { standard = chosen }
     }
 
+    /// Whether it is worn: Bluetooth, which nearly always is, or something in the Mac's own jack.
+    public func isOnEars(_ id: String?) -> Bool {
+        guard let device = all.first(where: { $0.id == id }) else { return false }
+        if device.kind == .bluetooth { return true }
+        guard device.kind == .builtIn, let number = Self.number(of: device.id) else { return false }
+        var address = Self.address(kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput), source: UInt32 = 0, size = UInt32(4)
+        return AudioObjectGetPropertyData(number, &address, 0, nil, &size, &source) == noErr && source == 0x6864_706E // "hdpn"
+    }
+
     nonisolated static func number(of id: String) -> AudioObjectID? { numbers().first { text($0, kAudioDevicePropertyDeviceUID) == id } }
 
     private nonisolated static func address(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {

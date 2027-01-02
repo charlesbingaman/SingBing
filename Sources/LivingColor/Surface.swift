@@ -1,21 +1,22 @@
 import AppKit
-import IOKit.ps
 import QuartzCore
 
-/// One Metal layer and the clock that drives it. The clock only runs while something moves and can be seen.
+/// One Metal layer. Its drawer only runs while something moves and can be seen.
 @MainActor final class Surface: NSView {
     var input: LivingInput { didSet { wake() } }
     var subject: Painter.Subject { didSet { if subject != oldValue { prepare(); wake() } } }
     var isBehindText = false { didSet { if isBehindText != oldValue { wake() } } }
+    /// A small live picture beside the settings: 30 frames a second are enough.
+    var isMiniature = false { didSet { if isMiniature != oldValue { wake() } } }
+    /// The layer cuts its own corners.
+    var corner = 0.0 { didSet { if corner != oldValue { round() } } }
     var levels: @MainActor () -> [Float]? = { nil }
     /// From the system's Reduce Motion.
     var isStill = false { didSet { if isStill != oldValue { wake() } } }
 
-    private(set) var framesDrawn = 0
-    private var clockwork = Clockwork()
+    var framesDrawn: Int { drawer?.framesDrawn ?? 0 }
     private var painter: Painter?
-    private var link: CAMetalDisplayLink?
-    private var last: Double?
+    private var drawer: Drawer?
     private var watching: [any NSObjectProtocol] = []
     private var metal: CAMetalLayer { layer as! CAMetalLayer }
 
@@ -44,7 +45,7 @@ import QuartzCore
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    private var wantsHDR: Bool { subject != .field && input.hdr && !isBehindText && (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1 }
+    private var wantsHDR: Bool { subject != .field && input.hdr && !isBehindText && !isMiniature && !ProcessInfo.processInfo.isLowPowerModeEnabled && (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1 }
 
     private func prepare() {
         guard let painter else { return }
@@ -54,12 +55,20 @@ import QuartzCore
         if metal.pixelFormat != format { metal.pixelFormat = format }
         metal.colorspace = CGColorSpace(name: hdr ? CGColorSpace.extendedLinearSRGB : CGColorSpace.sRGB)
         metal.preferredDynamicRange = hdr ? .high : .standard
+        // Without this the system keeps the screen at white, whatever the line above asks for.
+        metal.contentsHeadroom = hdr ? CGFloat(Painter.brightest) : 0
         resize()
     }
 
+    private func round() {
+        metal.cornerRadius = corner
+        metal.cornerCurve = .continuous
+        metal.masksToBounds = corner > 0
+        metal.isOpaque = corner == 0
+    }
+
     private func resize() {
-        // The field has no edges, so a pixel for every point is enough, a quarter of the work.
-        let scale = subject == .field ? 1 : window?.backingScaleFactor ?? 2
+        let scale = window?.backingScaleFactor ?? 2
         metal.contentsScale = scale
         let size = CGSize(width: max(1, (bounds.width * scale).rounded()), height: max(1, (bounds.height * scale).rounded()))
         if metal.drawableSize != size { metal.drawableSize = size }
@@ -75,15 +84,14 @@ import QuartzCore
         prepare()
         wake()
     }
-    override func viewDidHide() { super.viewDidHide(); rest() }
+    override func viewDidHide() { super.viewDidHide(); drawer?.rest() }
     override func viewDidUnhide() { super.viewDidUnhide(); wake() }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         for token in watching { NotificationCenter.default.removeObserver(token) }
         watching = []
-        link?.invalidate()
-        link = nil
+        drawer?.detach()
         guard let window else { return }
         func watch(_ name: Notification.Name, _ object: Any?) {
             watching.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
@@ -92,57 +100,49 @@ import QuartzCore
         }
         watch(NSWindow.didChangeOcclusionStateNotification, window)
         watch(.NSProcessInfoPowerStateDidChange, nil)
+        // The screen's headroom changes with its brightness and the light in the room.
+        watch(NSApplication.didChangeScreenParametersNotification, nil)
         connect()
     }
 
     private func connect() {
-        guard link == nil, painter != nil, window != nil else { return }
+        guard let painter, window != nil else { return }
         prepare()
-        let link = CAMetalDisplayLink(metalLayer: metal)
-        link.delegate = self
-        link.preferredFrameLatency = 2
-        link.add(to: .main, forMode: .common)
-        self.link = link
+        if drawer == nil {
+            drawer = Drawer(painter, scene) { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.answer() } }
+            }
+        }
+        drawer?.attach(to: metal)
         wake()
+    }
+
+    private var scene: Drawer.Scene {
+        .init(input: input, subject: subject, isBehindText: isBehindText, isStill: isStill, scale: Float(metal.contentsScale),
+              possible: Double(window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1))
+    }
+
+    private func answer() {
+        drawer?.hear(levels())
+        if let possible = window?.screen?.maximumExtendedDynamicRangeColorComponentValue { drawer?.scene.withLock { $0.possible = Double(possible) } }
     }
 
     private var isSeen: Bool { window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor && bounds.width > 1 && bounds.height > 1 }
 
     private func wake() {
-        guard let link else { return }
-        guard isSeen else { return rest() }
+        guard let drawer, window != nil else { return }
+        drawer.scene.withLock { $0 = scene }
+        guard isSeen else { return drawer.rest() }
         if (metal.pixelFormat == Painter.bright) != wantsHDR { prepare() }
-        let saves = Self.savesPower
-        link.preferredFrameRateRange = subject == .field ? CAFrameRateRange(minimum: 20, maximum: 30, preferred: saves ? 24 : 30)
-            : saves ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60) : CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-        if link.isPaused { last = nil }
-        link.isPaused = false
-    }
-    private func rest() {
-        link?.isPaused = true
-        last = nil
-    }
-
-    private static var savesPower: Bool {
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return true }
-        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-              let source = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() else { return false }
-        return source as String == kIOPMBatteryPowerKey
-    }
-}
-
-extension Surface: @preconcurrency CAMetalDisplayLinkDelegate {
-    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
-        guard let painter else { return }
-        guard isSeen else { return rest() }
-        let now = update.targetPresentationTimestamp
-        clockwork.step(input, time: input.position(now), elapsed: last.map { now - $0 } ?? 1 / 60, levels: subject == .field ? nil : levels(), isStill: isStill)
-        last = now
-        framesDrawn += 1
-        let drawable = update.drawable, texture = drawable.texture, hdr = texture.pixelFormat == Painter.bright
-        let headroom = hdr ? Float(window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1) : 1
-        painter.draw(subject, clockwork.frame, on: .init(size: [Float(texture.width), Float(texture.height)], scale: Float(metal.contentsScale),
-                                                         headroom: max(1, headroom), isBehindText: isBehindText, isLinear: hdr), into: texture, presenting: drawable)
-        if clockwork.isSettled { rest() }
+        // Full smoothness while it can be seen, also on battery. Only Low Power Mode asks for less.
+        let saves = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let rate = switch (subject == .field, saves) {
+        case _ where isMiniature: CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        case (true, true): CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        // The background is slow and soft, where 60 and 120 look the same.
+        case (true, false), (false, true): CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        case (false, false): CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        }
+        drawer.run(rate)
     }
 }

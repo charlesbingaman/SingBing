@@ -34,8 +34,16 @@ public final class NetworkGate: WebReading {
     deinit { session.invalidateAndCancel() }
 
     public func get(_ service: WebService, path: String, query: [(name: String, value: String)]) async throws -> Data {
-        let url = try Self.address(service, path: path, query: query)
-        return try await lanes[service]!.run { [session] in
+        try await read(service, Self.address(service, path: path, query: query))
+    }
+
+    public func get(_ service: WebService, at address: URL) async throws -> Data {
+        guard ServiceRules(service).allows(address) else { throw WebError.refused }
+        return try await read(service, address)
+    }
+
+    private func read(_ service: WebService, _ url: URL) async throws -> Data {
+        try await lanes[service]!.run { [session] in
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
             request.setValue(ServiceRules(service).types.sorted().joined(separator: ", "), forHTTPHeaderField: "Accept")

@@ -8,5 +8,7 @@
 	<key>com.apple.security.files.bookmarks.app-scope</key><true/>
 	<!-- Song info lookups. NetworkGate decides which addresses. -->
 	<key>com.apple.security.network.client</key><true/>
+	<!-- Only for the person's own iPhone, and only while sharing is on in Settings. -->
+	<key>com.apple.security.network.server</key><true/>
 </dict>
 </plist>

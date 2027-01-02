@@ -40,7 +40,7 @@ public enum Composer {
             return make(pairing, f1: (loud - 20, 0.14), f2: (others.first ?? loud - 80, 0.07), accent: (loud, 0.24))
         case .shade:
             let tint = look?.tint ?? 230
-            return make(pairing, f1: (tint, 0.09), f2: (tint + 38, 0.09), accent: (tint, 0.045), accentLight: 0.93)
+            return make(pairing, f1: (tint, 0.09), f2: (tint + 38, 0.09), accent: (tint, 0.13), accentLight: 0.86)
         case .anchor:
             let areas = (look?.hues ?? []).sorted { $0.area > $1.area }.map(\.hue)
             let one = areas.first ?? main, two = areas.dropFirst().first ?? main + 120
@@ -57,8 +57,18 @@ public enum Composer {
         Scheme(ground: Oklab(l: 0.13, chroma: ground, hue: f1.hue).srgb,
                field1: Oklab(l: 0.45, chroma: f1.chroma, hue: f1.hue).srgb,
                field2: Oklab(l: 0.42, chroma: f2.chroma, hue: f2.hue).srgb,
-               accent: Oklab(l: lightness(of: accent, accentLight), chroma: accent.chroma, hue: accent.hue).srgb,
+               accent: colored(Oklab(l: lightness(of: accent, accentLight), chroma: accent.chroma, hue: accent.hue)).srgb,
                onAccent: Oklab(l: 0.16, chroma: 0.02, hue: accent.hue).srgb, pairing: pairing)
+    }
+    /// The least color of an accent, and the lightest it may be. So it never looks white beside white text, also on a
+    /// white, gray or black cover.
+    static let leastChroma = 0.11, lightest = 0.86
+    /// The same hue with enough color. Blues and violets are only as strong as that when they are a little darker.
+    static func colored(_ accent: Oklab) -> Oklab {
+        var light = min(accent.l, lightest)
+        let chroma = max(accent.chroma, leastChroma + 0.002)
+        while light > 0.6, !Oklab(l: light, chroma: leastChroma + 0.002, hue: accent.hue).isOnScreen { light -= 0.005 }
+        return Oklab(l: light, chroma: chroma, hue: accent.hue)
     }
     /// Reds and violets lose their color when they are as light as a yellow.
     private static func lightness(of accent: Tone, _ light: Double) -> Double {

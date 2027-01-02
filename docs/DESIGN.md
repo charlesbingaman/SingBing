@@ -42,20 +42,20 @@ Roles are fixed. Four of them are composed per album: `scheme-deep`, `scheme-fie
 | Ember | hue 265°, C 0.035 | accent hue − 20°, L 0.28, C 0.08 | by tempo: ≥ 140 BPM 35°, 100 to 139 75°, under 100 or unknown 200° |
 | Lift | `h1`, C 0.13 | `h2` or `h1` + 50°, C 0.11 | `h1` + 180° ± 20°, away from `h2` |
 | Mediate | hue of the largest neon, L 0.36, C 0.14 | second neon, L 0.30, C 0.09 | the largest neon, L 0.78, C 0.19. Third neon only as visualizer sparks |
-| Shade | faint tint hue (230° if none), L 0.44, C 0.09 | that hue + 35°, L 0.36, C 0.09 | same hue, L 0.92, C 0.05 |
+| Shade | faint tint hue (230° if none), L 0.44, C 0.09 | that hue + 35°, L 0.36, C 0.09 | same hue, L 0.86, C 0.13 |
 | Anchor | largest cluster by area, C 0.13 | second by area, C 0.11 | most chromatic remaining cluster |
 | Invent | hue = hash of artist name mod 360, C 0.11 | that hue + 40°, C 0.09 | that hue + 180° |
 
 `scheme-deep` is always OKLCH(0.13, min(0.04, C of field-1), hue of field-1). Key (major or minor) shifts field hues by +6° warm or −6° cool.
 
-5. Guard: raise accent L until it reaches 7:1 on `scheme-deep`. Cap field L at 0.46. Text only ever sits on `glass-fill`, the strip, or black, never on the bare field.
+5. Guard: raise accent L until it reaches 7:1 on `scheme-deep`. Cap field L at 0.46. Text only ever sits on `glass-fill`, the strip, or black, never on the bare field. An accent never has less than C 0.11 or more than L 0.86, so it can't look white beside white text.
 6. The user may pick another pairing for an album. Store the choice per album.
 
 A change of scheme crossfades all four roles over 600 ms, ease in-out.
 
 ### Missing covers
 
-Protected downloads and 122 other songs carry no cover, and online covers can take about 20 seconds an album. Until one arrives draw a generated cover: the Invent scheme, field-1 to field-2 diagonal gradient, the album's initials in `title-card` at `ink` 90%, and a Halftone dot corner in accent at 40%. No spinner. When the real cover arrives crossfade in 400 ms and recompose the scheme.
+Protected downloads and some other songs carry no cover, and online covers can take about 20 seconds an album. Until one arrives draw a generated cover: the Invent scheme, field-1 to field-2 diagonal gradient, the album's initials in `title-card` at `ink` 90%, and a Halftone dot corner in accent at 40%. No spinner. When the real cover arrives crossfade in 400 ms and recompose the scheme.
 
 ## Type
 
@@ -86,9 +86,9 @@ Three ellipses far larger than the page (95 × 140%, 90 × 150%, 95 × 115% of t
 | Bar swell | whole field dims by `amp` and returns once per bar, sine |
 | `amp` | Calm 0, Standard 0.03 to 0.10 by song pace, Vivid 0.14, all × beat trust |
 | Beat trust under 0.35, or a protected song | no beat response at all. Drift only, and field hues turn ±8° with position in the song |
-| Sections | at each section start turn field hues 15° over 2 s. Sections have no names: the bar shows unnamed marks only |
+| Sections | at each section start turn field hues 15° over 2 s. The progress bar shows no section marks |
 | Press | scale 0.96, 90 ms ease-out, release 180 ms spring |
-| Hover | `fill-1` in 120 ms |
+| Hover | lit in 120 ms, dark again in 200 ms. How strongly: see "One shape, one light" |
 | Panels and cards | spring, response 0.35, damping 0.85 |
 | Reduce Motion | Still preset: composed scheme, no drift, no swell |
 
@@ -101,10 +101,43 @@ The one primary action in any view wears a lit ring. Everything else is quiet.
 | Kind | Rest | Hover | Pressed | Disabled |
 |---|---|---|---|---|
 | **Ring** (primary: pause or play, Play on an album, Done) | clear fill, 3 pt `scheme-accent` stroke, label or symbol in accent, `glow-accent` | fill accent 10% | fill accent 18%, scale 0.96 | stroke and symbol `ink-off`, no glow |
-| **Tonal** (Shuffle, Play next, chips) | `fill-2`, `ink` | `fill-selected` | scale 0.96 | `fill-1`, `ink-off` |
-| **Quiet** (previous, next, icons, tabs) | symbol or label only, `ink` | `fill-1` | `fill-2`, scale 0.96 | `ink-off` |
+| **Tonal** (Shuffle, Play next, chips) | white 14%, `ink` | white 22% | white 30%, scale 0.96 | 38% |
+| **Quiet** (previous, next, icons, tabs) | symbol or label only, `ink` | white 7% | white 14%, scale 0.96 | 38% |
+| **Link** (an artist's name) | label only | underlined | 82% | 38% |
 
-Focus from the keyboard: a 3 pt white ring 2 pt outside the shape. Text buttons are pills 44 pt tall with 18 pt side padding, `control` type. One Ring per view, at most.
+Focus from the keyboard: a 2 pt white ring 2 pt outside the shape, never the system's blue one. Text buttons are pills 44 pt tall with 18 pt side padding, `control` type. One Ring per view, at most.
+
+### One shape, one light
+
+Every control, row and tile has exactly one shape behind it. The pointer, a press, being selected and being the playing song change only how strongly that one shape is lit in white. No state adds a second box, a border or another color, and nothing of the system's own selection, focus or hover look is used in the window.
+
+| | Rest | Hover | Pressed |
+|---|---|---|---|
+| Row, tab, icon | 0 | 7% | 14% |
+| The playing song | 13%, title and three bars in accent | 17% | 21% |
+| Selected | 22% | 26% | 30% |
+| Selected while the window is behind | 14% | 18% | 22% |
+
+A selected title stays white. Text under 20 pt in the accent uses a second step of the same color that reaches 4.5:1 on the ground it stands on (`Scheme.accentTextColor(on:)`), and frosted cards have black 35% under the glass for it. In a segmented bar one thumb lies under the chosen word and slides to the next. A tile with a picture is never lit from behind: it lifts, and a chosen one wears a 2 pt accent edge.
+
+### Dragging songs
+
+- A row is picked up after 4 pt with the mouse, or after a finger rested on it for 250 ms. It turns opaque (`lifted`), 3% larger, with a shadow, and follows the pointer above everything in the window. Outside its list it shrinks to 300 pt.
+- The others move apart at once and close where it came from. The gap is as tall as the row, with a dashed edge, and follows the middle of the dragged row. Numbers count along.
+- Let go, it flies into the gap, and only then does the order change. Escape, or letting go where nothing takes it, brings it back.
+- Several selected songs go together: the top one is seen, the edges of two more below it, and a pill with their number.
+- Near the top or bottom the list scrolls by itself, faster toward the edge.
+- Songs, covers and whole lists from the library open the same gap in the queue and in playlists. The card they are over gets an accent edge.
+- Every drag can be undone, by the button that says so for 6 s and with ⌘Z.
+- Without the mouse: ⌥↑ and ⌥↓ move the selected songs, and VoiceOver has Move Up and Move Down.
+
+## The customization menu
+
+It opens with the paintbrush and stands beside the page, with the same gap and corners as the strip. The page becomes narrower and is laid out anew. The menu covers nothing. It is 480 pt wide, 400 where the page would fall below 1100, and 364 in the smallest windows. Below 900 pt of page the queue folds away until the menu closes. It stands on the right, or on the left if the strip is on the right.
+
+Every choice in it changes what is on the screen, or it isn't offered: a Now Playing layout opens Now Playing, "Brighter highlights" is there only while a visualizer has nothing above it, switches that the playing song has no data for are dimmed and say why. A chosen visualizer is always seen: on the stage in Stage, in its card in Party, behind the page everywhere else. Unlit parts of a visualizer are exactly black.
+
+Intensity runs from 0 to 1, with Still at 0, Calm at 0.35, Standard at 0.55 and Vivid at 0.9. Each name is centered under its place on the slider.
 
 ## Control strip
 
@@ -112,7 +145,7 @@ Solid piece, 152 pt tall at top or bottom, 180 pt wide at left or right, radius 
 
 1. **Cover button**, 93 × 93, radius 26. Opens Now Playing.
 2. **Transport**, Outline: previous 86 × 80 Quiet, pause 128 × 80 Ring with radius 26, next 86 × 80 Quiet. Symbols 36 pt with rounded corners.
-3. **Progress**, fills the rest. Song title (`control`, bold) and artist (`ink-2`) above. Rounded bars 3 pt wide with 3 pt gaps, heights from the loudness curve between 30% and 100% of 64 pt. Played bars accent, the rest `wave-rest`. Playhead 8 pt wide, white, accent glow. Unnamed section marks: 1 pt ticks 10 pt tall above the bars in `ink-3`. Elapsed and remaining in `time` at the ends. Tap to jump, drag to scrub, drag away for fine control, two-finger swipe moves 10 s. No analysis: all bars 34% tall and no marks.
+3. **Progress**, fills the rest. Song title (`control`, bold) and artist (`ink-2`) above. Rounded bars 3 pt wide with 3 pt gaps, heights from the loudness curve between 30% and 100% of 64 pt. Played bars accent, the rest `wave-rest`. Playhead 8 pt wide, white, accent glow. No section marks. Elapsed and remaining in `time` at the ends. Tap to jump, drag to scrub, drag away for fine control, two-finger swipe moves 10 s. No analysis: all bars 34% tall.
 4. **Mode icons**, in one row: Shuffle, Repeat, Stop after. The symbol alone, 23 pt semibold, in a 50 × 60 pt touch area, in the same white as previous and next. On: accent with a soft glow and a 5 pt lamp under it. Repeat one has a 1 in the symbol. Shuffle by albums or spaced, and stopping after the album, show that word in place of the lamp. Name and state in the tooltip and for VoiceOver. Lamp switches stay in panels only.
 5. **Volume**: `label` VOLUME and the number in `level`, ten lamps 9 pt wide stacked upward (lit in accent), then the roller 172 × 96, radius 26: horizontal ridges 3 pt light (#4a4c55) and 5 pt dark (#17181c), darkened toward top and bottom edges. Swipe up or down, scroll over it, or drag. 1 pt of travel is 0.5%. A flick coasts with friction, tick every 5%. Tap mutes.
 
@@ -126,15 +159,15 @@ Exact values are in `tokens.json`. The app's Swift is written by the build from 
 
 | Element | Rules |
 |---|---|
-| **Top bar** | 62 pt tall, same on every page, top left first. Glass `SegmentBar` 46 tall with Library, Playlists, Now Playing (order set in Settings, also ⌘1 to ⌘3), then a round search button 46, spacer, glass pills: Queue (accent text when on), "Playing from <album>", Appearance. |
+| **Top bar** | 46 pt tall, 12 pt from the top of the page and 16 pt above the cards, same on every page, top left first. Glass `SegmentBar` 46 tall with Library, Playlists, Now Playing (order set in Settings, also ⌘1 to ⌘3), then a round search button 46, spacer, glass pills: Queue (accent text when on), "Playing from <album>", Appearance. |
 | **Side menu** (library) | 250 wide glass card. Search field first, then Artists, Albums, Songs, Genres, Composers, Recently added, then Playlists, then Shelves (Apple Music, Needs review) with mono counts in `ink-3`. Rows 44 tall, radius 14, selected `fill-selected`. Now Playing is not listed here. |
-| **SongRow** | 66 tall with a 52 thumb, 52 tall with a mono track number. Title `row-title`, subtitle `caption` in `ink-2`, duration mono in `ink-3`. Playing: title in accent, three small bars over the thumb, fill at 60% of `fill-selected`. History rows in `ink-off`. Protected songs carry a hairline "APPLE MUSIC" badge, never a warning color. |
+| **SongRow** | 66 tall with a 52 thumb, 52 tall with a mono track number. Title `row-title`, subtitle `caption` in `ink-2`, duration mono in `ink-3`. Playing: title in accent, three small bars over the thumb, fill as in "One shape, one light". History rows in `ink-off`. Protected songs carry a hairline "APPLE MUSIC" badge, never a warning color. |
 | **CoverArt** | Radius 14 for thumbs and tiles, 26 on the strip, 28 for the large cover, 1 pt white 10% edge. Missing art shows the generated cover and crossfades in 400 ms when art arrives. |
 | **SearchField** | 46 tall, `fill-2`, radius 14, magnifier, ⌘K key hint on the right. Focus ring 2 pt white. A tap or ⌘K or ⌘F opens the Command+K panel with the cursor in it. |
 | **CardFrame** | Glass card, radius 28, padding 24, head is either a mono label or pill tabs 38 tall. Cards never nest. |
-| **Queue card** | Two lanes: "Up next, added by you" above "Playing from <album>", History folded above. Footer in mono: time left, end time, Undo ⌘Z. Drag handle appears on hover or long press; swipe left removes. |
-| **Lyrics** | Current line `lyric-now` in `ink`, others `lyric` in `ink-3`, flush left, current line sits at one third of the card height. No synced lyrics: plain text scrolls with position. None: the Album tab opens instead. |
-| **Layouts** | Fixed first: Reading (cover 25%, lyrics and credits, queue 29%), Stage (visualizer fills the page, title bottom left, one lyric line), Party (cover 34%, large queue 38%, visualizer and clock 28%). The card editor comes later. |
+| **Queue card** | Two lanes: "Up next, added by you" above "Playing from <album>", History folded above. Footer in mono: time left, end time, Undo ⌘Z. Songs are dragged by any part of their row. A click plays, ⌘ and ⇧ select, Delete removes. |
+| **Lyrics** | Every line is laid out once, 32 pt on 40, 14 apart, broken at 80% of the width. The line that is sung is drawn at 125% and fills in the accent from left to right; sung lines are white 38%, coming ones 62%. It rests one third down the card. The text glides to each new line (response 0.55, no bounce), stays for 4 s after somebody scrolls, and a small "Now" leads back. A line under the pointer gets one chip with its time, which glides from line to line, never an underline. A silence of more than 8 s is a row of three dots. Words without times move evenly with the song. None: the Album tab opens instead. |
+| **Layouts** | Fixed first: Default (cover 25%, lyrics and credits, queue 29%), Stage (visualizer fills the page, title bottom left, above it the line before, the line that is sung at 43 pt, and the line after), Party (cover 34%, large queue 38%, visualizer and clock 28%). The card editor comes later. |
 
 ## Command+K
 
@@ -175,3 +208,28 @@ The mark is the Outline ring holding five progress bars: the app's primary contr
 | Clear space | half the ring height on every side |
 | Wordmark | "SingBing" in the system font, condensed, heavy, tracking −1%, set flush left to the right of the mark. Never outlined, never on a gradient of its own |
 | Do not | rotate the mark, recolor the bars individually, or place it on a photo without the ground |
+
+## What makes it feel finished
+
+Every new control and page is checked against this list, in the real window, by comparing it at rest, under the pointer, pressed and afterwards.
+
+| Area | The rule |
+|---|---|
+| **Pointer** | Everything that can be clicked lightens under the pointer within 120 ms. What can't be clicked doesn't. |
+| **Press** | The press shows at once and for at least a moment, so a quick click is seen too. |
+| **Result** | A click whose effect is elsewhere says what it did: "Added" in the button, or one short notice at the bottom. |
+| **State** | On, selected, playing and disabled each look different, and never by color alone. |
+| **Mouse** | Right click opens a menu on every song, album and playlist. Command and Shift select several. What is dragged shows its name or count, and the target lights up. |
+| **Keyboard** | Arrow keys move through lists, Return plays, Space pauses, Escape goes one step back, Command+A selects all. Focus is a white ring. |
+| **Undo** | Command+Z takes back every change to the queue, playlists and the look. What can't be undone asks first. |
+| **Waiting** | Anything longer than about half a second shows that it is working. Nothing blocks the music. |
+| **Nothing there** | An empty page says why and offers the next step. |
+| **Errors** | One notice in plain words with what to do. Never one after the other. |
+| **Motion** | Panels and pages move with springs and can be interrupted. Reduce Motion replaces movement with a fade. |
+| **Memory** | The window, the page, the queue, the song and its position are back at the next start. |
+| **Reading** | Text stays readable over every visualizer at the strongest energy, and with Increase Contrast. |
+| **VoiceOver** | Every control has a name, and its state is spoken. |
+| **Mac** | Every action is in the menu bar with its key. Tooltips name the key too. |
+| **Window** | The color runs to the window's edge. Only the gap between the page and the strip shows through. In full screen the black frame stays, except at the top of a screen with a camera: the Mac keeps that strip black itself. |
+
+Starting something new replaces the queue. "Bring back" beside Clear, or Command+Z, returns the old one while the new song plays on.

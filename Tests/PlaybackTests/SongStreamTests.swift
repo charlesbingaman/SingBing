@@ -132,14 +132,14 @@ struct CutTone {
 }
 
 @Suite struct VolumeTests {
-    @Test func stepsLandOnSixteenths() {
+    @Test func stepsLandOnWholeSteps() {
         var volume = Volume(level: 0.5)
         volume.step(up: true)
-        #expect(volume.level == 9.0 / 16)
+        #expect(volume.level == 17.0 / 32)
         volume.roll(by: 0.01)
         volume.step(up: false)
-        #expect(volume.level == 9.0 / 16)
-        for _ in 0..<20 { volume.step(up: false) }
+        #expect(volume.level == 17.0 / 32)
+        for _ in 0..<40 { volume.step(up: false) }
         #expect(volume.level == 0 && volume.gain == 0)
     }
     @Test(arguments: [("50", 1.0), ("1e300", 1), ("-3", 0), ("0.25", 0.25)]) func aDamagedFileStaysInRange(_ level: String, _ expected: Double) throws {

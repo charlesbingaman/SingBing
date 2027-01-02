@@ -18,6 +18,10 @@ extension TypedCommand {
             guard low[0] != "set" || low[1] == "volume", let last = low.last, low.dropFirst().dropLast().allSatisfy({ ["to", "at", "volume"].contains($0) }),
                   let number = wholeNumber(last.hasSuffix("%") ? String(last.dropLast()) : last) else { return [] }
             return [.volume(min(number, 100))]
+        case "voice", "singer", "vocals":
+            guard let last = low.last, low.dropFirst().dropLast().allSatisfy({ ["to", "at"].contains($0) }) else { return [] }
+            if ["off", "gone", "out"].contains(last) { return [.voice(0)] }
+            return wholeNumber(last.hasSuffix("%") ? String(last.dropLast()) : last).map { [.voice(min($0, 100))] } ?? []
         case "sleep":
             let skipped = low.dropFirst().drop { ["in", "after", "for", "timer"].contains($0) }
             return minutes(Array(skipped)).map { [.sleep(minutes: $0)] } ?? []
@@ -30,6 +34,7 @@ extension TypedCommand {
             if low[1] == "next" { return rest(2).map { [.playNext($0), .play(rest(1)!)] } ?? [] }
             return [.play(rest(1)!)]
         case "queue": return [.queue(rest(1)!)]
+        case "add" where low.count > 4 && low.suffix(3) == ["to", "up", "next"]: return [.playNext(rest(1, to: words.count - 3)!)]
         case "add" where low.count > 3 && low.suffix(2) == ["to", "queue"]: return [.queue(rest(1, to: words.count - 2)!)]
         case "shuffle": return [.shuffle(rest(1)!)]
         case "output": return rest(low[1] == "to" ? 2 : 1).map { [.output($0)] } ?? []

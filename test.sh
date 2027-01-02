@@ -10,7 +10,8 @@ if [ "${1:-}" = App ]; then
     # The app needs every module. SINGBING_PICTURES=<folder> also draws its pages to images.
     shift
     folder=app-tests
-    set -- --filter AppTests "$@"
+    # ./test.sh App --filter AppleTests runs only those.
+    [ $# -gt 0 ] || set -- --filter AppTests
 elif [ $# -gt 0 ]; then
     [ -d "Sources/$1" ] || { echo "No module called $1"; exit 1; }
     export SINGBING_ONLY=$1
@@ -19,4 +20,11 @@ elif [ $# -gt 0 ]; then
 fi
 lock="(version 1)(allow default)(deny file-write* (subpath \"$HOME/Music\") (subpath \"$HOME/Music Copy\"))"
 # --disable-sandbox: macOS refuses a sandbox inside another.
-exec sandbox-exec -p "$lock" swift test --disable-sandbox --scratch-path ".build/$folder" "$@"
+mkdir -p .build
+log=$(mktemp ".build/test-$folder-XXXXXX")
+trap 'rm -f "$log"' EXIT
+if sandbox-exec -p "$lock" swift test --disable-sandbox --scratch-path ".build/$folder" "$@" 2>&1 | tee "$log"; then exit 0; fi
+# What went wrong once more at the end, because the output is long.
+echo "Failed:"
+grep -E "✘|error:|unexpected signal|Fatal error" "$log" | sort -u || true
+exit 1

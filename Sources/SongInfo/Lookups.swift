@@ -47,6 +47,12 @@ public actor Lookups: SongInfoSource {
         quietServices = [:]
     }
 
+    /// How many seconds until all of these may be asked again, after a failure. Nil if they may be asked now.
+    public func rest(of needed: Set<WebService>) -> Double? {
+        let until = needed.intersection(services).compactMap { quietServices[$0] }.max()
+        return until.map { $0.timeIntervalSince(now()) }.flatMap { $0 > 0 ? $0 : nil }
+    }
+
     // MARK: Questions
 
     public func lyrics(for track: Track) async -> Lyrics? {
@@ -87,6 +93,16 @@ public actor Lookups: SongInfoSource {
         // The library stores the picture. Only "there is none" is kept here.
         return await answer(["cover", album.group], [.coverArtArchive], keepFound: false) {
             let data = try await web.get(.coverArtArchive, path: "/release-group/\(album.group)/front-1200", query: [])
+            guard (try? ArtworkCheck.facts(data)) != nil else { throw WebError.failed }
+            return data
+        }
+    }
+
+    /// The cover at an address from Apple's catalog.
+    public func cover(at address: URL) async -> Data? {
+        let web = web
+        return await answer(["apple cover", address.absoluteString], [.appleMusic], keepFound: false) {
+            let data = try await web.get(.appleMusic, at: address)
             guard (try? ArtworkCheck.facts(data)) != nil else { throw WebError.failed }
             return data
         }

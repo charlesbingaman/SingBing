@@ -150,6 +150,11 @@ private func words(_ text: String) -> [UInt8] { [3] + Array(text.utf8) }
         #expect(c.songs.first { $0.copyOf == nil }?.source.id == 2)
     }
 
+    @Test func theDownloadThatMayOpenIsShown() {
+        let c = Catalog([source(1, "A/B/01 x.movpkg", access: .protected), source(2, "A/B/01 x 1.movpkg", access: .protected), source(3, "A/B/01 x.m4p", access: .protected)])
+        #expect(c.songs.map(\.copyOf) == [3, 3, nil])
+    }
+
     @Test func differentSongsWithOneNameStay() {
         let c = Catalog([source(1, "A/B/01 Intro.mp3"), source(2, "A/B/09 Intro.mp3"), source(3, "A/B/03 Live.mp3", seconds: 100), source(4, "A/B/Live.mp3", seconds: 300)])
         #expect(c.songs.allSatisfy { $0.copyOf == nil })

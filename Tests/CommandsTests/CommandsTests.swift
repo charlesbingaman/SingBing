@@ -51,16 +51,42 @@ private func first(_ text: String) -> TypedCommand? { search.results(for: text).
         #expect(!quiet.isAvailable(.next) && !quiet.isAvailable(.undoQueue) && !quiet.isAvailable(.sleepOff) && quiet.isAvailable(.settings))
         #expect(playing.isAvailable(.next) && playing.title(of: .playPause) == "Pause" && quiet.title(of: .playPause) == "Play")
     }
+
+    @Test func whatDoesNothingIsNotAvailable() {
+        var c = CommandContext()
+        c.hasFolder = true
+        #expect(c.isAvailable(.playPause) && c.isAvailable(.rescan) && !c.isAvailable(.goBack) && !c.isAvailable(.goForward))
+        (c.hasPlayable, c.isLooking, c.canGoBack) = (false, true, true)
+        #expect(!c.isAvailable(.playPause) && !c.isAvailable(.rescan) && c.isAvailable(.goBack))
+        // A song that isn't in the library: it plays, but leads nowhere.
+        c.hasSong = true
+        #expect(c.isAvailable(.playPause) && !c.isAvailable(.goToAlbum) && !c.isAvailable(.goToArtist) && !c.isAvailable(.playAlbumAgain))
+        (c.canTurnUp, c.hasAppleMusic) = (false, false)
+        #expect(!c.isAvailable(.volumeUp) && c.isAvailable(.volumeDown) && !c.isAvailable(.showAppleMusicOnly))
+        c.active = [.showAppleMusicOnly]
+        #expect(c.isAvailable(.showAppleMusicOnly), "The chosen one can be seen")
+        // A timer of 45 minutes marks none of the three, and can be switched off.
+        #expect(!c.isAvailable(.sleepOff))
+        c.hasSleepTimer = true
+        #expect(c.isAvailable(.sleepOff))
+    }
+
+    @Test func undoSaysWhat() {
+        var c = CommandContext()
+        #expect(c.title(of: .undoQueue) == "Undo" && c.title(of: .redoQueue) == "Redo")
+        (c.canUndo, c.canRedo, c.undoName, c.redoName) = (true, true, "Move 3 Songs", "Top Strip")
+        #expect(c.title(of: .undoQueue) == "Undo Move 3 Songs" && c.title(of: .redoQueue) == "Redo Top Strip")
+    }
 }
 
 @Suite struct Typed {
     @Test(arguments: [
-        ("volume 40", TypedCommand.volume(40)), ("Vol 40%", .volume(40)), ("set volume to 400", .volume(100)), ("volume 0", .volume(0)),
+        ("volume 40", TypedCommand.volume(40)), ("voice 30", .voice(30)), ("voice to 30%", .voice(30)), ("singer off", .voice(0)), ("voice 400", .voice(100)), ("Vol 40%", .volume(40)), ("set volume to 400", .volume(100)), ("volume 0", .volume(0)),
         ("sleep 30", .sleep(minutes: 30)), ("sleep in 20 min", .sleep(minutes: 20)), ("sleep 45min", .sleep(minutes: 45)),
         ("sleep in 2 hours", .sleep(minutes: 120)), ("sleep 1:30", .sleep(minutes: 90)), ("sleep in an hour", .sleep(minutes: 60)),
         ("skip to 1:30", .skip(to: 90)), ("go to 1:02:03", .skip(to: 3723)), ("jump to 45", .skip(to: 45)), ("skip to 2 min", .skip(to: 120)),
         ("play Kind of Blue", .play("Kind of Blue")), ("play  Beyoncé", .play("Beyoncé")), ("play next So What", .playNext("So What")),
-        ("queue So What", .queue("So What")), ("add So What to queue", .queue("So What")), ("shuffle Nina Simone", .shuffle("Nina Simone")),
+        ("queue So What", .queue("So What")), ("add So What to queue", .queue("So What")), ("add So What to up next", .playNext("So What")), ("shuffle Nina Simone", .shuffle("Nina Simone")),
         ("go to Nina Simone", .goTo("Nina Simone")), ("go to 1999", .goTo("1999")), ("output AirPods Pro", .output("AirPods Pro")),
         ("output to Kitchen", .output("Kitchen")), ("search for volume 40", .search("volume 40")),
     ]) func verbs(text: String, wanted: TypedCommand) { #expect(first(text) == wanted) }

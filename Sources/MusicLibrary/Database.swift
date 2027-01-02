@@ -107,7 +107,7 @@ final class Database {
     // MARK: Layout
 
     /// Each step runs once. Never change a step that has shipped: add another.
-    private static let steps = ["""
+    static let steps = ["""
         CREATE TABLE files(
           id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, path TEXT NOT NULL UNIQUE, size INTEGER NOT NULL, modified REAL NOT NULL,
           inode INTEGER NOT NULL, added REAL NOT NULL, missing REAL, access TEXT NOT NULL, format TEXT NOT NULL,
@@ -136,11 +136,24 @@ final class Database {
           song INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, position INTEGER NOT NULL, added REAL NOT NULL);
         CREATE INDEX playlist_order ON playlist_songs(playlist, position);
         CREATE INDEX playlist_song ON playlist_songs(song);
+        """, """
+        ALTER TABLE playlists ADD COLUMN source TEXT;
+        ALTER TABLE playlists ADD COLUMN sort TEXT NOT NULL DEFAULT 'order';
+        ALTER TABLE playlists ADD COLUMN descending INTEGER NOT NULL DEFAULT 0;
+        CREATE UNIQUE INDEX playlist_source ON playlists(source);
+        """, """
+        ALTER TABLE files ADD COLUMN stream INTEGER NOT NULL DEFAULT 0;
         """]
 
     func migrate() throws {
         let done = try rows("PRAGMA user_version") { $0.int(0) }.first ?? 0
         guard done <= Self.steps.count else { throw LibraryError.database("made by a newer version of SingBing") }
+        // An older SingBing can't read what the steps below make of the library. A copy lets the person go back to it.
+        let file = try rows("PRAGMA database_list") { $0.string(2) }.first ?? ""
+        if done > 0, done < Self.steps.count, !file.isEmpty {
+            let copy = URL(filePath: file).deletingPathExtension().path(percentEncoded: false) + "-before-\(done + 1).sqlite"
+            if !FileManager.default.fileExists(atPath: copy) { try run("VACUUM INTO ?", [.text(copy)]) }
+        }
         for (i, step) in Self.steps.enumerated().dropFirst(done) {
             try transaction { try script(step); try script("PRAGMA user_version=\(i + 1)") }
         }

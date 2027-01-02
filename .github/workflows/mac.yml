@@ -42,9 +42,8 @@ jobs:
           # GitHub's Macs have Reduce Motion on, which makes the colors stand still.
           defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
           system_profiler SPAudioDataType SPDisplaysDataType
-          swiftc scripts/drive.swift -o "$RUNNER_TEMP/drive"
           screencapture -v -V 240 pictures.mov >/dev/null 2>&1 &
-          "$RUNNER_TEMP/drive" dist/SingBing.app pictures 2>&1 | tee result.txt
+          scripts/screen.sh drive dist/SingBing.app pictures 2>&1 | tee result.txt
       - name: Keep what went wrong
         if: always()
         run: |
@@ -56,4 +55,27 @@ jobs:
         with:
           name: pictures
           path: pictures
+          retention-days: 7
+  sheet:
+    name: Every state on a sheet
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Build the app
+        run: SINGBING_SIGNATURE=- scripts/make-app.sh
+      - name: Take the pictures
+        run: |
+          set -o pipefail
+          # GitHub's Macs have Reduce Motion on, which makes the colors stand still.
+          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
+          mkdir -p sheet
+          scripts/screen.sh sheet dist/SingBing.app sheet 2>&1 | tee sheet/result.txt
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: sheet
+          path: sheet
           retention-days: 7

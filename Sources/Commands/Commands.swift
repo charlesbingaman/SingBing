@@ -7,6 +7,8 @@ public enum TypedCommand: Hashable, Sendable {
     case app(AppCommand)
     /// 0 to 100.
     case volume(Int)
+    /// How much of the singer is left in karaoke, 0 to 100.
+    case voice(Int)
     case sleep(minutes: Int)
     /// Seconds from the start of the song.
     case skip(to: Double)

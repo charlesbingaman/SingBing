@@ -29,7 +29,7 @@ struct FileFacts: Sendable {
 /// Reads names, numbers and pictures with the system's own reader. Opens files for reading only.
 enum TagReader {
     /// Raise it when the reader learns something, so that known files are read once more.
-    static let version = 1
+    static let version = 2
 
     /// Nil when the file can't be opened now, or isn't an ordinary file inside the folder.
     static func read(_ file: FoundFile, root: URL) async -> FileFacts? {

@@ -1,4 +1,5 @@
 import Commands
+import MusicLibrary
 import SwiftUI
 
 /// The menu bar, drawn from the one list of commands.
@@ -7,13 +8,14 @@ struct AppMenus: SwiftUI.Commands {
 
     var body: some SwiftUI.Commands {
         // An app with a single window has no File menu, so the folder and new playlists are in Library.
+        CommandGroup(after: .appSettings) { MenuItems(app: app, groups: [[.trackpadClicks]]) }
         CommandGroup(replacing: .undoRedo) { MenuItems(app: app, groups: [[.undoQueue, .redoQueue], [.clearUpNext]]) }
         CommandGroup(after: .textEditing) { MenuItems(app: app, groups: [[.commandSearch]]) }
         CommandGroup(before: .toolbar) {
-            MenuItems(app: app, groups: [[.showLibrary, .showPlaylists, .showNowPlaying], [.toggleQueue, .toggleAppearance]])
+            MenuItems(app: app, groups: [[.showLibrary, .showPlaylists, .showNowPlaying], [.goBack, .goForward], [.toggleQueue, .toggleAppearance], [.equalizer, .equalizerMono, .karaoke, .insideTheSong]])
             Menu("Layout") { MenuItems(app: app, groups: [[.layoutReading, .layoutStage, .layoutParty]]) }
-            Menu("Visualizer") { MenuItems(app: app, groups: [[.visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour], [.fullScreenVisualizer]]) }
-            Menu("Colors") { MenuItems(app: app, groups: [[.presetCalm, .presetStandard, .presetVivid, .presetStill], [.anotherPairing]]) }
+            Menu("Visualizer") { MenuItems(app: app, groups: [[.visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings], [.fullScreenVisualizer]]) }
+            Menu("Colors") { MenuItems(app: app, groups: [[.intensityAuto], [.presetCalm, .presetStandard, .presetVivid, .presetStill], [.anotherPairing]]) }
             Menu("Control Strip") { MenuItems(app: app, groups: [[.stripBottom, .stripTop, .stripLeft, .stripRight]]) }
             Divider()
         }
@@ -27,16 +29,39 @@ struct AppMenus: SwiftUI.Commands {
             Menu("Sleep Timer") { MenuItems(app: app, groups: [[.sleep15, .sleep30, .sleep60], [.sleepOff]]) }
             OutputMenu(app: app)
         }
-        CommandMenu("Library") { MenuItems(app: app, groups: [[.newPlaylist], [.favorite, .addToPlaylist], [.goToAlbum, .goToArtist], [.rescan, .chooseFolder]]) }
+        CommandMenu("Library") {
+            MenuItems(app: app, groups: [[.newPlaylist, .importPlaylists]])
+            PlaylistMenu(app: app)
+            Divider()
+            Menu("Go To") { ForEach(LibrarySection.main + LibrarySection.shelves, id: \.self) { one in Button(one.title) { app.open(.section(one)) } } }
+            Menu("Show") { MenuItems(app: app, groups: [[.showAllMusic, .showLocalOnly, .showAppleMusicOnly]]) }
+            Divider()
+            MenuItems(app: app, groups: [[.favorite, .addToPlaylist], [.goToAlbum, .goToArtist], [.rescan, .chooseFolder]])
+        }
         CommandGroup(before: .windowArrangement) { MenuItems(app: app, groups: [[.miniPlayer]]) }
-        CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts]]) }
+        CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts], [.errorLog]]) }
+    }
+}
+
+/// For the playlist that is open.
+private struct PlaylistMenu: View {
+    let app: AppModel
+    var body: some View {
+        let list = app.page == .playlists ? app.browser.openPlaylist.flatMap { id in app.browser.playlists.first { $0.id == id } } : nil
+        Button("Rename Playlist…") { if let list { app.show(.rename(list)) } }.disabled(list == nil || list?.isAppleMusic == true)
+        Button(list?.isAppleMusic == true ? "Remove from SingBing" : "Delete Playlist") { if let list { app.delete(list) } }.disabled(list == nil)
+        Menu("Sort Playlist By") {
+            ForEach(PlaylistSort.allCases, id: \.self) { one in
+                Toggle(one.title, isOn: Binding { list?.sort == one } set: { _ in if let list { app.sort(list, by: one, descending: one.startsDescending) } })
+            }
+        }.disabled(list == nil)
     }
 }
 
 struct OutputMenu: View {
     let app: AppModel
     var body: some View {
-        Menu("Play On") {
+        Menu("Play Through") {
             Toggle("The Mac's Choice", isOn: Binding { app.player.output == nil } set: { _ in app.player.output = nil })
             Divider()
             ForEach(app.devices.all) { device in
@@ -69,7 +94,19 @@ struct MenuItems: View {
         }
     }
     /// Their titles say already what is on.
-    private static let renamed: Set<AppCommand> = [.toggleQueue, .toggleAppearance, .mute, .favorite, .fullScreenVisualizer, .miniPlayer]
+    static let renamed: Set<AppCommand> = [.toggleQueue, .toggleAppearance, .equalizer, .karaoke, .insideTheSong, .mute, .favorite, .fullScreenVisualizer, .miniPlayer, .trackpadClicks]
+}
+
+extension AppModel {
+    /// The same commands for a menu inside the window.
+    func popItems(_ groups: [[AppCommand]]) -> [PopItem] {
+        let context = commandContext
+        return Array(groups.map { group in
+            group.map { command in
+                PopItem(context.title(of: command), shortcut: key(of: command)?.symbol, isDisabled: !context.isAvailable(command), isChecked: context.isActive(command) && !MenuItems.renamed.contains(command)) { [weak self] in self?.perform(command) }
+            }
+        }.joined(separator: [.divider]))
+    }
 }
 
 extension KeyPress {

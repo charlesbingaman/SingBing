@@ -14,3 +14,7 @@ xcuserdata/
 /docs/DIRECTION.md
 /docs/INTERFACE.md
 /docs/OPEN.md
+/docs/design-system/*
+!/docs/design-system/icon/
+!/docs/design-system/tokens.json
+/iPhone/

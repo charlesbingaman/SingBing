@@ -32,14 +32,16 @@ struct Oklab: Equatable {
                 -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3]
     }
 
+    /// Whether the screen has it exactly as it is.
+    var isOnScreen: Bool { let rgb = linearRGB; return rgb.min() >= -0.0005 && rgb.max() <= 1.0005 }
+
     /// The nearest color the screen has: the same lightness and hue, with less strength if need be.
     var srgb: SIMD3<Float> {
-        func fits(_ rgb: SIMD3<Double>) -> Bool { rgb.min() >= -0.0005 && rgb.max() <= 1.0005 }
         var (low, high) = (0.0, 1.0)
-        if !fits(linearRGB) {
+        if !isOnScreen {
             for _ in 0..<16 {
                 let middle = (low + high) / 2
-                if fits(Oklab(l: l, a: a * middle, b: b * middle).linearRGB) { low = middle } else { high = middle }
+                if Oklab(l: l, a: a * middle, b: b * middle).isOnScreen { low = middle } else { high = middle }
             }
         } else { low = 1 }
         let rgb = Oklab(l: l, a: a * low, b: b * low).linearRGB

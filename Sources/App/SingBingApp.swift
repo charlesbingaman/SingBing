@@ -8,6 +8,7 @@ import SwiftUI
 @main struct SingBingApp: App {
     @NSApplicationDelegateAdaptor private var delegate: Delegate
     @State private var launch = Launch()
+    init() { SelectedText.takeOwnColor() }
 
     var body: some Scene {
         Window("SingBing", id: "main") {
@@ -31,11 +32,12 @@ import SwiftUI
         Window("SingBing Help", id: Windows.help.rawValue) {
             if let app = launch.app { HelpWindow().environment(app).preferredColorScheme(.dark) }
         }
-        .defaultSize(width: 820, height: 620).defaultLaunchBehavior(.suppressed).commandsRemoved()
+        .windowStyle(.hiddenTitleBar).defaultSize(width: 940, height: 700).defaultLaunchBehavior(.suppressed).commandsRemoved()
 
         SwiftUI.Settings {
             if let app = launch.app { SettingsWindow().environment(app).preferredColorScheme(.dark) }
         }
+        .windowStyle(.hiddenTitleBar)
     }
 }
 
@@ -60,6 +62,7 @@ import SwiftUI
                 let root = URL.applicationSupportDirectory.appending(path: "SingBing", directoryHint: .isDirectory)
                 let storage = try Storage(root: root, neverInside: [])
                 app = try AppModel(storage: storage, folder: MusicFolder(storage: storage), isDemo: false)
+                app?.hints = .standard
             }
         } catch {
             AppModel.log.fault("Start: \(error, privacy: .private)")
@@ -84,17 +87,25 @@ struct DemoBookmarks: Bookmarking {
     /// The music goes on without the window, as in any player.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// A click on the Dock's symbol brings the main window back, also when only the mini player is open.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard let app, app.openWindow != nil else { return true }
+        app.showMain()
+        return false
+    }
+
     /// The Dock menu: the playing song and the three keys.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard let app else { return nil }
-        let menu = NSMenu()
+        let menu = NSMenu(), can = app.commandContext
+        menu.autoenablesItems = false
         if let track = app.player.current {
-            menu.addItem(withTitle: track.title, action: nil, keyEquivalent: "")
-            menu.addItem(withTitle: track.artist, action: nil, keyEquivalent: "")
+            for line in [track.title, track.artist] where !line.isEmpty { menu.addItem(withTitle: line, action: nil, keyEquivalent: "").isEnabled = false }
             menu.addItem(.separator())
         }
-        for (title, action) in [(app.player.isPlaying ? "Pause" : "Play", #selector(playPause)), ("Next Song", #selector(next)), ("Previous Song", #selector(previous))] {
-            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        for (title, action, command) in [(app.player.isPlaying ? "Pause" : "Play", #selector(playPause), AppCommand.playPause), ("Next Song", #selector(next), .next), ("Previous Song", #selector(previous), .previous)] {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            (item.target, item.isEnabled) = (self, can.isAvailable(command))
         }
         return menu
     }

@@ -48,6 +48,11 @@ final class FakeServer: URLProtocol, @unchecked Sendable {
     @Test func namesCannotChangeTheAddress() throws {
         let url = try NetworkGate.address(.lrclib, path: "/api/get", query: [("artist_name", "A&B=C+D #1?/../é\n"), ("x", "https://evil.test")])
         #expect(url.absoluteString == "https://lrclib.net/api/get?artist_name=A%26B%3DC%2BD%20%231%3F%2F..%2F%C3%A9%0A&x=https%3A%2F%2Fevil.test")
+        // An address from MusicKit is taken only if it leads to Apple's pictures.
+        #expect(ServiceRules(.appleMusic).allows(URL(string: "https://is4-ssl.mzstatic.com/image/thumb/a/1200x1200bb.jpg")!))
+        for bad in ["http://is1-ssl.mzstatic.com/a.jpg", "https://mzstatic.com.evil.test/a.jpg", "https://notmzstatic.com/a.jpg", "https://me@is1-ssl.mzstatic.com/a.jpg"] {
+            #expect(!ServiceRules(.appleMusic).allows(URL(string: bad)!), "\(bad)")
+        }
         for path in ["api", "//evil.test/a", "/a/../b", "/a?b=c", "@evil.test"] { #expect(throws: WebError.refused) { try NetworkGate.address(.lrclib, path: path, query: []) } }
     }
 
@@ -231,6 +236,6 @@ final class FakeBookmarks: Bookmarking {
         let data = try Data(contentsOf: root.appending(path: "Config/SingBing.entitlements"))
         let granted = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Bool])
         #expect(granted == ["com.apple.security.app-sandbox": true, "com.apple.security.files.user-selected.read-only": true,
-                            "com.apple.security.files.bookmarks.app-scope": true, "com.apple.security.network.client": true])
+                            "com.apple.security.files.bookmarks.app-scope": true, "com.apple.security.network.client": true, "com.apple.security.network.server": true])
     }
 }

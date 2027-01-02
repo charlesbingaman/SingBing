@@ -43,13 +43,20 @@ extension AppTests {
         try await first.library.setFavorite([songs[1].id], true)
         let list = try await first.library.createPlaylist(named: "Evening", with: [songs[0].id, others[2].id])
         let queue = first.player.queue
+        // In the songs of an artist, in another order, with the words open.
+        let artist = try #require(songs.first?.shownAlbumArtist)
+        first.open(.section(.artists)); first.open(.artist(artist))
+        (first.browser.sort, first.browser.isDescending, first.browser.albumSort) = (.year, true, .added)
+        (first.page, first.wordsTab) = (.nowPlaying, "lyrics")
         first.quit()
 
         let second = try start()
         try await Self.until("the queue") { second.player.current != nil }
         #expect(second.player.current?.id == songs[1].id)
-        #expect(second.player.queue.upNext.map(\.track) == [others[0].id, others[1].id])
-        #expect(second.player.queue.rest == queue.rest && second.player.queue.rest.count == songs.count - 2)
+        #expect(second.page == .nowPlaying && second.wordsTab == "lyrics" && second.browser.path == [.section(.artists), .artist(artist)])
+        #expect(second.browser.sort == .year && second.browser.isDescending && second.browser.albumSort == .added)
+        #expect(second.player.queue.upNext.map(\.track) == [others[0].id] && second.player.queue.rest.last?.track == others[1].id)
+        #expect(second.player.queue.rest == queue.rest && second.player.queue.rest.count == songs.count - 1)
         #expect(second.player.queue.source == source && second.player.queue.repeatMode == .all)
         #expect(!second.player.isPlaying && abs(second.player.position - 42) < 0.5, "\(second.player.position)")
         #expect(second.player.volume.isMuted && second.player.volume.percent == 30)
@@ -66,5 +73,15 @@ extension AppTests {
         let fourth = try start()
         try await Self.until("the queue again") { fourth.player.current != nil }
         #expect(fourth.player.current?.id == songs[1].id)
+
+        // A place that is gone gives way to the one before it, and a chosen page wins.
+        fourth.open(.playlist(list.id))
+        fourth.settings.choices.start = .library
+        try await Self.until("the list") { fourth.browser.openPlaylist != nil }
+        _ = try await fourth.library.delete(list.id)
+        fourth.quit()
+        let fifth = try start()
+        #expect(fifth.page == .library)
+        try await Self.until("another place") { fifth.browser.openPlaylist == nil && !fifth.browser.path.contains(.playlist(list.id)) }
     }
 }

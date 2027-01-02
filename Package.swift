@@ -4,7 +4,7 @@ import PackageDescription
 // The app and its modules. No outside dependencies. Modules may depend on Shared, never on each other:
 // the app puts them together.
 // "AppSecurity", because a module called Security would hide Apple's framework.
-let all = ["MusicLibrary", "Playback", "Analysis", "AppSecurity", "SongInfo", "LivingColor", "Commands"]
+let all = ["MusicLibrary", "Playback", "Analysis", "AppSecurity", "SongInfo", "SongParts", "LivingColor", "Commands", "Link"]
 // ./test.sh Playback builds Shared and Playback only, so unfinished work in another module doesn't stop it.
 let modules = Context.environment["SINGBING_ONLY"].map { only in all.filter { $0 == only } } ?? all
 let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]

@@ -8,7 +8,7 @@ struct NewPlaylistPanel: View {
     let songs: [TrackID]
     @Environment(AppModel.self) private var app
     var body: some View {
-        NamePanel(title: "New Playlist", detail: songs.isEmpty ? "It starts empty." : songs.count == 1 ? "It starts with “\(app.index[songs[0]]?.title ?? "1 song")”." : "It starts with \(songs.count.formatted()) songs.",
+        NamePanel(title: "New playlist", detail: songs.isEmpty ? "It starts empty. Songs you own can be added from anywhere." : songs.count == 1 ? "It starts with “\(app.index[songs[0]]?.title ?? "1 song")”." : "It starts with \(songs.count.formatted()) songs.",
                   button: "Create") { app.createPlaylist(named: $0, with: songs) }
     }
 }
@@ -17,9 +17,9 @@ struct RenamePanel: View {
     let list: Playlist
     @Environment(AppModel.self) private var app
     var body: some View {
-        NamePanel(title: "Rename Playlist", detail: nil, button: "Rename", name: list.name) { name in
+        NamePanel(title: "Rename playlist", detail: nil, button: "Rename", name: list.name) { name in
             guard name != list.name else { return }
-            app.changePlaylist { [id = list.id] in try await $0.rename(id, to: name) }
+            app.changePlaylist("Rename Playlist", says: "Renamed to \(name)") { [id = list.id] in try await $0.rename(id, to: name) }
         }
     }
 }
@@ -32,20 +32,17 @@ private struct NamePanel: View {
     @State var name = ""
     let use: (String) -> Void
     @Environment(AppModel.self) private var app
-    @Environment(\.scheme) private var scheme
     @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
             Text(title).font(DS.Font.heading).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
             TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(DS.Ink.tertiary))
-                .textFieldStyle(.plain).font(DS.Font.body).foregroundStyle(DS.Ink.primary).tint(scheme.accentColor)
-                .focused($isFocused).onSubmit(finish)
-                .padding(.horizontal, DS.Space.n).frame(height: DS.Size.touch).background(RoundedRectangle(DS.Radius.row).fill(DS.Ink.fill))
+                .focused($isFocused).onSubmit(finish).ownField($name, focus: $isFocused)
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(2) }
             HStack {
                 Spacer()
-                ActionButton(title: "Cancel") { withAnimation(DS.Motion.move) { app.panel = nil } }
+                ActionButton(title: "Cancel", isQuiet: true) { withAnimation(DS.Motion.calm()) { app.panel = nil } }
                 ActionButton(title: button, isMain: true, action: finish).disabled(trimmed.isEmpty)
             }
         }
@@ -62,7 +59,7 @@ private struct NamePanel: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func finish() {
         guard !trimmed.isEmpty else { return }
-        withAnimation(DS.Motion.move) { app.panel = nil }
+        withAnimation(DS.Motion.calm()) { app.panel = nil }
         use(trimmed)
     }
 }
@@ -73,22 +70,22 @@ struct AddToPlaylistPanel: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let lists = app.browser.playlists
+        let lists = app.browser.playlists.filter { !$0.isAppleMusic }.sorted { $0.changed > $1.changed }
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            PanelHead(title: songs.count == 1 ? "Add Song to" : "Add \(songs.count.formatted()) Songs to").padding(.leading, DS.Space.m)
-            PanelRow(title: "New Playlist…", detail: "") { app.panel = .newPlaylist(songs) } front: { SymbolTile(symbol: "plus", isLit: true) } end: { EmptyView() }
+            PanelHead(title: songs.count == 1 ? "Add song to" : "Add \(songs.count.formatted()) songs to").padding(.leading, DS.Space.m)
+            PanelRow(title: "New playlist…", detail: "") { app.startPlaylist(with: songs) } front: { SymbolTile(symbol: "plus", isLit: true) } end: { EmptyView() }
             if !lists.isEmpty {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(lists) { list in
                             PanelRow(title: list.name, detail: "\(list.trackCount.formatted()) song\(list.trackCount == 1 ? "" : "s")") {
-                                withAnimation(DS.Motion.move) { app.panel = nil }
+                                withAnimation(DS.Motion.calm()) { app.panel = nil }
                                 app.add(songs, to: list)
                             } front: { CoverArt(cover: list.covers.first, name: list.name, size: .row) } end: { EmptyView() }
                         }
                     }
                 }
-                .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+                .ownScrollBar(outset: DS.Space.m).scrollBounceBehavior(.basedOnSize)
                 .frame(height: min(Double(lists.count) * DS.Size.row, PanelSize.list))
             }
         }
