@@ -315,7 +315,7 @@ struct NoticeView: View {
         let way = isStill ? AnyTransition.opacity : .move(edge: isSmall ? .top : .bottom).combined(with: .opacity)
         ZStack(alignment: .bottom) {
             if let notice {
-                NoticeLook(text: notice.text, isProblem: notice.isProblem, isSmall: isSmall, action: notice.action.map { action in (action.title, { app.pressNotice() }) },
+                NoticeLook(text: notice.text, isProblem: notice.isProblem, isSmall: isSmall, action: notice.action.map { action in (action.title, { app.pressNotice() }) }, more: isSmall ? nil : notice.more.map { more in (more.title, { app.pressNotice(\.more) }) },
                            close: notice.isProblem ? { app.dismissNotice() } : nil)
                     .id(notice.id).transition(way)
             }
@@ -329,6 +329,7 @@ struct NoticeLook: View {
     let text: String
     var isProblem = false, isSmall = false
     var action: (title: String, run: () -> Void)?
+    var more: (title: String, run: () -> Void)?
     var close: (() -> Void)?
     @Environment(\.scheme) private var scheme
     var body: some View {
@@ -344,9 +345,13 @@ struct NoticeLook: View {
                 Button(action: action.run) { Text(action.title).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(scheme.accentColor).fixedSize().padding(.horizontal, DS.Space.m).frame(height: height - 8) }
                     .buttonStyle(PressStyle(shape: .capsule, reach: .reach(from: height - 8))).padding(.trailing, close == nil ? -DS.Space.m : 0)
             }
+            if let more {
+                Button(action: more.run) { Text(more.title).font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).fixedSize().padding(.horizontal, DS.Space.m).frame(height: height - 8) }
+                    .buttonStyle(PressStyle(shape: .capsule, reach: .reach(from: height - 8))).padding(.leading, action == nil ? 0 : -DS.Space.m)
+            }
             if let close {
                 Button(action: close) { Image(systemName: "xmark").font(DS.Font.small).foregroundStyle(DS.Ink.secondary).frame(width: height - 8, height: height - 8) }
-                    .buttonStyle(PressStyle(shape: .circle, reach: closeReach(beside: action != nil))).accessibilityLabel("Close").padding(.leading, action == nil ? 0 : -DS.Space.s).padding(.trailing, -DS.Space.m)
+                    .buttonStyle(PressStyle(shape: .circle, reach: closeReach(beside: action != nil || more != nil))).accessibilityLabel("Close").padding(.leading, action == nil && more == nil ? 0 : -DS.Space.s).padding(.trailing, -DS.Space.m)
             }
         }
         .padding(.horizontal, isSmall ? DS.Space.n : 20).frame(minHeight: height).fixedSize(horizontal: false, vertical: true)

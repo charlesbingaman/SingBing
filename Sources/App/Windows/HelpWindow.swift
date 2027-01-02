@@ -5,6 +5,7 @@ import SwiftUI
 struct HelpWindow: View {
     /// What `helpTopic` holds for the list of all keys, instead of the id of a topic.
     static let allKeys = "allKeys"
+    static let errorLog = "errorLog"
 
     @Environment(AppModel.self) private var app
     /// Kept in the user defaults, so that a command can choose what the window opens with.
@@ -22,9 +23,11 @@ struct HelpWindow: View {
     }
     /// The chosen page if the search still shows it, otherwise the first that it found.
     private var shown: String {
-        if topics.contains(where: { $0.id == chosen }) || chosen == Self.allKeys && !commands.isEmpty { return chosen }
+        if topics.contains(where: { $0.id == chosen }) || chosen == Self.errorLog && hasLog || chosen == Self.allKeys && !commands.isEmpty { return chosen }
         return topics.first?.id ?? Self.allKeys
     }
+
+    private var hasLog: Bool { typed.isEmpty || [AppCommand.errorLog.title, AppCommand.errorLog.searchWords].contains { $0.localizedStandardContains(typed) } }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -45,6 +48,7 @@ struct HelpWindow: View {
         var all: [(title: String?, items: [SideItem<String>])] = []
         if !topics.isEmpty { all.append(("Manual", topics.map { SideItem(id: $0.id, title: $0.title, symbol: $0.symbol) })) }
         if !commands.isEmpty { all.append(("Keyboard", [SideItem(id: Self.allKeys, title: "All Keyboard Shortcuts", symbol: "command")])) }
+        if hasLog { all.append(("Support", [SideItem(id: Self.errorLog, title: "Error Log", symbol: "stethoscope")])) }
         return all
     }
 
@@ -56,6 +60,8 @@ struct HelpWindow: View {
                 ActionButton(title: "Clear search") { text = ""; isTyping = true }.padding(.top, DS.Space.xs)
             }
             .multilineTextAlignment(.center).padding(DS.Space.xl)
+        } else if shown == Self.errorLog {
+            ErrorLogPage(log: app.errors)
         } else if let topic = topics.first(where: { $0.id == shown }) {
             TopicPage(topic: topic).id(topic.id)
         } else {
@@ -79,6 +85,36 @@ private struct TopicPage: View {
             }
             .textSelection(.enabled).frame(maxWidth: WindowSize.text, alignment: .leading).padding(.horizontal, DS.Space.n)
             if !topic.commands.isEmpty { WindowCard { ForEach(topic.commands) { CommandRow(command: $0) } } }
+        }
+    }
+}
+
+private struct ErrorLogPage: View {
+    let log: ErrorLog
+    var body: some View {
+        WindowPage(title: "Error log") {
+            HStack(spacing: DS.Space.s) {
+                ActionButton(title: "Copy All", symbol: "doc.on.doc", isMain: true, done: "Copied") { log.copy() }.disabled(log.entries.isEmpty)
+                ActionButton(title: "Clear", isQuiet: true) { log.clear() }.disabled(log.entries.isEmpty)
+            }.padding(.horizontal, DS.Space.n)
+            if log.entries.isEmpty {
+                Text("Nothing has gone wrong.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary).padding(.horizontal, DS.Space.n)
+            } else {
+                WindowCard {
+                    ForEach(log.entries) { one in
+                        VStack(alignment: .leading, spacing: DS.Space.xs) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(one.title.prefix(1).uppercased() + one.title.dropFirst()).font(DS.Font.strong).foregroundStyle(DS.Ink.primary)
+                                if one.count > 1 { Text("\(one.count) times").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary) }
+                                Spacer(minLength: DS.Space.s)
+                                Text(one.date, format: .dateTime.day().month().hour().minute()).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
+                            }
+                            Text(one.details).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }.padding(.horizontal, DS.Space.n).padding(.vertical, DS.Space.s)
+                    }
+                }
+            }
+            Text("The log stays on this Mac, and nothing is sent anywhere. It doesn't hold the names of your songs.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, DS.Space.n)
         }
     }
 }
@@ -116,6 +152,7 @@ private extension Manual.Topic {
         case "strip": "rectangle.bottomthird.inset.filled"
         case "window": "pip"
         case "keys": "keyboard"
+        case "problems": "lifepreserver"
         default: "book"
         }
     }

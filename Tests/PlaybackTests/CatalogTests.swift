@@ -1,4 +1,5 @@
 import Foundation
+import enum MusicKit.MusicTokenRequestError
 import Shared
 import Testing
 @testable import Playback
@@ -25,13 +26,16 @@ import Testing
         if let fault { throw fault }
         return missing.contains(track.title) ? nil : CatalogSong(id: track.title, title: track.title, artist: track.artist, album: track.album, seconds: 100)
     }
+    /// Thrown one after the other by loading, and by starting.
+    var loadFaults: [any Error] = [], playFaults: [any Error] = []
     func load(_ song: CatalogSong, at seconds: Double) async throws -> String {
         told.append("load \(song.id) at \(Int(seconds))")
+        if !loadFaults.isEmpty { throw loadFaults.removeFirst() }
         (heard, self.seconds) = (song.id, seconds)
         return song.id
     }
     func follow(with song: CatalogSong?) async throws -> String? { told.append("then \(song?.id ?? "-")"); return song?.id }
-    func play() async throws { told.append("play"); isPlaying = true }
+    func play() async throws { told.append("play"); if !playFaults.isEmpty { throw playFaults.removeFirst() }; isPlaying = true }
     func pause() { told.append("pause"); isPlaying = false }
     func seek(to seconds: Double) { self.seconds = seconds }
     func stop() { (isPlaying, heard) = (false, nil) }
@@ -46,7 +50,7 @@ import Testing
     let player: CatalogPlayer
 
     init() {
-        player = CatalogPlayer(engine: apple, patience: .milliseconds(30)) { sound in
+        player = CatalogPlayer(engine: apple, patience: .milliseconds(30), retries: [.milliseconds(5), .milliseconds(5)]) { sound in
             var track = Track(path: sound.url.path, title: sound.url.lastPathComponent)
             track.artist = "The Inventions"
             return track
@@ -153,6 +157,69 @@ import Testing
         await player.start(sound(1, "One"), at: 0, playing: true)
         await player.settled()
         #expect(await events(1) == [.refused(1, .noSubscription)])
+    }
+
+    private static let six = NSError(domain: "MPMusicPlayerControllerErrorDomain", code: 6, userInfo: [NSDebugDescriptionErrorKey: "Failed to prepare to play"])
+
+    @Test func aShortProblemIsTriedAgain() async {
+        var told: [CatalogFailure] = []
+        player.onFailure = { told.append($0) }
+        apple.loadFaults = [Self.six]
+        await player.start(sound(1, "One"), at: 7, playing: true)
+        await player.settled()
+        #expect(apple.told == ["load One at 7", "load One at 7", "play"] && apple.isPlaying)
+        #expect(told.map(\.triesAgain) == [true] && told[0].step == .loading && told[0].fault == .notStarted)
+        #expect(told[0].details == "MPMusicPlayerControllerErrorDomain 6: Failed to prepare to play")
+    }
+
+    @Test func itGivesUpAfterThreeTries() async {
+        var told: [CatalogFailure] = []
+        player.onFailure = { told.append($0) }
+        apple.playFaults = [Self.six, Self.six, Self.six]
+        await player.start(sound(1, "One"), at: 0, playing: true)
+        await player.settled()
+        #expect(apple.told == ["load One at 0", "play", "load One at 0", "play", "load One at 0", "play"])
+        #expect(told.map(\.triesAgain) == [true, true, false] && told.allSatisfy { $0.step == .starting })
+        #expect(await events(1) == [.failed(1, CatalogFault.notStarted.words)])
+    }
+
+    /// What was pressed while it waits for the next try still counts.
+    @Test func ordersCountBetweenTries() async {
+        let slow = CatalogPlayer(engine: apple, retries: [.milliseconds(60)]) { Track(path: $0.url.path, title: $0.url.lastPathComponent) }
+        apple.loadFaults = [Self.six]
+        await slow.start(sound(1, "One"), at: 0, playing: true)
+        for _ in 0..<500 where apple.told.isEmpty { await Task.yield() }
+        await slow.seek(to: 30)
+        await slow.pause()
+        await slow.settled()
+        #expect(apple.told == ["load One at 0", "load One at 30"] && !apple.isPlaying)
+        apple.loadFaults = [Self.six]
+        await slow.start(sound(2, "Two"), at: 0, playing: true)
+        for _ in 0..<500 where apple.told.count < 3 { await Task.yield() }
+        await slow.start(sound(3, "Three"), at: 0, playing: true)
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(apple.told.suffix(3) == ["load Two at 0", "load Three at 0", "play"])
+    }
+
+    @Test func aLostSongIsLoadedAgainAfterAPause() async {
+        await player.start(sound(1, "One"), at: 40, playing: true)
+        await player.settled()
+        await player.lineUp(sound(2, "Two"))
+        await player.settled()
+        await player.pause()
+        (apple.playFaults, apple.told) = ([Self.six], [])
+        await player.play()
+        await player.settled()
+        #expect(apple.told == ["play", "load One at 40", "play", "then Two"] && apple.isPlaying)
+    }
+
+    @Test func errorsInPlainWords() {
+        func fault(_ domain: String, _ code: Int, _ inner: NSError? = nil) -> CatalogFault { CatalogFault(NSError(domain: domain, code: code, userInfo: inner.map { [NSUnderlyingErrorKey: $0] } ?? [:])) }
+        #expect(fault("MPErrorDomain", 1) == .notAllowed && fault("MPErrorDomain", 2) == .noSubscription && fault("MPErrorDomain", 3) == .offline)
+        #expect(fault("MPErrorDomain", 4) == .notFound && fault("MPErrorDomain", 7) == .noAnswer && fault("Other", 1) == .notStarted)
+        #expect(fault("MPMusicPlayerControllerErrorDomain", 6, NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)) == .offline)
+        #expect(CatalogFault(MusicTokenRequestError.userNotSignedIn) == .signedOut && CatalogFault(MusicTokenRequestError.developerTokenRequestFailed) == .busy)
+        #expect(!CatalogFault.noSubscription.isShort && !CatalogFault.notFound.isShort && CatalogFault.busy.isShort)
     }
 
     @Test func theNewestSongWins() async {

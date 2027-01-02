@@ -54,11 +54,15 @@ import Shared
     private let patience: Duration
     /// How long Apple may take to begin a song.
     private let limit: Duration
+    /// The waits before the next tries, when what went wrong is often over soon.
+    private let retries: [Duration]
+    /// Told of every try that failed, for the error log.
+    public var onFailure: (@MainActor (CatalogFailure) -> Void)?
 
     /// - Parameter track: the song behind a sound, for its title, artist, album and length.
-    public init(engine: any CatalogEngine, patience: Duration = .milliseconds(600), limit: Duration = .seconds(20), track: @escaping (Sound) -> Track?) {
+    public init(engine: any CatalogEngine, patience: Duration = .milliseconds(600), limit: Duration = .seconds(20), retries: [Duration] = [.milliseconds(500), .milliseconds(1500)], track: @escaping (Sound) -> Track?) {
         (events, report) = AsyncStream.makeStream()
-        (self.patience, self.limit) = (patience, limit)
+        (self.patience, self.limit, self.retries) = (patience, limit, retries)
         (self.engine, self.track) = (engine, track)
         engine.onChange = { [weak self] in self?.changed() }
     }
@@ -78,27 +82,48 @@ import Shared
         starter = Task { await begin(sound, mine) }
     }
 
-    private func begin(_ sound: Sound, _ mine: Int) async {
+    /// - Parameter tries: how often it was tried already.
+    private func begin(_ sound: Sound, _ mine: Int, tries: Int = 0) async {
         let watch = Task { [limit] in
             repeat { do { try await Task.sleep(for: limit) } catch { return } } while engine.isAsking
-            if turn == mine { giveUp(sound, CatalogFault.noAnswer) }
+            if turn == mine { giveUp(sound, CatalogFault.noAnswer, .loading) }
         }
         defer { watch.cancel() }
-        do {
-            guard let track = track(sound) else { throw CatalogFault.unknown }
-            guard let song = try await engine.find(track) else { throw CatalogFault.notFound }
-            guard turn == mine else { return }
-            let place = startsAt ?? 0
-            let name = try await engine.load(song, at: place)
-            guard turn == mine else { return }
-            current = Loaded(sound: sound, song: song, name: name)
-            // Somebody moved on in the song while it was loading.
-            if let startsAt, startsAt != place { engine.seek(to: startsAt) }
-            startsAt = nil
-            if wanted != nil { lineUp() }
-            if wantsToPlay { try await playNow(mine) }
-            if turn == mine { changed() }
-        } catch { if turn == mine { giveUp(sound, error) } }
+        var tries = tries, step = CatalogFailure.Step.finding
+        while turn == mine {
+            do {
+                step = .finding
+                guard let track = track(sound) else { throw CatalogFault.unknown }
+                guard let song = try await engine.find(track) else { throw CatalogFault.notFound }
+                guard turn == mine else { return }
+                step = .loading
+                let place = startsAt ?? 0
+                let name = try await engine.load(song, at: place)
+                guard turn == mine else { return }
+                current = Loaded(sound: sound, song: song, name: name)
+                // Somebody moved on in the song while it was loading.
+                if let startsAt, startsAt != place { engine.seek(to: startsAt) }
+                let begun = startsAt ?? place
+                startsAt = nil
+                step = .starting
+                if wantsToPlay {
+                    do { try await playNow(mine) } catch {
+                        if turn == mine { (current, next, startsAt) = (nil, nil, begun) }
+                        throw error
+                    }
+                }
+                guard turn == mine else { return }
+                if wanted != nil { lineUp() }
+                return changed()
+            } catch {
+                guard turn == mine else { return }
+                guard CatalogFault(error).isShort, tries < retries.count else { return giveUp(sound, error, step) }
+                onFailure?(CatalogFailure(error, step, triesAgain: true))
+                engine.stop()
+                try? await Task.sleep(for: retries[tries])
+                tries += 1
+            }
+        }
     }
 
     private func playNow(_ mine: Int) async throws {
@@ -107,13 +132,14 @@ import Shared
         if turn == mine, !wantsToPlay { engine.pause() }
     }
 
-    private func giveUp(_ sound: Sound, _ error: any Error) {
+    private func giveUp(_ sound: Sound, _ error: any Error, _ step: CatalogFailure.Step) {
+        let failure = CatalogFailure(error, step, triesAgain: false)
         turn += 1
         forgetDoubt()
         (current, next, wanted, wantsToPlay, hasPlayed, startsAt) = (nil, nil, nil, false, false, nil)
         engine.stop()
-        let fault = CatalogFault(error)
-        report.yield(fault?.isForAll == true ? .refused(sound.item, fault!) : .failed(sound.item, fault?.words ?? "Apple Music couldn't play this song: " + error.localizedDescription))
+        onFailure?(failure)
+        report.yield(failure.fault.isForAll ? .refused(sound.item, failure.fault) : .failed(sound.item, failure.fault.words))
     }
 
     public func lineUp(_ sound: Sound?) async {
@@ -134,7 +160,7 @@ import Shared
                 guard turn == mine, wanted == sound, current != nil else { return }
                 let name = try await engine.follow(with: song)
                 if turn == mine, current != nil, let sound, let song, let name { next = Loaded(sound: sound, song: song, name: name) }
-            } catch {}
+            } catch { if turn == mine { onFailure?(CatalogFailure(error, .following, triesAgain: false)) } }
             // Worth another try when somebody asks again.
             if turn == mine, wanted == sound, next == nil { wanted = nil }
         }
@@ -161,7 +187,18 @@ import Shared
             try await playNow(mine)
             // It may run already, with nothing more to tell.
             if turn == mine, wantsToPlay, engine.isPlaying { tellClock() }
-        } catch { if turn == mine { giveUp(current.sound, error) } }
+        } catch {
+            guard turn == mine else { return }
+            guard CatalogFault(error).isShort, let first = retries.first else { return giveUp(current.sound, error, .starting) }
+            // After a long pause Apple's player may have let go of the song. It is loaded again, at the same place.
+            onFailure?(CatalogFailure(error, .starting, triesAgain: true))
+            (startsAt, self.current, next) = (clock.seconds(), nil, nil)
+            engine.stop()
+            starter = Task {
+                try? await Task.sleep(for: first)
+                if turn == mine { await begin(current.sound, mine, tries: 1) }
+            }
+        }
     }
 
     public func pause() async {
@@ -261,27 +298,5 @@ import Shared
         guard let current else { return }
         clock = SongClock(item: current.sound.item, seconds: max(0, engine.seconds), isRunning: wantsToPlay && engine.isPlaying)
         report.yield(.clock(clock))
-    }
-}
-
-public enum CatalogFault: Error, Equatable {
-    case unknown, notFound, notAllowed, noSubscription, unreadable, offline, noAnswer
-    /// Nil if only the error itself can say what is wrong.
-    init?(_ error: any Error) {
-        if let known = error as? CatalogFault { self = known; return }
-        switch CatalogTrouble(error) { case .offline: self = .offline; case .notAllowed: self = .notAllowed; case .notFound: self = .notFound; case .noAnswer: return nil }
-    }
-    /// Every other song of Apple Music would fail in the same way.
-    public var isForAll: Bool { switch self { case .notAllowed, .noSubscription, .offline: true; case .unknown, .notFound, .unreadable, .noAnswer: false } }
-    public var words: String {
-        switch self {
-        case .unknown: "The song isn't in the library any more."
-        case .notFound: "Apple Music doesn't have this song any more."
-        case .notAllowed: "SingBing may not use Apple Music. You can allow it in System Settings, under Privacy & Security, Media & Apple Music."
-        case .unreadable: "Apple Music didn't give the songs of a playlist."
-        case .offline: "Apple Music needs the internet."
-        case .noAnswer: "Apple Music did not answer."
-        case .noSubscription: "This song needs an Apple Music subscription."
-        }
     }
 }

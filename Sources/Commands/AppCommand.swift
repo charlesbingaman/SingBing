@@ -24,7 +24,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case sleep15, sleep30, sleep60, sleepOff
     case favorite, addToPlaylist, goToAlbum, goToArtist
     case miniPlayer
-    case help, allShortcuts
+    case help, allShortcuts, errorLog
 
     public var id: String { rawValue }
     public var title: String { info.title }
@@ -118,6 +118,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .miniPlayer: Info("Mini Player", .window, .init("m", [.command, .shift]), "small compact little window", "Opens or closes a small player that floats above the other windows.")
         case .help: Info("SingBing Help", .help, .init("/", [.command, .option]), "manual guide how instructions support", "Opens the manual, which can be searched.")
         case .allShortcuts: Info("All Keyboard Shortcuts", .help, .init("/", .command), "keys hotkeys list cheat sheet", "Shows every command with its key.")
+        case .errorLog: Info("Error Log", .help, nil, "problem report details copy support diagnostics failed bug", "Shows what went wrong lately, to read or copy.")
         }
     }
 }
@@ -135,7 +136,7 @@ extension AppCommand {
         case .settings, .trackpadClicks, .chooseFolder, .rescan, .undoQueue, .redoQueue, .clearUpNext,
              .playPause, .next, .previous, .back10, .forward10, .playAlbumAgain, .volumeUp, .volumeDown, .mute,
              .shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced, .repeatOff, .repeatAll, .repeatOne,
-             .stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff, .favorite, .miniPlayer, .help: false
+             .stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff, .favorite, .miniPlayer, .help, .errorLog: false
         }
     }
 }

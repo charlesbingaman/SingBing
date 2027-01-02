@@ -1,13 +1,15 @@
 import Foundation
 import MusicLibrary
 
-/// A short line at the bottom of the window, with at most one thing to do about it.
+/// A short line at the bottom of the window, with at most one thing to do about it. A problem can also be looked into.
 struct Notice: Equatable, Identifiable {
     struct Action { let title: String; let run: @MainActor () -> Void }
     /// A new number each time, so that the same words said twice are two notices.
     let id: Int
     let text: String
     var action: Action?
+    /// For a problem: where more can be read about it.
+    var more: Action?
     /// Something went wrong. It gets the warning sign.
     var isProblem = false
     static func == (a: Notice, b: Notice) -> Bool { a.id == b.id && a.text == b.text }

@@ -112,5 +112,9 @@ public enum Manual {
             "Every command can have a key, and you can change the keys in Settings under Shortcuts. While you type in a field, plain keys such as Space write text and don't control the music.",
             "On a trackpad you feel a small tap where a control reaches a stop or its end, and one for every five seconds while you move through a song. You can switch the taps off in Settings under General.",
         ], commands: [.allShortcuts, .help, .trackpadClicks]),
+        Topic(id: "problems", title: "When something goes wrong", paragraphs: [
+            "If a song from Apple Music doesn't start, SingBing tries twice more by itself. If that doesn't help, it says why, and the queue stays as it is. Choose Try again when you want another go.",
+            "The error log in the Help menu keeps what went wrong on this Mac, without the names of your songs. Nothing is sent anywhere. You can copy it to show it to someone.",
+        ], commands: [.errorLog]),
     ]
 }

@@ -170,6 +170,7 @@ extension AppCommand {
         case .miniPlayer: "pip"
         case .help: "questionmark"
         case .allShortcuts: "keyboard"
+        case .errorLog: "stethoscope"
         }
     }
 }

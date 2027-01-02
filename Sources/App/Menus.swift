@@ -39,7 +39,7 @@ struct AppMenus: SwiftUI.Commands {
             MenuItems(app: app, groups: [[.favorite, .addToPlaylist], [.goToAlbum, .goToArtist], [.rescan, .chooseFolder]])
         }
         CommandGroup(before: .windowArrangement) { MenuItems(app: app, groups: [[.miniPlayer]]) }
-        CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts]]) }
+        CommandGroup(replacing: .help) { MenuItems(app: app, groups: [[.help, .allShortcuts], [.errorLog]]) }
     }
 }
 

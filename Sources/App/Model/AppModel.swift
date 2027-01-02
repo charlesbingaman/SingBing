@@ -126,6 +126,7 @@ import UniformTypeIdentifiers
 
     /// The Mac's volume, which the roller turns while an Apple Music song plays. Nil in demos and tests.
     private let macVolume: MacVolume?
+    let errors: ErrorLog
 
     init(storage: Storage, folder: MusicFolder, isDemo: Bool, measurer: SongMeasuring? = nil, pretend: (any CatalogSearching & CatalogEngine)? = nil, splitting: (@Sendable () throws -> any PartsSplitting)? = nil) throws {
         macVolume = isDemo ? nil : MacVolume()
@@ -146,7 +147,11 @@ import UniformTypeIdentifiers
         stage = SongStage(shop: shop, storage: storage)
         sung = SungText(storage: storage)
         takesApart = !isDemo || splitting != nil
-        player = Player(source: folder, storage: storage, files: FilePlayer(parts: shop.core, equalizer: equalizer.control.core), protected: engine.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        let errors = ErrorLog(storage)
+        self.errors = errors
+        let streams = engine.map { CatalogPlayer(engine: $0) { $0.track } }
+        streams?.onFailure = { [errors] in errors.add($0) }
+        player = Player(source: folder, storage: storage, files: FilePlayer(parts: shop.core, equalizer: equalizer.control.core), protected: streams, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         sung.place = { [player] in player.position }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
@@ -496,11 +501,11 @@ import UniformTypeIdentifiers
     /// - Parameters:
     ///   - seconds: how long it stays. Nil for 6.
     ///   - action: a button in the notice.
-    func say(_ text: String, isProblem: Bool = false, seconds: Double? = nil, action: Notice.Action? = nil) {
+    func say(_ text: String, isProblem: Bool = false, seconds: Double? = nil, action: Notice.Action? = nil, more: Notice.Action? = nil) {
         notices += 1
         // One sentence stands without a full stop, like a title. Two need it between them.
         let text = text.hasSuffix(".") && !text.dropLast().contains(#/[.?!]\s/#) ? String(text.dropLast()) : text
-        passing = Notice(id: notices, text: text, action: action, isProblem: isProblem)
+        passing = Notice(id: notices, text: text, action: action, more: more, isProblem: isProblem)
         announce(text)
         noticeTask?.cancel()
         let seconds = seconds ?? 6
@@ -529,8 +534,8 @@ import UniformTypeIdentifiers
         undoNotice = passing?.id
     }
     /// For the button in the notice.
-    func pressNotice() {
-        guard let action = notice?.action else { return }
+    func pressNotice(_ which: KeyPath<Notice, Notice.Action?> = \.action) {
+        guard let action = notice?[keyPath: which] else { return }
         passing = nil
         action.run()
     }
@@ -539,6 +544,9 @@ import UniformTypeIdentifiers
     /// One notice in plain words for songs that couldn't be played, however many there are in a row.
     private func tell(_ problem: Player.Problem) async {
         let track = index[problem.track]
+        // What Apple's player says is there already, with all of its details.
+        if track?.access == .open { errors.add("Playing a file", problem.reason) }
+        let details = Notice.Action(title: "Details") { [weak self] in self?.perform(.errorLog) }
         // A file that can't be found may mean that its disk is gone.
         if track?.access == .open { await lookAtFolder() }
         // By now there may be a newer one, or another song plays.
@@ -546,16 +554,22 @@ import UniformTypeIdentifiers
         if let fault = problem.fault {
             let allow = fault == .notAllowed ? Notice.Action(title: "Open settings") { [weak self] in self?.apple.openPrivacySettings() } : nil
             let again = problem.hasStopped ? Notice.Action(title: "Try again") { [weak self] in self?.player.play() } : nil
-            let why = switch fault { case .notAllowed: "SingBing may not use Apple Music."; case .noSubscription: "Apple Music songs need a subscription."; default: fault.words }
-            return say(why + (problem.hasStopped ? "" : " Playing the next song on this Mac."), isProblem: true, action: allow ?? again)
+            let why: String = switch fault { case .notAllowed: "SingBing may not use Apple Music."; case .noSubscription: "Apple Music songs need a subscription."; default: fault.words }
+            return say(why + (problem.hasStopped ? "" : " Playing the next song on this Mac."), isProblem: true, seconds: Self.problemTime, action: allow ?? again, more: details)
         }
         let isAway = if case .away = folderStatus { track?.access == .open } else { false }
         let what = problem.hasStopped && problem.count == 1 ? "\(track?.title ?? "This song") couldn't be played."
             : problem.hasStopped ? "The music stopped, because \(problem.count) songs in a row couldn't be played."
             : problem.count == 1 ? "\(track?.title ?? "A song") was skipped." : "\(problem.count) songs were skipped."
-        say(what + " " + (isAway ? "Your music folder is away." : problem.reason), isProblem: true,
-            action: !problem.hasStopped ? nil : .init(title: "Try again") { [weak self] in if isAway { self?.tryFolderAgain() } else { self?.player.play() } })
+        say(what + " " + (isAway ? "Your music folder is away." : problem.reason), isProblem: true, seconds: Self.problemTime,
+            action: problem.hasStopped ? .init(title: "Try again") { [weak self] in if isAway { self?.tryFolderAgain() } else { self?.player.play() } }
+                : track.map { track in .init(title: "Try again") { [weak self] in self?.playNow(track) } }, more: details)
     }
+
+    /// A problem has more to read and two buttons.
+    private static let problemTime = 12.0
+    /// Plays this song at once, and then the rest of the queue as it was.
+    private func playNow(_ track: Track) { change(playing: true) { queue, place in queue.playNext([track], position: place); _ = queue.next() } }
 
     // MARK: Volume
 

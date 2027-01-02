@@ -155,6 +155,7 @@ extension AppModel {
         case .goToArtist: if let track = player.current { if now.artistIsHere { open(.artist(track.shownAlbumArtist)) } else if now.hasArtistPage { apple.openArtist(of: track) } }
         case .miniPlayer: if isMini { closeMini?() } else { openWindow?(.mini) }
         case .help: openWindow?(.help)
+        case .errorLog: UserDefaults.standard.set(HelpWindow.errorLog, forKey: "helpTopic"); openWindow?(.help)
         case .allShortcuts: if panel == .shortcuts { closePanel() } else { show(.shortcuts) }
         }
     }
