@@ -10,7 +10,8 @@ if [ "${1:-}" = App ]; then
     # The app needs every module. SINGBING_PICTURES=<folder> also draws its pages to images.
     shift
     folder=app-tests
-    set -- --filter AppTests "$@"
+    # ./test.sh App --filter AppleTests runs only those.
+    [ $# -gt 0 ] || set -- --filter AppTests
 elif [ $# -gt 0 ]; then
     [ -d "Sources/$1" ] || { echo "No module called $1"; exit 1; }
     export SINGBING_ONLY=$1

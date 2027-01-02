@@ -332,6 +332,12 @@ import Shared
         }
     }
 
+    /// Waits until the players have done what they were told so far. For tests.
+    func settled() async {
+        guard let orders else { return }
+        await withCheckedContinuation { done in orders.yield { done.resume() } }
+    }
+
     private func sendGain() {
         guard !gainIsWaiting else { return }
         gainIsWaiting = true

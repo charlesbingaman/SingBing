@@ -26,14 +26,15 @@ extension CatalogTrack { var coverName: String { song.album.isEmpty ? song.title
 
 extension AppModel {
     /// What a menu on something from Apple's catalog offers. Nothing here changes Apple Music.
-    @PopItems func menu(of hit: CatalogHit, play: (() -> Void)? = nil) -> [PopItem] {
+    /// - Parameter leave: closes the panel that the menu is in, as the keys for the same things do.
+    @PopItems func menu(of hit: CatalogHit, play: (() -> Void)? = nil, leave: @escaping () -> Void = {}) -> [PopItem] {
         let canPlay = if case .song(let one) = hit { apple.canPlay(one) } else { apple.hasSubscription }
         if case .artist(let one) = hit {
             PopItem("Show artist") { self.open(.apple(.artist(one))) }
         } else {
-            PopItem("Play", isDisabled: !canPlay) { if let play { play() } else { self.apple.use(hit, .play) } }
-            PopItem("Add to Up Next", isDisabled: !canPlay) { self.apple.use(hit, .next) }
-            PopItem("Add to Queue", isDisabled: !canPlay) { self.apple.use(hit, .last) }
+            PopItem("Play", isDisabled: !canPlay) { leave(); if let play { play() } else { self.apple.use(hit, .play) } }
+            PopItem("Add to Up Next", isDisabled: !canPlay) { leave(); self.apple.use(hit, .next) }
+            PopItem("Add to Queue", isDisabled: !canPlay) { leave(); self.apple.use(hit, .last) }
         }
         if case .song(let one) = hit {
             PopItem.divider
@@ -68,6 +69,7 @@ struct QueueKeys: View {
 struct AppleHitRow: View {
     let hit: CatalogHit
     let isSelected: Bool
+    var leave: () -> Void = {}
     let action: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
@@ -94,7 +96,7 @@ struct AppleHitRow: View {
             .padding(.horizontal, DS.Space.m).frame(height: DS.Size.row)
         }
         .buttonStyle(PressStyle(depth: 0.985, isSelected: isSelected)).onHover { isHovered = $0 }
-        .popMenu { app.menu(of: hit) }
+        .popMenu { app.menu(of: hit, leave: leave) }
         .accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? .isSelected : [])
     }
     @ViewBuilder private func end(_ isArtist: Bool, _ canPlay: Bool) -> some View {
@@ -125,6 +127,9 @@ struct AppleLine: View {
     var button: (title: String, action: () -> Void)?
     /// Words in the accent color instead of a button.
     var link: (title: String, action: () -> Void)?
+    /// For a list whose keys lead to the button. `leave` goes back to where they came from.
+    var focus: FocusState<Bool>.Binding?
+    var leave: () -> Void = {}
     @Environment(\.scheme) private var scheme
     var body: some View {
         HStack(spacing: DS.Space.s) {
@@ -132,7 +137,13 @@ struct AppleLine: View {
             Text(text).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(2)
             if let link { Button(action: link.action) { Text(link.title).font(DS.Font.small).foregroundStyle(scheme.accentColor).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link)) }
             Spacer(minLength: 0)
-            if let button { ActionButton(title: button.title, action: button.action) }
+            if let button, let focus {
+                ActionButton(title: button.title, action: button.action).focusable(false)
+                    .overlay { if focus.wrappedValue, Keyboard.shared.isUsed { Capsule(style: .circular).stroke(.white, lineWidth: 2).padding(-3).allowsHitTesting(false) } }
+                    .focusable().focused(focus).focusEffectDisabled()
+                    .onKeyPress(keys: [.return, .space]) { _ in button.action(); return .handled }
+                    .onKeyPress(.upArrow) { leave(); return .handled }
+            } else if let button { ActionButton(title: button.title, action: button.action) }
         }.frame(minHeight: DS.Size.row)
     }
 }

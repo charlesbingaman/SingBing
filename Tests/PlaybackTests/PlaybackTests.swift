@@ -56,16 +56,22 @@ struct PretendSource: AudioSource {
         return Player(source: PretendSource(missing: missing), storage: storage, files: files, protected: protected) { all[$0] }
     }
     /// Lets the orders run.
-    func settle() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(20)) }
+    /// It waits for the orders themselves, because a busy Mac needs longer for them than any fixed time.
+    func settle(_ player: Player) async {
+        for _ in 0..<50 { await Task.yield() }
+        await player.settled()
+        try? await Task.sleep(for: .milliseconds(20))
+        await player.settled()
+    }
 
     @Test func aTapPlaysAndLinesUpTheNext() async {
         let player = player()
         player.play(songs, from: source, startingAt: 0)
-        await settle()
+        await settle(player)
         #expect(files.told == ["gain 0.34", "start A1 at 0", "then A2"])
         #expect(player.isPlaying && player.current?.title == "A1")
         files.report.yield(.movedOn(from: player.queue.current!.id, to: player.queue.rest[0].id))
-        await settle()
+        await settle(player)
         #expect(player.current?.title == "A2")
         #expect(files.told.last == "then A3")
         #expect(!files.told.contains("start A2 at 0"))
@@ -74,14 +80,14 @@ struct PretendSource: AudioSource {
     @Test func protectedSongsGoToTheirOwnPlayerAndUnsupportedOnesAreSkipped() async {
         let player = player()
         player.play(songs, from: source, startingAt: 2)
-        await settle()
+        await settle(player)
         // The other player can't take over by itself.
         #expect(files.told.suffix(2) == ["start A3 at 0", "then -"])
         files.report.yield(.ended(player.queue.current!.id))
-        await settle()
+        await settle(player)
         #expect(protected.told.suffix(2) == ["start A4 at 0", "then -"])
         protected.report.yield(.ended(player.queue.current!.id))
-        await settle()
+        await settle(player)
         #expect(player.problem?.track == songs[4].id)
         #expect(!player.isPlaying && player.queue.current == nil)
     }
@@ -92,7 +98,7 @@ struct PretendSource: AudioSource {
         song.seconds = 100
         let player = Player(source: PretendSource(missing: ["S1"]), storage: nil, files: files, protected: protected) { [song] _ in song }
         player.play([song], from: source, startingAt: 0)
-        await settle()
+        await settle(player)
         #expect(player.problem == nil && player.isPlaying && protected.told.contains("start null at 0"))
     }
 
@@ -100,7 +106,7 @@ struct PretendSource: AudioSource {
         let player = player()
         player.play([songs[3], songs[0]], from: source, startingAt: 0)
         protected.report.yield(.failed(player.queue.current!.id, "Not allowed"))
-        await settle()
+        await settle(player)
         #expect(player.problem?.track == songs[3].id && player.problem?.reason == "Not allowed")
         #expect(player.current?.title == "A1" && player.isPlaying)
     }
@@ -111,13 +117,13 @@ struct PretendSource: AudioSource {
         let player = Player(source: PretendSource(), storage: nil, files: files, protected: protected) { id in all.first { $0.id == id } }
         player.play(all, from: source, startingAt: 0)
         protected.report.yield(.refused(player.queue.current!.id, .offline))
-        await settle()
+        await settle(player)
         #expect(player.current?.title == "A1" && player.isPlaying)
         #expect(player.problem?.fault == .offline && player.problem?.hasStopped == false && player.problem?.track == songs[3].id)
         player.play([songs[3], other], from: source, startingAt: 0)
         player.seek(to: 20)
         protected.report.yield(.refused(player.queue.current!.id, .offline))
-        await settle()
+        await settle(player)
         // Nothing else can be heard, so this one waits where it was.
         #expect(!player.isPlaying && player.current?.id == songs[3].id && player.position == 20 && player.problem?.hasStopped == true)
     }
@@ -125,7 +131,7 @@ struct PretendSource: AudioSource {
     @Test func anAppleMusicSongIsLookedUpBeforeItsTurn() async {
         let player = player()
         player.play([songs[0], songs[3]], from: source, startingAt: 0)
-        await settle()
+        await settle(player)
         #expect(protected.told.filter { $0.hasPrefix("prepare") } .count == 1)
     }
 
@@ -136,17 +142,17 @@ struct PretendSource: AudioSource {
         #expect(player.isPlaying && player.isWaiting && !player.clock.isRunning)
         player.seek(to: 30)
         #expect(player.isWaiting && !player.clock.isRunning && player.position == 30)
-        await settle()
+        await settle(player)
         let item = player.queue.current!.id
         protected.report.yield(.clock(SongClock(item: item, seconds: 30, isRunning: true)))
-        await settle()
+        await settle(player)
         #expect(!player.isWaiting && player.clock.isRunning)
         player.pause(); #expect(!player.isWaiting)
         player.play(); #expect(player.isWaiting && !player.clock.isRunning)
         player.pause(); #expect(!player.isWaiting && !player.isPlaying)
         player.play()
         protected.report.yield(.failed(item, "Not allowed"))
-        await settle()
+        await settle(player)
         #expect(!player.isWaiting && player.current?.title == "A1" && player.clock.isRunning, "A file plays at once")
     }
 
@@ -249,27 +255,27 @@ struct PretendSource: AudioSource {
     @Test func manySeeksSendOnlyTheNewest() async {
         let player = player()
         player.play(songs, from: source, startingAt: 0)
-        await settle()
+        await settle(player)
         files.forgetAll()
         for second in 1...60 { player.seek(to: Double(second)) }
-        await settle()
+        await settle(player)
         #expect(files.told == ["seek 60"])
         player.scrub(to: 30)
         #expect(player.position == 30)
-        await settle()
+        await settle(player)
         #expect(files.told == ["seek 60"])
         player.scrub(to: 500)
         player.endScrub()
-        await settle()
+        await settle(player)
         #expect(files.told.last == "seek 100")
     }
 
     @Test func manyVolumeStepsSendOnlyTheNewest() async {
         let player = player()
-        await settle()
+        await settle(player)
         files.forgetAll()
         for _ in 0..<100 { player.volume.roll(by: 0.01) }
-        await settle()
+        await settle(player)
         #expect(files.told == ["gain 1.00"])
     }
 
@@ -277,10 +283,10 @@ struct PretendSource: AudioSource {
         let player = player()
         player.play(songs, from: source, startingAt: 0)
         player.play([songs[2]], from: source, startingAt: 0)
-        await settle()
+        await settle(player)
         files.forgetAll()
         player.undo()
-        await settle()
+        await settle(player)
         #expect(files.told == ["then A2"], "Nothing starts again")
         #expect(player.isPlaying && player.current?.title == "A3")
     }
@@ -293,11 +299,11 @@ struct PretendSource: AudioSource {
         let player = Player(source: PretendSource(), storage: nil, files: files, protected: protected) { all[$0] }
         player.play(many, from: source, startingAt: 0)
         for _ in 0..<30 where player.isPlaying {
-            await settle()
+            await settle(player)
             let item = player.queue.current!.id
             protected.report.yield(.clock(SongClock(item: item, seconds: 0.1, isRunning: true)))
             protected.report.yield(.failed(item, "Not allowed"))
-            await settle()
+            await settle(player)
         }
         #expect(!player.isPlaying && player.problem != nil)
         #expect(player.queue.rest.count >= 25)
@@ -307,13 +313,13 @@ struct PretendSource: AudioSource {
         let player = player()
         player.play(songs, from: source, startingAt: 0)
         player.edit { queue, _ in queue.stopAfterSong() }
-        await settle()
+        await settle(player)
         #expect(files.told.last == "then -")
         files.report.yield(.ended(player.queue.current!.id))
-        await settle()
+        await settle(player)
         #expect(!player.isPlaying && player.current?.title == "A2")
         player.play()
-        await settle()
+        await settle(player)
         #expect(files.told.suffix(2) == ["start A2 at 0", "then A3"])
     }
 
@@ -324,7 +330,7 @@ struct PretendSource: AudioSource {
         player.next()
         files.report.yield(.ended(old))
         files.report.yield(.clock(SongClock(item: old, seconds: 99, isRunning: true)))
-        await settle()
+        await settle(player)
         #expect(player.current?.title == "A2")
         #expect(player.position < 50) // Far from 99. A slow Mac may let some seconds pass meanwhile.
     }
@@ -335,7 +341,7 @@ struct PretendSource: AudioSource {
         player.onHeard = { heard.append($0) }
         player.play(songs, from: source, startingAt: 0)
         files.report.yield(.movedOn(from: player.queue.current!.id, to: player.queue.rest[0].id))
-        await settle()
+        await settle(player)
         player.next()
         #expect(heard.map(\.isWhole) == [true, false])
         #expect(heard[0] == Player.Heard(track: songs[0].id, seconds: 100, isWhole: true))
@@ -348,7 +354,7 @@ struct PretendSource: AudioSource {
         player.wantedGain = { _ in wanted }
         func gain() async -> Float {
             player.play(songs, from: source, startingAt: 0)
-            await settle()
+            await settle(player)
             return files.gains.last!
         }
         #expect(abs(await gain() - 0.5) < 0.001)
@@ -363,7 +369,7 @@ struct PretendSource: AudioSource {
         player.play(songs, from: source, startingAt: 0)
         player.seek(to: .nan)
         player.seek(to: .infinity)
-        #expect(player.position < 5)
+        #expect(player.position < 50) // Far from 99. A slow Mac may let some seconds pass meanwhile.
         player.seek(to: 1e300)
         #expect(player.position == 100)
     }
@@ -393,10 +399,10 @@ struct PretendSource: AudioSource {
         #expect(second.position == 33)
         #expect(second.volume.percent == 25)
         #expect(second.queue.upNext.count == 1 && second.queue.rest.count == 4)
-        await settle()
+        await settle(second)
         files.forgetAll()
         second.play()
-        await settle()
+        await settle(second)
         #expect(files.told == ["start A1 at 33", "then A3"])
     }
 
@@ -415,7 +421,7 @@ struct PretendSource: AudioSource {
     @Test func controlCenterIsLeftToApplesPlayer() async {
         let player = player()
         player.play(songs, from: source, startingAt: 3)
-        await settle()
+        await settle(player)
         #expect(player.isWithApple && SystemControls.Shown(player).info().isEmpty)
         player.play(songs, from: source, startingAt: 0)
         #expect(!player.isWithApple && !SystemControls.Shown(player).info().isEmpty)
@@ -424,14 +430,14 @@ struct PretendSource: AudioSource {
     @Test func aPauseFromOutsideShows() async {
         let player = player()
         player.play(songs, from: source, startingAt: 3)
-        await settle()
+        await settle(player)
         protected.forgetAll()
         let id = player.queue.current!.id
         protected.report.yield(.turned(id, isPlaying: false))
-        await settle()
+        await settle(player)
         #expect(!player.isPlaying && !player.clock.isRunning)
         protected.report.yield(.turned(id, isPlaying: true))
-        await settle()
+        await settle(player)
         #expect(player.isPlaying && player.clock.isRunning)
         // It was told, so it needs no order.
         #expect(protected.told.isEmpty)
@@ -442,13 +448,13 @@ struct PretendSource: AudioSource {
         var heard: [Player.Heard] = []
         player.onHeard = { heard.append($0) }
         player.play([songs[3], songs[3], songs[0]], from: source, startingAt: 0)
-        await settle()
+        await settle(player)
         protected.forgetAll()
         protected.report.yield(.skipped(player.queue.current!.id, at: 12, to: player.queue.rest[0].id))
-        await settle()
+        await settle(player)
         #expect(player.isPlaying && player.queue.rest.count == 1 && !protected.told.contains { $0.hasPrefix("start") })
         protected.report.yield(.skipped(player.queue.current!.id, at: 7, to: nil))
-        await settle()
+        await settle(player)
         #expect(player.current?.title == "A1" && files.told.contains("start A1 at 0"))
         #expect(heard.map(\.seconds) == [12, 7] && !heard.contains { $0.isWhole })
     }

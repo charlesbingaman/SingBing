@@ -35,6 +35,8 @@ struct SearchPanel: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     @FocusState private var isFocused: Bool
+    /// The keyboard is on the button that allows Apple Music.
+    @FocusState private var isOnNotice: Bool
     @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var isIn = false
     @State private var text: String
@@ -103,7 +105,10 @@ struct SearchPanel: View {
         // Apple is asked by itself, so that the library never waits for it.
         .task(id: Question(words: name, attempt: app.apple.attempt)) { await app.apple.look(for: name) }
         .onChange(of: foundFor) { answerReturn() }
-        .onChange(of: app.apple.state) { answerReturn() }
+        .onChange(of: app.apple.state) {
+            answerReturn()
+            if isOnNotice, !needsAllowing { isFocused = true }
+        }
     }
     private struct Question: Equatable { let words: String, attempt: Int }
     /// Neither the library nor Apple has anything.
@@ -137,7 +142,7 @@ struct SearchPanel: View {
                 Button("Add to Up Next") { submit(.next) }.keyboardShortcut(.return, modifiers: .command)
                 Button("Add to Queue") { submit(.last) }.keyboardShortcut(.return, modifiers: .option)
                 // Otherwise this key turns the volume down.
-                Button("Show Apple Music") { goToApple() }.keyboardShortcut(.downArrow, modifiers: .command).disabled(!answer.groups.contains { $0.id == Self.apple })
+                Button("Show Apple Music") { goToApple() }.keyboardShortcut(.downArrow, modifiers: .command).disabled(!answer.groups.contains { $0.id == Self.apple } && !(needsAllowing && asksApple(answer.name)))
                 Button("Clear or Close") { if text.isEmpty { close() } else { text = "" } }.keyboardShortcut(.cancelAction)
             }.opacity(0).accessibilityHidden(true)
         }
@@ -179,7 +184,10 @@ struct SearchPanel: View {
             ForEach(rows) { row in view(row, isSelected: row.id == selected?.id) { run(row, .play) } }
                 // Those of the words before, until the new ones are there.
                 .opacity(app.apple.findsFor == name ? 1 : 0.62)
-        } else if let line = AppleLine(app, words: name) { line.padding(.horizontal, DS.Space.m) }
+        } else if var line = AppleLine(app, words: name) {
+            let _ = (line.focus, line.leave) = ($isOnNotice, { isFocused = true })
+            line.padding(.horizontal, DS.Space.m)
+        }
         else if isAsking(name) { ForEach(0..<3, id: \.self) { WaitingRow(number: $0).padding(.horizontal, DS.Space.m).frame(height: DS.Size.row) } }
         else { AppleLine(text: app.apple.finds.isEmpty ? "Nothing in Apple Music for “\(name)”." : "You have everything Apple Music found.").padding(.horizontal, DS.Space.m) }
     }
@@ -212,7 +220,7 @@ struct SearchPanel: View {
             PanelRow(title: list.name, detail: Self.count(list.trackCount, "song"), isSelected: isSelected, action: action) {
                 CoverArt(cover: list.covers.first, name: list.name, size: .row)
             } end: { EmptyView() }.popMenu { menu(row) }
-        case .hit(let hit): AppleHitRow(hit: hit, isSelected: isSelected, action: action)
+        case .hit(let hit): AppleHitRow(hit: hit, isSelected: isSelected, leave: close, action: action)
         case .all(let words):
             Button(action: action) {
                 HStack {
@@ -237,7 +245,7 @@ struct SearchPanel: View {
     }
 
     private func foot(_ selected: Row?, _ answer: Answer) -> some View {
-        let hints = hints(selected), more = more(answer)
+        let hints = isOnNotice ? [app.apple.state == .refused ? "↩ Open settings" : "↩ Allow", "↑ Back"] : hints(selected), more = more(answer)
         return HStack(spacing: DS.Space.n) {
             if let more { morePill(more).transition(.opacity) }
             // Beside the pill there is room for fewer keys.
@@ -268,24 +276,44 @@ struct SearchPanel: View {
         }.font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(1).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
     }
 
-    /// How many results of Apple's are out of sight below. Zero while it is asked, nil if there is nothing to say.
-    private func more(_ answer: Answer) -> Int? {
+    /// What is out of sight below: Apple's answer on its way, its results, or the button that allows it.
+    private enum More: Equatable {
+        case asking, results(Int), notice
+        var text: String { switch self { case .asking: "Apple Music…"; case .results(let count): "\(count) more in Apple Music"; case .notice: "Search Apple Music" } }
+    }
+    private var needsAllowing: Bool { [.notAsked, .refused].contains(app.apple.state) }
+    private func more(_ answer: Answer) -> More? {
         guard isBelow, asksApple(answer.name) else { return nil }
-        if isAsking(answer.name) { return 0 }
+        if isAsking(answer.name) { return .asking }
+        if needsAllowing { return .notice }
         let hits = answer.groups.first { $0.id == Self.apple }?.rows.count ?? 0
         // The last row leads to all of them and isn't a result.
-        return hits > 1 ? hits - 1 : nil
+        return hits > 1 ? .results(hits - 1) : nil
     }
-    private func morePill(_ count: Int) -> some View {
-        Button { goToApple() } label: {
+    private func morePill(_ more: More) -> some View {
+        let ink = more == .asking ? DS.Ink.tertiary : DS.Ink.secondary
+        return Button { goToApple() } label: {
             HStack(spacing: 7) {
-                StreamSign(ink: count == 0 ? DS.Ink.tertiary : DS.Ink.secondary).accessibilityHidden(true)
-                Text(count == 0 ? "Apple Music…" : "\(count) more in Apple Music").fixedSize()
-                if count > 0 { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
-            }.font(DS.Font.small).foregroundStyle(count == 0 ? DS.Ink.tertiary : DS.Ink.secondary).padding(.horizontal, DS.Space.m).frame(height: 30)
-        }.buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).allowsHitTesting(count > 0).tip("Show Apple Music", shortcut: "⌘↓")
+                StreamSign(ink: ink).accessibilityHidden(true)
+                Text(more.text).fixedSize()
+                if case .results = more { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
+            }.font(DS.Font.small).foregroundStyle(ink).padding(.horizontal, DS.Space.m).frame(height: 30)
+        }.buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).allowsHitTesting(more != .asking).tip("Show Apple Music", shortcut: "⌘↓")
     }
     private func goToApple() {
+        if needsAllowing {
+            jump = (jump.count + 1, nil)
+            Keyboard.shared.isUsed = true
+            // The button is made when it comes into view. Asked for earlier, the keyboard would stop the way there.
+            Task {
+                if !isOnNotice, !isStill { try? await Task.sleep(for: .milliseconds(300)) }
+                for _ in 0..<20 where !isOnNotice {
+                    isOnNotice = true
+                    try? await Task.sleep(for: .milliseconds(25))
+                }
+            }
+            return
+        }
         guard let row = answer.groups.first(where: { $0.id == Self.apple })?.rows.first else { return }
         pick = (text, row.id)
         jump = (jump.count + 1, row.id)

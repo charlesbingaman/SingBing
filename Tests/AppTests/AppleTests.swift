@@ -265,8 +265,9 @@ extension OneApp {
     /// The library fills the panel, and its foot says that there is more below.
     @Test func theWayDown() async throws {
         let (app, pretend) = try await make()
-        func shown(_ name: String, _ body: (DragTests.Hand) async throws -> Void) async throws {
-            let hand = DragTests.Hand(ZStack { Color.black; SearchPanel(text: "ma") }.environment(app).environment(\.scheme, app.now.scheme), CGSize(width: 900, height: 900))
+        func shown(_ name: String, in app: AppModel, _ body: (DragTests.Hand) async throws -> Void) async throws {
+            // Without motion, because nothing moves while the Mac's screen is off.
+            let hand = DragTests.Hand(ZStack { Color.black; SearchPanel(text: "ma") }.environment(app).environment(\.scheme, app.now.scheme).environment(\._accessibilityReduceMotion, true), CGSize(width: 900, height: 900))
             defer { hand.close() }
             app.windowSize = CGSize(width: 1728, height: 1080)
             try await hand.settle(1)
@@ -274,11 +275,11 @@ extension OneApp {
             try await body(hand)
             try hand.picture("apple-foot-" + name + "-after")
         }
-        pretend.isSlow = true; try await shown("asking") { _ in }; pretend.isSlow = false
+        pretend.isSlow = true; try await shown("asking", in: app) { _ in }; pretend.isSlow = false
         func press(_ hand: DragTests.Hand, _ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags) throws -> Bool {
             hand.window.performKeyEquivalent(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: hand.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
         }
-        try await shown("click") { hand in
+        try await shown("click", in: app) { hand in
             // The pill is at the left of the foot, which is the panel's last 46 points.
             try await hand.click(CGPoint(x: 190, y: 764)); try await hand.settle(0.8)
             // Return opens what was chosen: the album that Apple puts first.
@@ -287,9 +288,24 @@ extension OneApp {
             try await until("its album") { app.player.queue.upNext.count == 8 }
             #expect(app.player.queue.upNext.allSatisfy { app.index[$0.track]?.album == PretendApple.albumName(1) })
         }
-        try await shown("key") { hand in
+        try await shown("key", in: app) { hand in
             #expect(try press(hand, 125, "\u{F701}", [.command, .numericPad, .function]))
             try await hand.settle(0.8)
+        }
+        // Without permission it leads to the button, and only the button asks.
+        do {
+            let (app, pretend) = try await make()
+            pretend.permission = .notAsked
+            try await shown("allow", in: app) { hand in
+                #expect(app.apple.state == .notAsked)
+                #expect(try press(hand, 125, "\u{F701}", [.command, .numericPad, .function]))
+                try await hand.settle(0.8)
+                #expect(pretend.permission == .notAsked)
+                try hand.picture("apple-foot-allow-focus")
+                hand.window.sendEvent(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: hand.window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)))
+                try await until("the results") { pretend.permission == .allowed && app.apple.state == .ready }
+                try await hand.settle(0.5)
+            }
         }
     }
 
@@ -308,6 +324,64 @@ extension OneApp {
         #expect(app.browser.place == .section(.albums))
         app.goForward()
         #expect(app.browser.place == .apple(.results("harbor")))
+    }
+
+    /// Songs from Apple Music among those of the library: in the queue, in playlists, at the equalizer and in the small window.
+    @Test func amongTheOthers() async throws {
+        let (app, _) = try await make(), big = CGSize(width: 1728, height: 1080)
+        func draw(_ name: String) async throws { app.windowSize = big; try await AppTests.draw(RootView().environment(app), "apple-with-" + name, big) }
+        let album = try #require(try await app.library.albums().first { $0.trackCount > 4 }), (own, source) = try #require(await app.songs(in: .album(album.id)))
+        app.play(own, from: source, at: 0)
+        #expect(!app.equalizer.isLocked)
+        // A song and an album, one to each lane, and then a song from one lane into the other.
+        app.apple.use(.song(PretendApple.song(1)), .next)
+        try await until("the song") { app.player.queue.upNext.count == 1 }
+        app.apple.use(.album(PretendApple.album(2)), .last)
+        try await until("the album") { app.player.queue.rest.count == own.count - 1 + 8 }
+        let moved = try #require(app.player.queue.rest.last), before = try #require(app.player.queue.rest.first)
+        app.change { $0.move([moved.id], to: .rest, before: before.id, position: $1) }
+        app.change { $0.move([before.id], to: .upNext, before: nil, position: $1) }
+        #expect(app.player.queue.rest.first?.id == moved.id && app.player.queue.upNext.map { app.index[$0.track]?.isStream } == [true, false])
+        app.undo(); app.undo()
+        #expect(app.player.queue.rest.last?.id == moved.id && app.player.queue.upNext.count == 1)
+        if !app.queueIsShown { app.perform(.toggleQueue) }
+        try await draw("own-playing")
+        // Its turn: the equalizer rests, the page of the album is Apple's, and Back leads home again.
+        app.perform(.next)
+        try await until("the song from Apple") { app.player.current?.isStream == true && app.equalizer.isLocked }
+        app.perform(.showNowPlaying); try await draw("now-playing")
+        app.perform(.equalizer); try await draw("equalizer")
+        try await AppTests.draw(MiniPlayer().environment(app), "apple-with-mini", CGSize(width: 400, height: 132))
+        app.perform(.equalizer)
+        app.perform(.karaoke); try await draw("karaoke"); app.perform(.karaoke)
+        app.perform(.insideTheSong); #expect(app.songView == nil && app.notice?.text.hasPrefix("Apple Music songs can't be opened") == true)
+        // Inside an own song when Apple's turn comes.
+        app.player.seek(to: 0); app.perform(.previous); try await until("the own song") { app.player.current?.isStream == false }
+        app.perform(.insideTheSong); #expect(app.songView == .inside)
+        app.perform(.next); try await until("Apple's again") { app.player.current?.isStream == true }
+        try await until("the reason") { app.stage.shop.state == .apple }
+        try await draw("inside"); app.leaveSongView()
+        #expect(app.songView == nil)
+        let here = (app.page, app.browser.place), song = try #require(app.player.current)
+        app.apple.openAlbum(of: song)
+        try await until("its album") { if case .apple(.album) = app.browser.place { app.page == .library } else { false } }
+        app.goBack()
+        #expect(app.page == here.0 && app.browser.place == here.1, "\(app.page) \(app.browser.place)")
+        app.goForward()
+        #expect(app.page == .library && app.browser.place != here.1)
+        // The next of the library's own wakes the equalizer.
+        app.perform(.next)
+        try await until("the library's own song") { app.player.current?.isStream == false && !app.equalizer.isLocked }
+        // A playlist of one's own takes only one's own songs, and says so.
+        let list = try await app.library.createPlaylist(named: "Ferry")
+        #expect(!app.add([song.id], to: list) && app.notice?.text.hasPrefix("Your playlists are for songs you own") == true)
+        // A menu in the search closes it, as the keys do.
+        var hasLeft = 0
+        for item in app.menu(of: .song(PretendApple.song(3)), leave: { hasLeft += 1 }) where item.title.hasPrefix("Add to") { item.action() }
+        #expect(hasLeft == 2)
+        #expect(app.add([song.id, own[0].id], to: list))
+        try await until("the one song") { app.browser.playlists.contains { $0.id == list.id && $0.trackCount > 0 } }
+        #expect(try await app.library.entries(of: list.id).map(\.track.id) == [own[0].id])
     }
 
     @Test func pictures() async throws {
