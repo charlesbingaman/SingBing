@@ -164,7 +164,7 @@ extension OneApp {
         app.undo()
         try await hand.settle()
         // Where nothing takes it, it goes back without a click.
-        try await hand.pull(from: row(1), to: CGPoint(x: 700, y: 900))
+        try await hand.pull(from: row(1), to: DragTests.Hand.onStrip)
         ear.made = []
         try await hand.drop()
         #expect(ear.made.isEmpty, "\(ear.made)")

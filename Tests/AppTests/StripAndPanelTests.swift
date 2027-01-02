@@ -72,7 +72,8 @@ extension DragTests {
             app.show(panel)
             try await hand.settle(0.6)
             try hand.picture("panel-\(String(describing: panel).prefix(6))")
-            try await hand.click(CGPoint(x: middle.x + 120, y: middle.y))
+            // On the bar, and where the search panel has its lower edge and no command.
+            try await hand.click(CGPoint(x: middle.x + 120, y: middle.y + 15))
             #expect(abs(app.player.position - place) < 0.01, "The strip is covered by \(panel)")
             // The list of shortcuts is so large that it lies there itself.
             if app.panel != nil { try await hand.click(CGPoint(x: 12, y: 690)) }

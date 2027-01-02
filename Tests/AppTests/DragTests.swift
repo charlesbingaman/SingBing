@@ -48,6 +48,8 @@ extension OneApp {
     /// Without this the first click would only bring the window to the front.
     final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true }; override var canBecomeKey: Bool { true } }
     @MainActor final class Hand {
+        /// In the middle of the strip at the bottom, which takes no songs, in the window of the usual size.
+        static let onStrip = CGPoint(x: 700, y: 1080 - DS.Size.stripRoom - DS.Size.strip / 2)
         let window: NSWindow, view: NSView
         private var at = CGPoint.zero
         convenience init(_ app: AppModel, _ size: CGSize = CGSize(width: 1728, height: 1080)) { self.init(RootView().environment(app), size) }
@@ -172,13 +174,13 @@ extension OneApp {
         try await hand.settle()
 
         // Dropped where nothing takes it, it flies back.
-        try await hand.pull(from: song, to: CGPoint(x: 700, y: 900))
+        try await hand.pull(from: song, to: Hand.onStrip)
         try hand.picture("drag-nowhere")
         try await hand.drop()
         #expect(app.player.queue.rest.map(\.id) == old && app.player.queue.upNext.isEmpty)
         #expect(Carry.shared.item == nil)
         // Out of the list, a song of the queue goes back to its place.
-        try await hand.pull(from: row(1, list), to: CGPoint(x: 700, y: 900))
+        try await hand.pull(from: row(1, list), to: Hand.onStrip)
         try hand.picture("drag-queue-out")
         try await hand.drop()
         #expect(app.player.queue.rest.map(\.id) == old)
@@ -200,7 +202,7 @@ extension OneApp {
         try await hand.settle(0.6)
         try hand.picture("drag-opens-queue")
         #expect(app.queueIsShown)
-        hand.send(.leftMouseDragged, CGPoint(x: 700, y: 900))
+        hand.send(.leftMouseDragged, Hand.onStrip)
         try await hand.drop()
         app.settings.choices.queueShown[app.page] = true
     }
