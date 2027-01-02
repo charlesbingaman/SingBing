@@ -11,7 +11,8 @@ enum Shaders {
         float4 voices;   // bass, vocals, 1 for linear output, chosen strength
         float4 low, high; // eight bands
         float4 more;     // kind of music, arrangement, 1 behind text and 2 on its own, swell of the bar
-        float4 ground, field1, field2, accent; // linear light
+        float4 ground; // linear light, and how hard the low notes hit now
+        float4 field1, field2, accent; // linear light
     };
     struct Corner { float4 position [[position]]; };
 
@@ -20,6 +21,8 @@ enum Shaders {
         return { float4(p * 2 - 1, 0, 1) };
     }
 
+    // How hard the music may hit at the chosen energy, 1 when vivid.
+    static float force(constant Uniforms &u) { return min(1.0, pow(u.voices.w / 0.9, 1.3)); }
     static float luminance(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
     static float hash(float2 p) {
         float3 q = fract(float3(p.xyx) * 0.1031);
@@ -123,7 +126,7 @@ enum Shaders {
         float2 size = u.screen.xy, pixel = in.position.xy;
         float cell = clamp(size.x / 150, 5 * u.screen.z, 11.5 * u.screen.z);
         float aspect = size.x / size.y, t = u.clock.x, beat = u.clock.y, power = u.clock.z, amount = u.voices.w, place_ = t + u.more.y;
-        float tight = mix(0.75, 1.3, u.more.x), swing = (0.82 + 0.40 * amount) * (0.78 + 0.35 * u.sound.z) + u.more.w;
+        float tight = mix(0.75, 1.3, u.more.x), swing = ((0.82 + 0.40 * amount) * (0.78 + 0.35 * u.sound.z) + u.more.w) * (1 - 0.25 * force(u) + 0.42 * u.ground.w);
         // Calm has little light, so less of it goes out.
         float empty = mix(0.35, 1.0, smoothstep(0.30, 0.55, amount));
         float2 one = float2(0.5 + 0.34 * sin(place_ * 0.71), 0.5 + 0.28 * cos(place_ * 0.53));
@@ -189,14 +192,14 @@ enum Shaders {
         float parts[8] = { max(u.low.x, u.sound.x), u.low.z, max(u.high.x, u.sound.y), u.low.y, u.high.z, u.low.w, u.high.y, u.high.w };
         float e = parts[i], n = i, pace = 0.32 + 0.11 * n;
         float a1 = x * 2.2 * tight + n * 0.9 + t * pace, a2 = x * 5.1 * tight - n * 1.3 + t * pace * 1.6, a3 = x * 9 + t * 0.9 + n;
-        float tall = 0.75 + 0.45 * amount, h3 = 0.02 + 0.03 * e;
+        float tall = (0.75 + 0.45 * amount) * (1 + 0.07 * u.ground.w), h3 = 0.02 + 0.03 * e;
         float middle = 0.5 + tall * (0.29 * sin(a1) + 0.13 * sin(a2)) + h3 * sin(a3);
         float slope = (tall * tight * (0.29 * 2.2 * cos(a1) + 0.13 * 5.1 * cos(a2)) + h3 * 9 * cos(a3)) / aspect;
         float swell = pow(0.5 + 0.5 * sin(x * (3 + n * 0.6) - t * (0.9 + 0.12 * n) + n * 2), 2);
-        float wide = (0.008 + 0.085 * e * swing) * (0.30 + 0.70 * swell) * (1 + 2 * u.more.w);
+        float wide = (0.008 + 0.085 * e * swing) * (0.30 + 0.70 * swell) * (1 + 2 * u.more.w) * (1 - 0.5 * force(u) + 1.1 * u.ground.w);
         // The band turns around its own length: wide, then thin, then its other side.
         float twist = x * (2.4 + 0.5 * n) * tight - t * (0.55 + 0.08 * n) + n * 1.7, face = cos(twist);
-        float power = (0.16 + 0.84 * e) * (0.35 + 0.65 * swell) * (0.5 + 0.91 * amount);
+        float power = (0.16 + 0.84 * e) * (0.35 + 0.65 * swell) * (0.5 + 0.91 * amount) * (1 - 0.5 * force(u) + 1.0 * u.ground.w);
         float blend = smoothstep(0.15, 0.85, x + 0.15 * sin(t * 0.4 + n));
         // The sign of the width says which side is seen.
         float turned = smoothstep(-0.12, 0.12, face);
@@ -240,7 +243,7 @@ enum Shaders {
     fragment float4 contour(Corner in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
         float2 uv = in.position.xy / u.screen.xy;
         float aspect = u.screen.x / u.screen.y, t = u.clock.x * 1.4 + u.more.y, amount = u.voices.w;
-        float swing = (0.55 + 0.82 * amount) * (0.75 + 0.5 * u.sound.z) * (1 + u.more.w), tight = mix(1.2, 0.85, u.more.x);
+        float swing = (0.55 + 0.82 * amount) * (0.75 + 0.5 * u.sound.z) * (1 + u.more.w) * (1 - 0.15 * force(u) + 0.40 * u.ground.w), tight = mix(1.2, 0.85, u.more.x);
         float2 q = float2(uv.x * aspect, uv.y);
         float3 hills[6] = {
             float3(0.5 + 0.40 * sin(t * 0.39), 0.5 + 0.34 * cos(t * 0.47), 0.75 + 0.55 * max(u.low.x, u.sound.x)),
@@ -349,7 +352,7 @@ enum Shaders {
         color += (alone ? u.sound.w : 0.3) * shine * 0.7 * (1 - band);
         // A black rim of two points parts it from the strings behind.
         float rim = smoothstep(r + 2 * u.screen.z + 0.7, r + 2 * u.screen.z - 0.7, far);
-        float3 shown = finish(color, in.position.xy, u).rgb, ground = u.voices.z > 0.5 ? u.ground.rgb : encode(u.ground.rgb);
+        float3 shown = finish(color, in.position.xy, u).rgb, ground = 0;
         return float4(mix(ground, shown, cover), rim);
     }
     """

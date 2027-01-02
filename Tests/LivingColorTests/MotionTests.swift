@@ -142,6 +142,32 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         }
     }
 
+    /// A film of one song at several energies, with the levels heard in real sound: `levels.raw` holds 48 numbers a frame, 60 a second.
+    @Test(.enabled(if: pictures.map { FileManager.default.fileExists(atPath: $0.appending(path: "levels.raw").path) } ?? false)) func films() async throws {
+        let folder = Self.pictures!, painter = try await Painter(), (w, h) = (1280, 800), texture = try canvas(painter, w, h)
+        let sound = try Data(contentsOf: folder.appending(path: "levels.raw")).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        for subject in [Painter.Subject.ribbons, .halftone, .contour] {
+            for (name, x, hears) in [("low", 0, true), ("middle", 0.5, true), ("high", 1, true), ("protected", 1, false)] as [(String, Double, Bool)] {
+                let path = folder.appending(path: "\(subject) \(name).raw")
+                FileManager.default.createFile(atPath: path.path, contents: nil)
+                let file = try FileHandle(forWritingTo: path)
+                var clock = Clockwork(), now = input(nil)
+                now.scheme = Composer.scheme(cover: ComposerTests.covers[0].1, genre: "Rock", tempo: 120, name: "stops", pairing: nil)
+                (now.strength, now.speed) = (x, x < 0.005 ? 0 : 0.15 + 0.55 * x)
+                now.drivers = x < 0.005 ? [] : x < 0.45 ? [.tempo, .sections, .songType] : .all
+                for frame in 0..<(sound.count / 48) {
+                    clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: hears ? Array(sound[frame * 48..<frame * 48 + 48]) : nil, isStill: false)
+                    guard frame >= 240 else { continue }
+                    let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [Float(w), Float(h)], scale: 1), into: texture))
+                    await done.completed()
+                    var raw = [UInt32](repeating: 0, count: w * h)
+                    texture.getBytes(&raw, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+                    try raw.withUnsafeBytes { try file.write(contentsOf: Data($0)) }
+                }
+            }
+        }
+    }
+
     /// The small live picture beside the settings has fewer strings and a ball that can be seen.
     @Test func stringsFitASmallPicture() async throws {
         let painter = try await Painter(), texture = try canvas(painter, 200, 168)
@@ -196,7 +222,8 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
             before = clock.frame
         }
         print("SMOOTH", most)
-        #expect(most.bands < 0.05 && most.scene < 0.0055 && most.wave < 0.03)
+        // Levels that change at random are all hits. Even those take a few frames to rise.
+        #expect(most.bands < 0.42 && most.scene < 0.0055 && most.wave < 0.03)
     }
 
     /// The same song plays the same way, also with late frames and another frame rate, and after every beat it flies differently.
@@ -240,13 +267,38 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         #expect(most * 1728 < 60)
     }
 
+    /// The Energy slider is how hard the music hits. Heard sound is enough: the song needs no beat data.
+    @Test func energyDecidesHowHardTheMusicHits() {
+        func run(_ x: Double, heard: Bool) -> (punch: Float, bands: Float, rest: Float) {
+            var clock = Clockwork(), now = input(nil), punches: [Float] = [], lows: [Float] = []
+            (now.strength, now.speed) = (x, x < 0.005 ? 0 : 0.15 + 0.55 * x)
+            now.drivers = x < 0.005 ? [] : x < 0.45 ? [.tempo, .sections, .songType] : .all
+            for frame in 0..<1200 {
+                // A loud, dense song: the sound falls by a quarter between two beats.
+                let time = Double(frame) / 120, phase = Float((time * 2).truncatingRemainder(dividingBy: 1))
+                clock.step(now, time: time, elapsed: 1 / 120, levels: heard ? [Float](repeating: 0.9 - 0.25 * phase, count: 48) : nil, isStill: false)
+                if frame > 600 { punches.append(clock.frame.punch); lows.append(clock.frame.bands[0]) }
+            }
+            return (punches.max()!, lows.max()! - lows.min()!, punches.min()!)
+        }
+        let all = [0, 0.35, 0.55, 0.75, 0.9].map { run($0, heard: true) }
+        print("PUNCH", all)
+        #expect(all[0].punch == 0 && all[0].bands < 0.02 && all[1].punch == 0)
+        #expect(all[2].punch > 0.3 && all[3].punch > all[2].punch * 1.3 && all[4].punch > all[3].punch * 1.2)
+        #expect(all[4].bands > 0.5 && all[4].bands > all[2].bands * 1.4 && all[4].rest < 0.2)
+        // Nothing is made up when nothing is heard.
+        #expect(run(0.9, heard: false).punch == 0)
+    }
+
     /// The worst case: a fast, hard song at full strength and speed, with levels that jump on every beat.
-    /// A flash is light that rises and falls again by a tenth of white. Three or more a second can cause seizures.
+    /// A flash is light that rises and falls again by a tenth of white. More than three in any second can
+    /// cause seizures (WCAG 2.3.1).
     @Test func nothingFlickersOrFlashes() async throws {
         let painter = try await Painter(), texture = try canvas(painter, 480, 312)
         let (columns, rows) = (12, 8)
         for subject in Painter.Subject.allCases {
-            var clock = Clockwork(), now = input()
+            // The sound and the analysis are of the same song.
+            var clock = Clockwork(), now = input(song(tempo: 170))
             (now.strength, now.speed) = (1, 0.7)
             now.scheme = Composer.scheme(cover: nil, genre: "Electronic", tempo: 170, name: "hard", pairing: nil)
             var tiles: [[Float]] = [], before: [Float] = [], moved = 0.0
@@ -284,7 +336,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
             }
             let calm = moved / Double(tiles.count)
             print("MOTION \(subject): light moved \(String(format: "%.3f", calm)) a second, most flashes in a second \(most)")
-            #expect(most < 3, "\(subject)")
+            #expect(most <= 3, "\(subject)")
         }
     }
 
@@ -296,6 +348,8 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
             for strength in [0.55, 0.9] {
                 var clock = Clockwork(), now = input()
                 (now.strength, now.scheme) = (strength, Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil))
+                // A tinted background is for the plain one only.
+                now.blackGround = false
                 for frame in 0..<(400 + index * 90) { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
                 for subject in Painter.Subject.allCases where subject != .field {
                     let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [1736, 1133], scale: 2), into: texture))
@@ -323,6 +377,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         for (name, image, _) in ComposerTests.covers {
             var clock = Clockwork(), now = input()
             (now.strength, now.scheme) = (0.9, Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil))
+            now.blackGround = false
             for frame in 0..<420 { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
             for subject in Painter.Subject.allCases where subject != .field {
                 for headroom: Float in [1, 2, 8] {
@@ -330,6 +385,11 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
                     await done.completed()
                     var raw = [SIMD4<Float16>](repeating: .zero, count: 1736 * 1133)
                     texture.getBytes(&raw, bytesPerRow: 1736 * 8, from: MTLRegionMake2D(0, 0, 1736, 1133), mipmapLevel: 0)
+                    // Exactly nothing, so that those pixels are off. Almost black would still glow in the dark.
+                    let off = Double(stride(from: 0, to: raw.count, by: 31).count { raw[$0].x == 0 && raw[$0].y == 0 && raw[$0].z == 0 }) / Double(raw.count / 31)
+                    let faint = Double(stride(from: 0, to: raw.count, by: 31).count { let most = max(raw[$0].x, raw[$0].y, raw[$0].z); return most > 0 && most < 0.0003 }) / Double(raw.count / 31)
+                    if headroom == 8, name == "beige" { print("OFF in HDR \(subject): \(Int(off * 100)) % exactly zero, \(Int(faint * 100)) % almost") }
+                    #expect(off > [.contour: 0.15, .strings: 0.6, .halftone: 0.2][subject, default: 0.2] && faint < 0.06, "\(name) \(subject)")
                     let tops = stride(from: 0, to: raw.count, by: 31).map { Float(max(raw[$0].x, raw[$0].y, raw[$0].z)) }
                     // The screen's own colors lie a little outside sRGB, so a single part may be over.
                     #expect(tops.max()! <= min(4, headroom) * 1.23, "\(name) \(subject) \(headroom)")

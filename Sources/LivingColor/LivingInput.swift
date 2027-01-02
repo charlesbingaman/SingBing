@@ -29,7 +29,7 @@ public struct LivingInput: Sendable {
     public var drivers = Drivers.all
     /// Peaks may be brighter than white where the screen can show it.
     public var hdr = true
-    /// The ground is pure black, so those OLED pixels are off. Otherwise it is the scheme's own dark tone.
+    /// The plain background's ground is pure black. Otherwise it is the scheme's own dark tone. Visualizers always lie on pure black.
     public var blackGround = true
 
     public init(scheme: Scheme) { self.scheme = scheme }

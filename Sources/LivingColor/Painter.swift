@@ -87,6 +87,8 @@ final class Painter: Sendable {
         let highest = isAlone ? min(Self.brightest, max(1, canvas.headroom)) : 1
         let limit = isAlone ? highest : subject == .field ? Self.fieldLimit : Self.textLimit
         func four(_ color: SIMD3<Float>) -> SIMD4<Float> { SIMD4(color.linear, 1) }
+        // Behind a visualizer the screen is off, whatever is chosen for the plain background.
+        let base = subject == .field ? frame.ground : SIMD3()
         var uniforms = Uniforms(
             screen: [canvas.size.x, canvas.size.y, canvas.scale, limit],
             clock: [Float(frame.drift.truncatingRemainder(dividingBy: 200_000)), Float(frame.beat), frame.beatPower, frame.lift],
@@ -94,7 +96,7 @@ final class Painter: Sendable {
             voices: [frame.bass, frame.vocals, canvas.isLinear ? 1 : 0, frame.amount],
             low: frame.bands.lowHalf, high: frame.bands.highHalf,
             more: [frame.manner, frame.scene, isAlone ? 2 : subject == .field ? 0 : 1, frame.swell],
-            ground: four(frame.ground), field1: four(frame.field1), field2: four(frame.field2), accent: four(frame.accent))
+            ground: SIMD4(base.linear, frame.punch), field1: four(frame.field1), field2: four(frame.field2), accent: four(frame.accent))
         var made: [any MTLTexture] = []
         if subject == .ribbons {
             made = curves(texture.width)
@@ -113,8 +115,7 @@ final class Painter: Sendable {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = subject == .strings ? .clear : .dontCare
-        let ground = SIMD3<Double>(canvas.isLinear ? frame.ground.linear : frame.ground)
-        pass.colorAttachments[0].clearColor = .init(red: ground.x, green: ground.y, blue: ground.z, alpha: 1)
+        pass.colorAttachments[0].clearColor = .init(red: 0, green: 0, blue: 0, alpha: 1)
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)

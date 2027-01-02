@@ -29,6 +29,8 @@ struct Clockwork {
         var scene: Float = 0
         /// Eight parts of the sound, low to high, 0 to 1.
         var bands = SIMD8<Float>(repeating: 0)
+        /// How hard the low notes hit right now, already as strong as the energy allows. 0 when nothing is heard.
+        var punch: Float = 0
         var ball = Ball()
         var ground = SIMD3<Float>(), field1 = SIMD3<Float>(), field2 = SIMD3<Float>(), accent = SIMD3<Float>()
     }
@@ -40,9 +42,15 @@ struct Clockwork {
     private var rate = 0.0
     /// The sound as it arrives, smoothed once. The picture follows this, so it neither starts nor stops with a jerk.
     private var heard = SIMD8<Float>(repeating: 0)
+    /// Each part's own quiet and loud end of the last seconds. Loud modern songs leave little between them.
+    private var quiet = SIMD8<Float>(repeating: 1), loudest = SIMD8<Float>(repeating: 0)
+    /// Seconds since each part's last full hit, how much of the current one is shown, and if it has fallen since.
+    private var since = SIMD8<Double>(repeating: 9), share = SIMD8<Float>(repeating: 1), isDown = SIMD8<Float>(repeating: 1)
     private var isJumping = false
     private var tumble = Tumble()
     private var turn = 0.0
+    /// Moves the slow waves of songs that can't be heard. Runs faster the stronger the energy is.
+    private var breath = 0.0
     private var from: [Oklab] = [], to: [Oklab] = [], fade = 1.0
     private var target: (scheme: Scheme, black: Bool)?
     private var range: LoudnessRange?
@@ -69,6 +77,7 @@ struct Clockwork {
         rate = Self.near(rate, wanted, elapsed, 0.6)
         if wanted == 0 && rate < 0.002 { rate = 0 }
         frame.drift += rate * elapsed
+        breath += rate * elapsed * (1 + 1.4 * Double(min(1, Self.force(frame.amount))))
 
         frame.amount = Self.near(frame.amount, chosen, elapsed, 0.15)
         frame.manner = Self.near(frame.manner, manner == .stillWater ? 0 : manner == .tide ? 0.5 : 1, elapsed, 0.8)
@@ -88,7 +97,13 @@ struct Clockwork {
         frame.beatPower = Self.near(frame.beatPower, isJumping ? 0 : power, elapsed, isJumping ? 0.12 : 0.3)
         let plays = input.drivers.contains(.instruments)
         let drums = plays ? song?.activity(.drums) ?? 0 : 0.5
-        let hit = frame.beatPower * exp(-phase * 4) * (0.35 + 0.65 * min(1, drums * 1.5))
+        // Above 160 beats a minute every second one is small, see `rise`.
+        let small: Float = (analysis?.tempo ?? 0) > 160 && Int(beat) % 2 == 1 ? 0.2 : 1
+        // The hits that are heard: how far each part rises out of its own last seconds. Then they alone say when, and not
+        // the analysis beside them, or a fast song would hit twice as often.
+        let raw = moves ? levels.flatMap(Self.parts) : nil
+        let hits = input.drivers.contains(.beat) ? raw.map { rise($0, elapsed) } ?? SIMD8(repeating: 0) : SIMD8(repeating: 0)
+        let hit = frame.beatPower * (raw == nil ? exp(-phase * 4) * small : hits[0]) * (0.35 + 0.65 * min(1, drums * 1.5))
         frame.kick = Self.pulse(frame.kick, hit, elapsed)
         frame.snare = Self.pulse(frame.snare, Int(beat) % 2 == 1 ? hit * 0.8 : 0, elapsed)
         // Once a bar, 2 to 5 percent, as a slow swell.
@@ -107,11 +122,17 @@ struct Clockwork {
         frame.loudness = Self.near(frame.loudness, moves ? loud : 0.5, elapsed, 0.8)
         frame.bass = Self.near(frame.bass, plays ? song?.activity(.bass) ?? 0 : 0, elapsed, 0.3)
         frame.vocals = Self.near(frame.vocals, plays ? song?.activity(.vocals) ?? 0 : 0, elapsed, 0.3)
-        let wantedBands = Self.bands(moves ? levels : nil, frame, moves: moves, apart: plays)
+        let force = Self.force(chosen)
+        let wantedBands = Self.bands(raw, frame, breath, moves: moves, apart: plays)
         for band in 0..<8 {
             heard[band] = Self.near(heard[band], wantedBands[band], elapsed, wantedBands[band] > heard[band] ? 0.06 : 0.35)
-            frame.bands[band] = Self.near(frame.bands[band], heard[band], elapsed, 0.07)
+            // The stronger the energy, the less of the steady sound is left between the hits.
+            let goal = raw == nil ? heard[band] : min(1, heard[band] * (1 - 0.7 * min(1, force)) + hits[band] * 0.9 * force)
+            frame.bands[band] = Self.near(frame.bands[band], goal, elapsed, goal > frame.bands[band] ? 0.07 - 0.045 * Double(min(1, force)) : 0.09)
         }
+        // What is heard counts. Where only the analysis is known, its beat does.
+        let punch = raw == nil ? min(1, frame.kick) : max(hits[0], hits[1] * 0.7)
+        frame.punch = Self.near(frame.punch, punch * force, elapsed, punch * force > frame.punch ? 0.022 : 0.10)
 
         if let size {
             if moves, input.speed > 0 {
@@ -172,19 +193,51 @@ struct Clockwork {
 
     // MARK: Sound
 
-    private static func bands(_ levels: [Float]?, _ frame: Frame, moves: Bool, apart: Bool) -> SIMD8<Float> {
+    /// How hard the music may hit: not at all when still, softly when calm, clearly as standard, with everything when vivid.
+    static func force(_ energy: Float) -> Float { pow(energy / 0.9, 1.3) }
+
+    private static func parts(_ levels: [Float]) -> SIMD8<Float>? {
+        guard levels.count >= 8 else { return nil }
+        var parts = SIMD8<Float>()
+        for band in 0..<8 {
+            let part = levels[(band * levels.count / 8)..<((band + 1) * levels.count / 8)]
+            parts[band] = part.reduce(0, +) / Float(part.count)
+        }
+        return parts
+    }
+
+    private mutating func rise(_ raw: SIMD8<Float>, _ elapsed: Double) -> SIMD8<Float> {
+        var hits = SIMD8<Float>()
+        for band in 0..<8 {
+            quiet[band] = Self.near(quiet[band], raw[band], elapsed, raw[band] < quiet[band] ? 0.03 : 2.5)
+            loudest[band] = Self.near(loudest[band], raw[band], elapsed, raw[band] > loudest[band] ? 0.02 : 2.5)
+            let part = min(1, max(0, (raw[band] - quiet[band]) / max(0.12, loudest[band] - quiet[band])))
+            // More than three flashes in a second can cause seizures. In very fast music every second hit is a small one,
+            // so there are never more than three full ones.
+            since[band] += elapsed
+            if isDown[band] > 0, part > 0.5 {
+                share[band] = since[band] < 0.37 ? 0.2 : 1
+                if share[band] == 1 { since[band] = 0 }
+                isDown[band] = 0
+            } else if part < 0.4 { isDown[band] = 1 }
+            hits[band] = part * part * share[band]
+        }
+        return hits
+    }
+
+    private static func bands(_ parts: SIMD8<Float>?, _ frame: Frame, _ breath: Double, moves: Bool, apart: Bool) -> SIMD8<Float> {
         var wanted = SIMD8<Float>(repeating: 0)
-        if let levels, levels.count >= 8 {
-            for band in 0..<8 {
-                let part = levels[(band * levels.count / 8)..<((band + 1) * levels.count / 8)]
-                let level = part.reduce(0, +) / Float(part.count)
-                wanted[band] = min(1, max(0, (level - 0.25) / 0.6))
-            }
+        if let parts {
+            // Near Still the picture hardly follows the sound.
+            let follows = min(1, frame.amount / 0.5)
+            for band in 0..<8 { wanted[band] = 0.35 + (min(1, max(0, (parts[band] - 0.25) / 0.6)) - 0.35) * follows }
         } else if moves {
-            // Without the sound itself, slow waves, and what the analysis knows.
+            // Without the sound itself, slow waves, and what the analysis knows. They reach further the stronger the
+            // energy is: each part comes and goes by itself, like breath, and nothing looks like a beat.
+            let deep = min(1, force(frame.amount))
             for band in 0..<8 {
-                let wave = Float(0.5 + 0.5 * sin(frame.drift * (1.3 + 0.37 * Double(band)) + Double(band) * 2.1))
-                wanted[band] = (0.2 + 0.35 * wave) * (0.5 + 0.5 * frame.loudness)
+                let wave = Float(0.5 + 0.5 * sin(breath * (1.3 + 0.37 * Double(band)) + Double(band) * 2.1))
+                wanted[band] = ((0.2 + 0.35 * wave) * (1 - deep) + (0.03 + 0.95 * wave * wave) * deep) * (0.5 + 0.5 * frame.loudness)
             }
             wanted[0] = max(wanted[0], frame.kick)
             wanted[1] = max(wanted[1], frame.bass * 0.6)
@@ -224,7 +277,7 @@ struct Clockwork {
 
     private static func isClose(_ one: Frame, _ two: Frame) -> Bool {
         let small: Float = 0.0005
-        return abs(one.beatPower - two.beatPower) < small && abs(one.kick - two.kick) < small && abs(one.snare - two.snare) < small
+        return abs(one.beatPower - two.beatPower) < small && abs(one.kick - two.kick) < small && abs(one.punch - two.punch) < small && abs(one.snare - two.snare) < small
             && abs(one.lift - two.lift) < small && abs(one.swell - two.swell) < small && abs(one.loudness - two.loudness) < small && abs(one.bass - two.bass) < small
             && abs(one.vocals - two.vocals) < small && abs(one.amount - two.amount) < small && abs(one.manner - two.manner) < small && simd_reduce_max(simd_abs(one.bands - two.bands)) < small
             && [(one.ground, two.ground), (one.field1, two.field1), (one.field2, two.field2), (one.accent, two.accent)].allSatisfy { simd_reduce_max(simd_abs($0 - $1)) < small }
