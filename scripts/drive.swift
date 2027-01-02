@@ -298,6 +298,42 @@ let before = windows().count
 press("Command+O", 31, cmd, within: 10) { windows().count > before || has("Cancel") }
 picture("choose folder"); leave(); wait(1)
 
+// The words of a song, with a real pointer and a real wheel. This one has a line every four seconds, the first after two.
+press("Command+1 for the words", digits[1], cmd) { has("Recently added") }
+click("Albums"); click("Brass Weather, Dolores Vane"); click("Barometer, Dolores Vane"); wait(0.5)
+press("Command+3 for the words", digits[3], cmd) { find("Reading") != nil }
+click("Reading"); click("Lyrics"); wait(0.5)
+do {
+    let far = "There is a harbor in your coat"
+    func lineTop(_ text: String = far) -> Double { find(text).map { frame($0).minY } ?? -1 }
+    var way: [Double] = []
+    let end = Date(timeIntervalSinceNow: 13)
+    while Date() < end { way.append(lineTop()); wait(0.03) }
+    let steps = zip(way, way.dropFirst()).map { $1 - $0 }
+    print("WORDS moved", (way.first ?? 0) - (way.last ?? 0), "largest step", steps.min() ?? 0, "back", steps.max() ?? 0, "looks", way.count)
+    check("The words move on with the song and never back", (way.first ?? 0) - (way.last ?? 0) > 60 && (steps.max() ?? 0) < 1)
+    if let line = find(far).map(frame), line.width > 0 {
+        let at = CGPoint(x: line.minX + 60, y: line.midY)
+        mouse(.mouseMoved, at); picture("a line under the pointer", after: 0.5)
+        let start = lineTop()
+        for _ in 0..<8 { CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -25, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap); wait(0.03) }
+        wait(0.6)
+        let moved = lineTop()
+        check("The wheel moves the words", start - moved > 60)
+        wait(1.8)
+        check("They stay where they were scrolled to", abs(lineTop() - moved) < 1.5)
+        picture("words scrolled by hand", after: 0)
+        wait(4)
+        print("WORDS", start, moved, lineTop())
+        check("After a while they go back to the song", abs(lineTop() - moved) > 20)
+    } else { check("A line of the words can be found", false) }
+    click(far); wait(0.5)
+    print("WORDS after the click:", says("Progress"))
+    picture("words after a click on a line")
+    click("Stage"); picture("the words on the stage", after: 1.5)
+    click("Reading")
+}
+
 if let window = mainWindow() {
     var size = CGSize(width: 1080, height: 700)
     AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!)
