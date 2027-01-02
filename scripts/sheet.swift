@@ -56,7 +56,7 @@ let (large, middling, small) = (CGRect(x: 20, y: 34, width: min(1880, screen.wid
 func stripBox() -> CGRect {
     let area = windowArea()
     if let strip = seek("Controls", orWords: true) { return strip.box }
-    return CGRect(x: area.minX, y: area.maxY - 152, width: area.width, height: 152)
+    return CGRect(x: area.minX + 10, y: area.maxY - 162, width: area.width - 20, height: 152)
 }
 /// The window without the strip.
 func pageBox() -> CGRect {
