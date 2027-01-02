@@ -65,8 +65,8 @@ func pageBox() -> CGRect {
     return strip.midX > area.midX ? CGRect(x: area.minX, y: area.minY, width: strip.minX - area.minX, height: area.height) : CGRect(x: strip.maxX, y: area.minY, width: area.maxX - strip.maxX, height: area.height)
 }
 /// The side menu, what is open, and the queue, as far as they can be told from what is in them.
-func sideBox() -> CGRect { let page = pageBox(), right = seek("⌘K", whole: false)?.box.maxX ?? page.minX + 274; return CGRect(x: page.minX, y: page.minY + 100, width: right + 12 - page.minX, height: page.height - 100) }
-func queueBox() -> CGRect { let page = pageBox(), left = (queueRows().first?.box.minX ?? page.maxX - 450) - 24; return CGRect(x: left, y: page.minY + 100, width: page.maxX - left, height: page.height - 100) }
+func sideBox() -> CGRect { let page = pageBox(), right = seek("⌘K", whole: false)?.box.maxX ?? page.minX + 274; return CGRect(x: page.minX, y: page.minY + 72, width: right + 12 - page.minX, height: page.height - 72) }
+func queueBox() -> CGRect { let page = pageBox(), left = (queueRows().first?.box.minX ?? page.maxX - 450) - 24; return CGRect(x: left, y: page.minY + 72, width: page.maxX - left, height: page.height - 72) }
 func mainBox() -> CGRect { let side = sideBox(), queue = queueBox(); return CGRect(x: side.maxX + 8, y: side.minY, width: queue.minX - side.maxX - 16, height: side.height) }
 /// The songs in the middle: 52 points tall in an album, 66 in lists with covers.
 func songRows(_ tall: ClosedRange<Double>) -> [Piece] {
@@ -207,7 +207,7 @@ func rowStates(_ paper: Paper, _ kind: String, _ rows: [Piece], playing: Int?) {
     paper.row("\(kind), several", cells)
 }
 func buttons(_ paper: Paper) {
-    let main = mainBox(), page = pageBox(), all = survey(), top = CGRect(x: page.minX, y: page.minY, width: page.width, height: 100)
+    let main = mainBox(), page = pageBox(), all = survey(), top = CGRect(x: page.minX, y: page.minY, width: page.width, height: 72)
     paper.row("Ring button: Play", states("Ring button Play", seek("Play", in: main, all) ?? seek("Pause", in: main, all)))
     paper.row("Tonal button: Shuffle", states("Tonal button Shuffle", seek("Shuffle", in: main, all)))
     paper.row("Quiet button: Back", states("Quiet button Back", seek("Back", in: main, all)))
