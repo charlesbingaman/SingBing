@@ -252,7 +252,7 @@ struct TimedWords: View {
         let isNow = row.id == spot.now, isPast = row.id < (spot.now ?? -1)
         if let text = row.text {
             Button { jump(to: row) } label: {
-                WordLine(row: row, text: text, isNow: isNow, isPast: isPast, isHovered: row.id == chip || isFocused && row.id == cursor)
+                WordLine(row: row, text: text, isNow: isNow, isPast: isPast, isHovered: row.id == chip || isFocused && Keyboard.shared.isUsed && row.id == cursor)
                     .onGeometryChange(for: Double.self) { $0.size.width } action: { places.widths[row.id] = $0 }
                     .padding(.vertical, DS.Words.gap / 2).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
@@ -270,10 +270,10 @@ struct TimedWords: View {
     }
     /// One chip for all lines. It glides from one to the next.
     @ViewBuilder private var under: some View {
-        let isByKeys = isFocused && cursor != nil, at = isByKeys ? cursor : chip
+        let isByKeys = isFocused && cursor != nil && Keyboard.shared.isUsed, at = isByKeys ? cursor : chip
         if let at, let place = places.rows[at], rows.rows.indices.contains(at) {
             let row = rows.rows[at], box = chipBox(at, place)
-            Chip(time: box.hasTime ? row.start : nil, isPressed: isPressed, hasRing: isByKeys && Keyboard.shared.isUsed)
+            Chip(time: box.hasTime ? row.start : nil, isPressed: isPressed, hasRing: isByKeys)
                 .frame(width: box.width, height: (place.height - DS.Words.gap) * (at == spot.now && !isStill ? DS.Words.grown : 1) + DS.Words.chipEnds * 2)
                 .offset(x: -DS.Words.chipSides, y: place.minY + push(at) + DS.Words.gap / 2 - DS.Words.chipEnds)
                 .transition(.opacity)
@@ -349,6 +349,7 @@ struct TimedWords: View {
     private func near(_ id: Int) -> Int? { rows.rows.last { $0.id <= id && $0.text != nil }?.id ?? rows.rows.first { $0.text != nil }?.id }
     private func step(_ way: Int) {
         guard let now = cursor, let new = way > 0 ? rows.rows.first(where: { $0.id > now && $0.text != nil }) : rows.rows.last(where: { $0.id < now && $0.text != nil }) else { return }
+        Keyboard.shared.isUsed = true
         withAnimation(isStill ? DS.Motion.still : DS.Words.light) { cursor = new.id }
         touch()
         guard let place = places.rows[new.id] else { return }

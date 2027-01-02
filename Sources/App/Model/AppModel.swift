@@ -491,6 +491,8 @@ import UniformTypeIdentifiers
         let seconds = seconds ?? 6
         guard seconds.isFinite else { return }
         noticeTask = Task { [weak self] in
+            // While a phone asks to be let in, nothing else is said. Afterwards it has its whole time.
+            while self?.phones.request != nil { guard (try? await Task.sleep(for: .seconds(0.3))) != nil else { return } }
             guard (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
             self?.passing = nil
         }

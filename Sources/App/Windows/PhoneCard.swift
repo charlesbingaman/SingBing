@@ -64,9 +64,9 @@ private struct PairingPanel: View {
     @Environment(\.scheme) private var scheme
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
-            Text("Allow “\(request.phone)”?").font(DS.Font.heading).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
+            Text(request.phone.isEmpty ? "Allow this iPhone?" : "Allow “\(request.phone)”?").font(DS.Font.heading).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
             Text(hasAllowed ? "Now tap “The numbers match” on the iPhone." : "It wants to play music from this Mac. Allow it only if the iPhone shows the same number.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
-            Text(request.digits.prefix(3) + " " + request.digits.suffix(3)).font(.system(size: 52, weight: .semibold, design: .monospaced)).foregroundStyle(DS.Ink.primary)
+            Text(request.digits.prefix(3) + " " + request.digits.suffix(3)).font(.system(size: 56, weight: .semibold, design: .monospaced)).foregroundStyle(DS.Ink.primary)
                 .frame(maxWidth: .infinity).accessibilityLabel(request.digits.map(String.init).joined(separator: " "))
             HStack {
                 Spacer()

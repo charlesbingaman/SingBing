@@ -99,7 +99,7 @@ enum DS {
         static let width = 0.8
         /// Where the line that is sung rests in the card.
         static let place = 0.33
-        static let glow = 0.24, blur = 18.0
+        static let glow = 0.45, blur = 18.0
         /// The stage: the line that is sung, how large the two others are beside it, and the space above and below it.
         static let stage = 43.0, stageQuiet = 26.0 / 43, above = 12.0, below = 14.0, stageWidth = 0.46, stageHeight = 46.0, stageFoot = 28.0
         /// The soft black field behind the three lines. Together with the blur it reaches 40 pt past the words.
