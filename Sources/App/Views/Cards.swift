@@ -143,7 +143,7 @@ private struct CardView: View {
         CardFace(card: card, size: mine ?? cells.size)
             .frame(width: fixed?.width, height: fixed?.height, alignment: .topLeading).animation(nil, value: fixed)
             .allowsHitTesting(!isEditing).covered(isEditing)
-            .opacity(isTile ? 0 : isEditing ? 0.62 : 1)
+            .opacity(isTile ? 0 : isEditing && !isLifted ? 0.62 : 1)
             .modifier(Length(isSizing: isSizing, size: frame.size))
             .scaleEffect(isTile ? small.width / max(frame.width, 1) : 1)
             .frame(width: isSizing ? nil : isTile ? small.width : frame.width, height: isSizing ? nil : isTile ? small.height : frame.height)

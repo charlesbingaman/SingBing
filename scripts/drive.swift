@@ -341,6 +341,8 @@ do {
     print("WORDS after the click:", says("Progress"))
     picture("words after a click on a line")
     click("Stage"); picture("the words on the stage", after: 1.5)
+    // The change from one line to the next, which takes a third of a second. Several looks, or it is missed.
+    for n in 1...8 { picture("the stage goes on \(n)", after: 0.15) }
     // Over the brightest pictures the words still have to be read.
     press("Option+Command+A for the words", 0, [cmd, option]) { has("Chosen for this cover") }
     for style in ["Halftone", "Strings"] {

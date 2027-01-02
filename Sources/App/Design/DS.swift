@@ -107,8 +107,8 @@ enum DS {
         static let glow = 0.45, blur = 18.0
         /// The stage: the line that is sung, how large the two others are beside it, and the space above and below it.
         static let stage = 43.0, stageQuiet = 26.0 / 43, above = 12.0, below = 14.0, stageWidth = 0.46, stageHeight = 46.0, stageFoot = 28.0
-        /// The soft black field behind the three lines. Together with the blur it reaches 40 pt past the words.
-        static let fieldReach = 16.0, fieldBlur = 24.0
+        /// The soft black field behind the three lines: how far it reaches past the words, where it fades out, and how it takes another size.
+        static let fieldSides = 48.0, fieldEnds = 32.0, fieldFade = 64.0, fieldLeast = 320.0, fieldGlide = Animation.easeInOut(duration: 0.35)
         /// How white a line is that was sung, that is still to come, and on the stage before and after the one that is sung.
         static let past = 0.38, coming = 0.62, before = 0.46, after = 0.66
         /// The chip under the line that the pointer is on: how far it reaches past the words.
@@ -117,8 +117,8 @@ enum DS {
         static func font(_ size: Double, isHeavy: Bool = false) -> SwiftUI.Font { .system(size: size, weight: isHeavy ? .bold : .semibold) }
 
         static let press = Animation.easeOut(duration: 0.08), chipOut = Animation.easeOut(duration: 0.18), fadeBack = Animation.easeOut(duration: 0.2), calm = Animation.easeOut(duration: 0.25)
-        /// The stage: how far a line comes up or leaves, and how long that takes.
-        static let rise = 12.0, arrive = Animation.easeOut(duration: 0.25).delay(0.1), leaveUp = Animation.easeOut(duration: 0.2), leave = Animation.easeOut(duration: 0.6)
+        /// The stage: how far a line comes up or leaves, and how long that takes. The one that leaves is gone before the next one is in its place.
+        static let rise = 12.0, away = 24.0, arrive = Animation.easeOut(duration: 0.25).delay(0.1), leaveUp = Animation.easeOut(duration: 0.12), leave = Animation.easeOut(duration: 0.6)
         static let light = Motion.carry, dim = Animation.easeOut(duration: 0.45)
         /// The text glides on to the next line, or back to the song from farther away.
         static let glide = Animation.spring(response: 0.55, dampingFraction: 1), back = Animation.spring(response: 0.7, dampingFraction: 1)

@@ -83,7 +83,7 @@ import SwiftUI
         cancel()
         disarm()
         focused = nil
-        withAnimation(carry(DS.Motion.move)) { isEditing = false }
+        withAnimation(carry(DS.Motion.move)) { isEditing = false; app.clearTray() }
     }
     /// The board gets smaller, so that the tray has room below it. Where motion is reduced, the tray lies over the board instead.
     func scale(_ height: Double) -> Double { isStill || height <= 0 ? 1 : min(0.88, (height - Self.tray - Self.trayGap) / height) }

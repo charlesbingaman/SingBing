@@ -545,6 +545,8 @@ import UniformTypeIdentifiers
         passing = nil
         action.run()
     }
+    /// What was said in the tray of the cards would lie over them once the tray is gone. A problem stays.
+    func clearTray() { if passing?.isProblem == false { passing = nil } }
     func dismissNotice() { if passing != nil { passing = nil } else { hidesStanding = true } }
 
     /// One notice in plain words for songs that couldn't be played, however many there are in a row.
