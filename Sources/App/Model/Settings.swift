@@ -48,6 +48,8 @@ struct Choices: Codable, Equatable {
     // Layout
     var pageOrder = Page.allCases
     var layout = CardLayout.reading
+    /// The cards of Now Playing, where somebody can arrange them.
+    var cards = CardBoard.original
     var edge = Edge.bottom
     var fullScreenEdge = Edge.bottom
     var fullScreenGap = GapStyle.black
@@ -96,7 +98,7 @@ struct Choices: Codable, Equatable {
         take(.energy, \.energy); take(.songSetsEnergy, \.songSetsEnergy); take(.pairing, \.pairing); take(.albumPairings, \.albumPairings); take(.tintedGround, \.tintedGround)
         take(.handSet, \.handSet); take(.handOn, \.handOn); take(.showsMore, \.showsMore); take(.visualizer, \.visualizer)
         take(.highlights, \.highlights); take(.glass, \.glass)
-        take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
+        take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.cards, \.cards); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
         take(.albumView, \.albumView); take(.tileWidth, \.tileWidth); take(.isLeveling, \.isLeveling); take(.services, \.services); take(.skippedPaths, \.skippedPaths)
         take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.trackpadClicks, \.trackpadClicks); take(.keys, \.keys); take(.start, \.start); take(.origin, \.origin)
@@ -136,7 +138,7 @@ struct Choices: Codable, Equatable {
     mutating func takeLook(of other: Choices) {
         (energy, songSetsEnergy, handSet, handOn, pairing, tintedGround) = (other.energy, other.songSetsEnergy, other.handSet, other.handOn, other.pairing, other.tintedGround)
         (visualizer, highlights, glass) = (other.visualizer, other.highlights, other.glass)
-        (pageOrder, layout, edge, fullScreenEdge) = (other.pageOrder, other.layout, other.edge, other.fullScreenEdge)
+        (pageOrder, layout, cards, edge, fullScreenEdge) = (other.pageOrder, other.layout, other.cards, other.edge, other.fullScreenEdge)
         (fullScreenGap, windowGap, gapWidth) = (other.fullScreenGap, other.windowGap, other.gapWidth)
     }
     /// For undo, which also brings back the colors of single albums.
@@ -165,6 +167,7 @@ struct Choices: Codable, Equatable {
         see(\.glass) { $0.rawValue.capitalized + " Glass" }
         see(\.pageOrder) { _ in "Order of the Pages" }
         see(\.layout) { $0.title + " Layout" }
+        see(\.cards) { _ in "Cards in Now Playing" }
         for path in [\Choices.edge, \.fullScreenEdge] { see(path) { $0.command.title } }
         for path in [\Choices.fullScreenGap, \.windowGap] { see(path) { _ in "Gaps" } }
         return names.isEmpty ? nil : names.count == 1 ? (names[0], slides) : ("Change of the Look", false)

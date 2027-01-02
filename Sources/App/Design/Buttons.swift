@@ -383,6 +383,7 @@ struct ActionButton: View {
     var isMain = false
     /// Leads away without doing anything, such as Cancel: only the words until the pointer comes.
     var isQuiet = false
+    var ink = DS.Ink.primary
     /// Lit while what it starts is going on, such as Shuffle.
     var isOn = false
     /// "Added", shown in the button for a moment after a click, for what happens elsewhere on the screen.
@@ -412,7 +413,7 @@ struct ActionButton: View {
                 if let done { words(short == "" ? "" : done, "checkmark").opacity(isDone ? 1 : 0).accessibilityHidden(!isDone) }
             }
             .font(DS.Font.strong).lineLimit(1).fixedSize()
-            .foregroundStyle((isMain || isOn || isDone) && isAlive ? accentText : DS.Ink.primary)
+            .foregroundStyle((isMain || isOn || isDone) && isAlive ? accentText : ink)
             .padding(.horizontal, short == nil ? 20 : 14).frame(minHeight: DS.Size.touch)
             .overlay(Capsule(style: .circular).strokeBorder(isMain ? isAlive ? scheme.accentColor : DS.Ink.primary : .clear, lineWidth: DS.Size.ring))
         }

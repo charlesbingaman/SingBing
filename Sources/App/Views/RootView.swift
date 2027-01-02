@@ -123,7 +123,7 @@ struct RootView: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 // The bar is close to the top: the cards get the height.
-                .padding(.top, DS.Space.m).padding([.horizontal, .bottom], app.pageWidth < 620 ? DS.Space.n : DS.Space.l)
+                .padding(.top, DS.Space.m).padding([.horizontal, .bottom], app.pageInset)
                 .modifier(Settled(width: app.pageWidth, isOpen: app.menuIsOpen))
                 .transition(.opacity)
             } else {
@@ -187,6 +187,8 @@ private struct PageGround: View {
         let isCard = app.page == .nowPlaying && choices.layout == .party
         if app.showsOnlyVisualizer || (choices.visualizer != nil && !isCard) {
             Visualizer(input, style: choices.visualizer ?? .halftone, isBehindText: !app.showsOnlyVisualizer) { [levels = app.levels] in levels.now() }
+                // With a card of its own it rests here, so that there are not two at full strength.
+                .overlay { if app.showsCards, choices.cards.has(.visualizer) { Color.black.opacity(0.65).allowsHitTesting(false) } }
         } else { LivingBackground(input) }
     }
 }
@@ -300,7 +302,9 @@ private struct NoticeLayer: View {
     }
     /// Above the one bar of karaoke, and above the line that tells what can be done inside a song.
     private var lift: Double {
-        switch app.songView { case .karaoke: SongStage.barHeight; case .inside: DS.Size.touch + DS.Space.xs; case .equalizer, nil: 0 }
+        // In the middle of the tray, so that it covers no card.
+        if app.cards.isEditing { return app.pageInset - DS.Space.n + (CardDesk.tray - DS.Size.touch) / 2 }
+        return switch app.songView { case .karaoke: SongStage.barHeight; case .inside: DS.Size.touch + DS.Space.xs; case .equalizer, nil: 0 }
     }
 }
 
@@ -421,7 +425,7 @@ private struct TopBar: View {
                     let name = source.name.count > 30 ? source.name.prefix(28).trimmingCharacters(in: .whitespaces) + "…" : source.name
                     PillButton(title: "Playing from \(name)") { app.open(place) }.fixedSize().glassEffectTransition(.materialize).tip("Go to \(source.name)")
                 }
-                PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").tip("Appearance", shortcut: app.key(of: .toggleAppearance)?.symbol)
+                PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.unavailable(app.cards.isEditing).accessibilityLabel("Appearance").tip(app.cards.isEditing ? "Finish editing the cards first" : "Appearance", shortcut: app.key(of: .toggleAppearance)?.symbol)
             }
             // What comes forms out of light as glass does, and the pieces beside it make room.
             .animation(isStill ? DS.Motion.still : DS.Motion.move, value: app.page)

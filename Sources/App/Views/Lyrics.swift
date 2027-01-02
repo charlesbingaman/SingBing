@@ -495,7 +495,10 @@ struct StageLyrics: View {
             }
             // Room for two rows of each, so that the title and the line that is sung stay where they are.
             .frame(width: width, height: Self.top + Self.row * 2 + DS.Words.below + Self.row * Self.quiet * 2, alignment: .topLeading)
-            .background { RoundedRectangle(cornerRadius: DS.Words.fieldBlur).fill(.black.opacity(0.3)).padding(.top, Self.row * Self.quiet * 2 - max(before(rows.rows), Self.row * Self.quiet)).padding(-DS.Words.fieldReach).blur(radius: DS.Words.fieldBlur).allowsHitTesting(false) }
+            .background(alignment: .topLeading) {
+                let field = field(rows.rows)
+                WordsField().frame(width: field.width, height: field.height).offset(x: field.minX, y: field.minY).animation(DS.Words.fieldGlide, value: field)
+            }
             .opacity(spot.isOver ? 0 : 1).animation(DS.Words.leave, value: spot.isOver)
             .padding(.bottom, DS.Words.stageFoot)
             .modifier(FollowsRows(rows: rows, spot: Binding { spot } set: { new in
@@ -505,6 +508,19 @@ struct StageLyrics: View {
             }))
             .onChange(of: app.now.track?.id) { sizes = [:] }
         }
+    }
+    /// Where it is dark behind the words. It follows the lines that are there, not the room for them.
+    private func field(_ rows: [WordRows.Row]) -> CGRect {
+        let now = spot.now ?? 0
+        func size(_ i: Int) -> CGSize {
+            guard rows.indices.contains(i) else { return .zero }
+            let whole = rows[i].text == nil ? CGSize(width: 54, height: Self.row) : sizes[i] ?? CGSize(width: 0, height: Self.row), part = i == now ? 1 : Self.quiet
+            return CGSize(width: whole.width * part, height: whole.height * part)
+        }
+        let first = now > 0 ? Self.top - DS.Words.above - before(rows) : Self.top, after = size(now + 1).height
+        let last = Self.top + size(now).height + (after > 0 ? DS.Words.below + after : 0)
+        let wide = max((now - 1...now + 1).map { size($0).width }.max() ?? 0, 0) + DS.Words.fieldSides * 2
+        return CGRect(x: -DS.Words.fieldSides, y: first - DS.Words.fieldEnds, width: max(wide, DS.Words.fieldLeast), height: last - first + DS.Words.fieldEnds * 2)
     }
     /// How tall the line before is as it is drawn.
     private func before(_ rows: [WordRows.Row]) -> Double {
@@ -529,9 +545,22 @@ struct StageLyrics: View {
                 }
                 .offset(y: i < now ? Self.top - DS.Words.above - before(rows) : isNow ? Self.top : Self.top + (rows[now].text == nil ? Self.row : Double(sizes[now].map(\.height) ?? CGFloat(Self.row))) + DS.Words.below)
                 .transition(isStill ? .opacity : .asymmetric(
-                    insertion: .offset(y: DS.Words.rise).combined(with: .opacity).animation(DS.Words.arrive), removal: .offset(y: -DS.Words.rise).combined(with: .opacity).animation(DS.Words.leaveUp)))
+                    insertion: .offset(y: DS.Words.rise).combined(with: .opacity).animation(DS.Words.arrive), removal: .offset(y: -DS.Words.away).combined(with: .opacity).animation(DS.Words.leaveUp)))
             }
         }
+    }
+}
+
+/// Soft black behind the three lines. It fades out on all four sides, so that no end of it shows over a bright picture.
+private struct WordsField: View {
+    var body: some View {
+        GeometryReader { space in
+            let (x, y) = (min(DS.Words.fieldFade / max(space.size.width, 1), 0.5), min(DS.Words.fieldFade / max(space.size.height, 1), 0.5))
+            Rectangle().fill(.black.opacity(0.3)).mask(Self.fade(x, .leading, .trailing)).mask(Self.fade(y, .top, .bottom))
+        }.allowsHitTesting(false)
+    }
+    private static func fade(_ part: Double, _ from: UnitPoint, _ to: UnitPoint) -> LinearGradient {
+        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: part), .init(color: .black, location: 1 - part), .init(color: .clear, location: 1)], startPoint: from, endPoint: to)
     }
 }
 

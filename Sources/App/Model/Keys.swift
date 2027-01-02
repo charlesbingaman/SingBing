@@ -55,6 +55,8 @@ import Commands
         if !isTyping, app.panel == nil, app.stageIsOpen, app.songView == .karaoke || (ButtonFocus.count == 0 && !SliderFocus.isOn && !ListFocus.shared.isOn), app.stage.takes(event) { return true }
         // The arrow keys belong to the slider the keyboard is on.
         if SliderFocus.isOn, (123...126).contains(event.keyCode) { return false }
+        // The card that the keyboard is on, while the cards are arranged.
+        if !isTyping, app.panel == nil, app.cards.takes(event) { return true }
         // The queue and the playlists answer the arrow keys, Return and Escape themselves while the keyboard is in them.
         if !isTyping, app.panel == nil || app.panel == .appearance, !app.visualizerIsFull, app.songView == nil, !ListFocus.shared.isOn, pick(event, app) { return true }
         guard !isTyping, app.panel == nil || app.panel == .appearance || app.panel == .shortcuts else { return false }
@@ -100,6 +102,8 @@ extension AppModel {
     /// Closes what lies on top, one thing at a time. What is dragged, a menu, and a name that is being typed come before this.
     func escape() -> Bool {
         if panel != nil, panel != .appearance { closePanel(); return true }
+        // A card in the hand goes back first.
+        if cards.isEditing { if cards.held != nil { cards.cancel() } else { cards.end() }; return true }
         // What is out of sight is left as it is.
         if songView == nil, !visualizerIsFull {
             if !picks.ids.isEmpty { picks.clear(); return true }

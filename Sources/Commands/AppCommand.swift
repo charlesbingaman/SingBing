@@ -12,7 +12,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case showAllMusic, showLocalOnly, showAppleMusicOnly
     case commandSearch, undoQueue, redoQueue, clearUpNext
     case showLibrary, showPlaylists, showNowPlaying, goBack, goForward, toggleQueue, toggleAppearance, karaoke, insideTheSong, equalizer, equalizerMono
-    case layoutReading, layoutStage, layoutParty
+    case layoutReading, layoutStage, layoutParty, editCards, originalCards
     case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, visualizerStrings, fullScreenVisualizer, fullScreen
     case intensityAuto, presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
     case stripBottom, stripTop, stripLeft, stripRight
@@ -68,6 +68,8 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .layoutReading: Info("Default Layout", .view, .init("1", [.command, .option]), "reading standard normal cards lyrics text arrangement", "Shows the cover, the lyrics with the credits, and the queue in Now Playing.")
         case .layoutStage: Info("Stage Layout", .view, .init("2", [.command, .option]), "cards cover picture arrangement", "Fills Now Playing with the visualizer, with the title and one line of the lyrics.")
         case .layoutParty: Info("Party Layout", .view, .init("3", [.command, .option]), "cards queue friends arrangement", "Shows the cover, a large queue, the visualizer and a clock in Now Playing.")
+        case .editCards: Info("Edit Now Playing Cards…", .view, nil, "edit cards widgets customize customise arrange layout add remove move resize size tiles", "Lets you add, remove, move and size the cards of Now Playing.")
+        case .originalCards: Info("Restore Original Now Playing Layout", .view, nil, "reset default cards widgets arrangement", "Puts the cards of Now Playing back where they were at first.")
         case .karaoke: Info("Karaoke", .view, .init("k", [.command, .shift]), "sing along singer voice vocals lyrics words microphone instrumental quiet remove", "Turns the singer down by any amount, and shows the words in large letters.")
         case .insideTheSong: Info("Inside the Song", .view, .init("i", .command), "parts stems split apart voice drums bass instruments mix separate isolate solo", "Takes the song apart into voice, drums, bass and the rest, to move each of them.")
         case .equalizer: Info("EQ", .view, .init("e", .command), "equalizer equaliser mixer sound bass treble mids frequency band fader meter spectrum loudness tone", "Opens or closes the page that shapes the sound, with live meters.")
@@ -129,7 +131,7 @@ extension AppCommand {
         switch self {
         case .newPlaylist, .importPlaylists, .showAllMusic, .showLocalOnly, .showAppleMusicOnly, .commandSearch,
              .showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .toggleQueue, .toggleAppearance, .karaoke, .insideTheSong, .equalizer, .equalizerMono,
-             .layoutReading, .layoutStage, .layoutParty,
+             .layoutReading, .layoutStage, .layoutParty, .editCards, .originalCards,
              .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .fullScreenVisualizer, .fullScreen,
              .intensityAuto, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing, .stripBottom, .stripTop, .stripLeft, .stripRight,
              .addToPlaylist, .goToAlbum, .goToArtist, .allShortcuts: true
@@ -170,6 +172,8 @@ public struct CommandContext: Hashable, Sendable {
     public var canRedo = false
     /// The equalizer lies over the page and leaves no room for the queue.
     public var hasNoQueue = false
+    /// Somebody arranged the cards of Now Playing.
+    public var hasOwnCards = false
     /// What undo and redo would do, such as "Move 3 Songs".
     public var undoName: String?
     public var redoName: String?
@@ -192,6 +196,9 @@ public struct CommandContext: Hashable, Sendable {
         // The one that is chosen stays available, or nobody could see that it is.
         case .showLocalOnly, .showAppleMusicOnly: hasAppleMusic || isActive(command)
         case .toggleQueue: !hasNoQueue
+        // It would take the room that the cards need.
+        case .toggleAppearance: !isActive(.editCards)
+        case .originalCards: hasOwnCards
         case .karaoke, .insideTheSong: hasSong || isActive(command)
         case .goBack: canGoBack
         case .goForward: canGoForward
@@ -214,6 +221,7 @@ public struct CommandContext: Hashable, Sendable {
         case .toggleQueue where isActive(command): "Hide Queue"
         case .toggleAppearance where isActive(command): "Hide Appearance"
         case .equalizer where isActive(command): "Close EQ"
+        case .editCards where isActive(command): "Done Editing Cards"
         case .karaoke where isActive(command): "Close Karaoke"
         case .insideTheSong where isActive(command): "Close Inside the Song"
         case .mute where isActive(command): "Unmute"
