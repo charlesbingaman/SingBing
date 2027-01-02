@@ -262,9 +262,10 @@ extension OneApp {
             app.perform(.insideTheSong)
             try await AppTests.until("the song") { app.stage.shop.isAwake }
             try await hand.settle(1)
-            let stage = app.stage, room = stage.room
-            // The page begins at the window's own corner, or a little further in.
-            let canvas = try #require(Self.canvas(in: hand.view)), frame = canvas.convert(canvas.bounds, to: nil)
+            let stage = app.stage, canvas = try #require(Self.canvas(in: hand.view))
+            // The page begins at the window's own corner, or a little further in. On a slow Mac it finds its place late.
+            var frame: CGRect { canvas.convert(canvas.bounds, to: nil) }
+            var room: CGRect { stage.room }
             func run(_ seconds: Double) { for i in 0..<Int(seconds * 120) { stage.step(1 / 120, size: frame.size, at: CACurrentMediaTime() + Double(i) / 120) } }
             #expect(room.width > 900 && room.height > 500, "\(room)")
             run(1.5)

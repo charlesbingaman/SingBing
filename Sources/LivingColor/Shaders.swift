@@ -281,7 +281,7 @@ enum Shaders {
             slope -= d / (wide * wide) * g;
             // The color lies on the hills only. The land between them is black. Hills that the music raises
             // are wider too, so there the color begins higher up and grows faster.
-            float lie = max(0.0, g - 0.16 - 0.32 * force(u) - 0.42 * smoothstep(0.55, 0.9, amount)) * (1.15 + 0.35 * force(u) + 0.35 * smoothstep(0.55, 0.9, amount));
+            float lie = max(0.0, g - 0.21 - 0.32 * force(u) - 0.42 * smoothstep(0.55, 0.9, amount)) * (1.25 + 0.35 * force(u) + 0.25 * smoothstep(0.55, 0.9, amount));
             if (i == 0 || i == 2) { warm += lie; } else { cool += lie; }
         }
         // Relief: a low lamp that wanders around the land.
