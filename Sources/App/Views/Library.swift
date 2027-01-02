@@ -495,7 +495,10 @@ private struct AlbumTile: View {
                 CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.tile)
                     .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(.white.opacity(0.1), lineWidth: 1)).padding(.bottom, 5)
                 Text(album.title).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(1)
-                Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+                HStack(spacing: DS.Space.xs) {
+                    Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+                    if album.isStreamed { SourceSymbol(size: 14, ink: DS.Ink.off) }
+                }
             }
         } whole: { WholeTile(album: album) }
     }
@@ -527,13 +530,16 @@ private struct WholeTile: View {
                     .animation(DS.Motion.hover, value: isUp)
                     .padding(.bottom, 5)
                 Text(album.title).wholeName(album.title, DS.Font.strong).foregroundStyle(DS.Ink.primary)
-                Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+                HStack(spacing: DS.Space.xs) {
+                    Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+                    if album.isStreamed { SourceMark(.all, isLit: isHovered) }
+                }
             }
         }
         .buttonStyle(PressStyle(depth: DS.Depth.row, kind: .bare, outset: 3)).onHover { isHovered = $0 }
         .carries { carried(album, app) }
         .popMenu(isRow: false, light: nil) { app.menu(of: album) }
-        .accessibilityLabel("\(album.title), \(album.artist)").accessibilityAddTraits(isRinged ? .isSelected : [])
+        .accessibilityLabel("\(album.title), \(album.artist)" + (album.isStreamed ? ", " + MusicSource.spoken : "")).accessibilityAddTraits(isRinged ? .isSelected : [])
     }
     private func play() { Task { if let (songs, source) = await app.songs(in: .album(album.id), origin: app.settings.choices.origin) { app.play(songs, from: source) } } }
 }
@@ -547,27 +553,33 @@ private struct AlbumRow: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let isRinged = app.tiles.cursor == .album(album.id)
-        Stepwise(isUrgent: isRinged) { app.open(.album(album.id)) } look: { look } whole: { whole(isRinged) }
+        Stepwise(isUrgent: isRinged) { app.open(.album(album.id)) } look: { look { SourceSymbol(size: 14, ink: DS.Ink.off) } } whole: { whole(isRinged) }
     }
-    private var look: some View {
+    private func look(@ViewBuilder mark: () -> some View) -> some View {
         HStack(spacing: 14) {
             CoverArt(cover: album.cover, name: album.coverName, size: .row).frame(width: DS.Size.thumb)
-            VStack(alignment: .leading, spacing: 1) { Text(album.title).font(DS.Font.row); Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) }.lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) { Text(album.title).font(DS.Font.row); HStack(spacing: DS.Space.xs) { Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary); if album.isStreamed { mark() } } }.lineLimit(1)
             Spacer()
             Text(album.year.map(String.init) ?? "").frame(width: 60, alignment: .trailing)
             Text("\(album.trackCount)").frame(width: 50, alignment: .trailing)
         }.font(DS.Font.number).foregroundStyle(DS.Ink.primary).padding(.horizontal, 10).frame(height: app.settings.choices.largeRows ? 76 : 66)
     }
     private func whole(_ isRinged: Bool) -> some View {
-        Button { app.open(.album(album.id)) } label: { look }
+        Button { app.open(.album(album.id)) } label: { look { SourceMark(.all) } }
         .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isRinged)).ringed(isRinged).carries { carried(album, app) }.popMenu(isRow: true) { app.menu(of: album) }
-        .accessibilityLabel([album.title, album.artist, album.year.map(String.init), "\(album.trackCount) \(album.trackCount == 1 ? "song" : "songs")"].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([album.title, album.artist, album.year.map(String.init), "\(album.trackCount) \(album.trackCount == 1 ? "song" : "songs")", album.isStreamed ? MusicSource.spoken : nil].compactMap { $0 }.joined(separator: ", "))
     }
+}
+
+extension Album {
+    /// Every song of it is an Apple Music download.
+    var isStreamed: Bool { trackCount > 0 && openCount == 0 }
 }
 
 extension AppModel {
     @PopItems fileprivate func menu(of album: Album) -> [PopItem] {
         let with: (@escaping ([Track], QueueSource) -> Void) -> Void = { use in Task { if let (songs, source) = await self.songs(in: .album(album.id), origin: self.settings.choices.origin) { use(songs, source) } } }
+        PopItem.source(album.isStreamed ? .all : nil)
         PopItem("Play") { with { self.play($0, from: $1) } }
         PopItem("Shuffle") { with { self.shuffle($0, from: $1) } }
         PopItem("Add to Up Next") { with { songs, _ in self.playNext(songs) } }
@@ -607,7 +619,7 @@ extension AppModel {
     func spokenState(of track: Track) -> String {
         var parts: [String] = []
         if player.queue.current?.track == track.id { parts.append(player.isPlaying ? "Playing" : "Paused") }
-        switch track.access { case .protected: parts.append("Apple Music"); case .unsupported: parts.append("Can't be played on this Mac"); default: break }
+        switch track.access { case .protected: parts.append(MusicSource.spoken); case .unsupported: parts.append("Can't be played on this Mac"); default: break }
         return parts.joined(separator: ", ")
     }
     /// Where a song leads, for every menu on a song.
@@ -723,7 +735,10 @@ private struct AlbumPage: View {
                         CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.panel).looksForCover(of: album.id, hasCover: album.cover != nil).frame(width: app.pageWidth < 700 ? 88 : app.pageWidth < 1300 ? 130 : 190)
                             .popMenu(isRow: false, light: .corners(DS.Radius.panel)) { app.menu(of: album) }
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(["Album", album.year.map(String.init), "\(songs.count) \(songs.count == 1 ? "song" : "songs")", "\(Int(songs.reduce(0) { $0 + $1.seconds } / 60)) min"].compactMap { $0 }.joined(separator: " · ")).labelStyle()
+                            HStack(spacing: 7) {
+                                if !songs.isEmpty, songs.allSatisfy({ $0.access == .protected }) { SourceMark(.all, size: 12, isLit: true, isStop: true) }
+                                Text(["Album", album.year.map(String.init), "\(songs.count) \(songs.count == 1 ? "song" : "songs")", "\(Int(songs.reduce(0) { $0 + $1.seconds } / 60)) min"].compactMap { $0 }.joined(separator: " · ")).labelStyle()
+                            }
                             Text(album.title.isEmpty ? "No album" : album.title).font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
                             Button { app.open(.artist(album.artist)) } label: { Text(album.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(album.artist)")
                             Spacer(minLength: 8)
@@ -903,9 +918,8 @@ struct SongRow: View {
                     if style != .numbered || track.artist != track.shownAlbumArtist { Text(track.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) }
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if style == .wide, app.roomWidth > 1300 { Text(track.album).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
-                if track.access == .protected {
-                    Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize().tip("An Apple Music song. Apple's own player streams it.")
-                } else if track.access == .unsupported { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
+                SourceMark(track, isLit: isHovered || isPicked || isNow)
+                if track.access == .unsupported { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
                 // The same songs as in the menu.
                 QueueSlot(isShown: (isHovered || isPicked) && track.canPlay) { app.playNext(app.picks.meant(by: track)) } last: { app.playLast(app.picks.meant(by: track)) }
                 Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
@@ -923,6 +937,7 @@ struct SongRow: View {
         .popMenu(isRow: true) {
             // The songs are gathered only when something is chosen, because every row on the screen asks for its menu.
             let count = isPicked ? app.picks.ids.count : 1, meant = { app.picks.meant(by: track) }
+            if count == 1 { PopItem.source(MusicSource(track)) }
             if isNow { PopItem(key == .pause ? "Pause" : "Play") { app.player.togglePlay() } } else { PopItem("Play", isDisabled: track.access == .unsupported) { play() } }
             PopItem(count == 1 ? "Add to Up Next" : "Add \(count) Songs to Up Next") { app.playNext(meant()) }
             PopItem(count == 1 ? "Add to Queue" : "Add \(count) Songs to Queue") { app.playLast(meant()) }
@@ -953,7 +968,7 @@ struct SidePanel: View {
                         Spacer(minLength: 0)
                     }
                 }.buttonStyle(PressStyle(depth: DS.Depth.row)).tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
-                    .popMenu(isRow: false) { app.places(of: track) }
+                    .popMenu(isRow: false) { PopItem.source(MusicSource(track)); app.places(of: track) }
                 LyricLine(font: DS.Font.heading)
             }
             QueueList(showsHistory: false)

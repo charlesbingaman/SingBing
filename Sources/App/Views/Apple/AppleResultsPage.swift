@@ -25,7 +25,7 @@ struct AppleResultsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.n) {
                 Text("“\(words)”").font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary).lineLimit(1).minimumScaleFactor(0.6)
-                HStack(spacing: 7) { StreamSign(ink: DS.Ink.tertiary).accessibilityHidden(true); Text("Apple Music · Whole catalog").labelStyle() }
+                HStack(spacing: 7) { SourceMark(.all, size: 12, isLit: true, isStop: true); Text("Apple Music · Whole catalog").labelStyle() }
                 // In a narrow window it moves sideways.
                 ViewThatFits(in: .horizontal) { parts; ScrollView(.horizontal, showsIndicators: false) { parts } }
                 if isFirst, let line = AppleLine(app, words: words) { line }

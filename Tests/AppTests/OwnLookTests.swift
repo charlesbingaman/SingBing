@@ -121,6 +121,27 @@ extension DragTests {
         try hand.picture("own-popup")
     }
 
+    /// A press on the mark opens its note and leaves the song alone.
+    @Test func theSourceMarkExplainsItself() {
+        var own = Track(path: "a", title: "One"), download = own, stream = Track(path: Track.streamPrefix + "1", title: "Two")
+        own.access = .open; download.access = .protected; stream.access = .protected
+        #expect(SourceMark(own) == nil && SourceMark(nil) == nil)
+        #expect(SourceMark(download)?.source == .download && SourceMark(stream)?.source == .catalog)
+        let tips = Tips()
+        defer { tips.stop() }
+        tips.hold(.download, at: CGRect(x: 10, y: 10, width: 14, height: 14))
+        tips.hover(UUID(), .init(words: "Other", shortcut: nil, frame: .zero), at: .zero); tips.leave(UUID())
+        #expect(tips.shown?.source == .download, "It stays until a press elsewhere")
+    }
+
+    @Test func wordsOfTheSearch() {
+        func found(_ title: String, _ words: String) -> [String] { SearchWords.matches(in: title, for: words).map { String(title[$0]) } }
+        #expect(found("Harbor Lights at the Harbor", "harb li") == ["Harb", "Harb", "Li"])
+        #expect(found("Élan", "ela") == ["Éla"] && found("Sharbor", "harb").isEmpty && found("One", " ").isEmpty)
+        let fits: [Int] = ["ninth floor", "nin", "flo", "oor"].map { SearchWords.fit("Ninth Floor", $0) }
+        #expect(fits == [3, 2, 1, 0])
+    }
+
     @Test func tipsComeAndGo() async throws {
         let app = try await AppTests.app()
         let hand = Hand(app)

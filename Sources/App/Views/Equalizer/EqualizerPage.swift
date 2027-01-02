@@ -8,7 +8,7 @@ struct EqualizerHead: View {
     var body: some View {
         StyleToggle(isMono: desk.isMono) { desk.isMono.toggle() }
         LampSwitch(name: "EQ on", isOn: desk.control.summary.isOn) { desk.change { $0.isOn.toggle() } }.disabled(desk.isLocked)
-            .tip(desk.isLocked ? "Not for Apple Music songs" : desk.control.summary.isOn ? "Hear it without the EQ" : "Switch the EQ on").equalizerStyle(desk)
+            .tip(desk.isLocked ? "Doesn't work with streamed songs" : desk.control.summary.isOn ? "Hear it without the EQ" : "Switch the EQ on").equalizerStyle(desk)
     }
 }
 private struct EqualizerStyle: ViewModifier {
@@ -73,7 +73,7 @@ struct EqualizerPage: View {
 
     /// What can't be used says why.
     private func why(_ help: String, unless reason: String? = nil) -> String { lockedWords ?? reason ?? help }
-    private var lockedWords: String? { desk.isLocked ? "Not for Apple Music songs" : nil }
+    private var lockedWords: String? { desk.isLocked ? "Doesn't work with streamed songs" : nil }
 
     private func symbol(_ symbol: String, _ name: String, _ help: String, key: String? = nil, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }

@@ -54,21 +54,6 @@ struct CatalogArt: View {
     }
 }
 
-/// The one sign for "streams from Apple Music, not on this Mac".
-struct StreamSign: View {
-    var ink = DS.Ink.off
-    var body: some View { Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(ink).accessibilityLabel("Streams from Apple Music") }
-}
-
-/// Where a song of Apple Music comes from: it streams, or it is a download on this Mac. Nothing for the person's own files.
-struct SourceSign: View {
-    let track: Track?
-    var body: some View {
-        if let track, track.isStream { StreamSign().tip("Streams from Apple Music") }
-        else if track?.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).tip("Apple Music download").accessibilityLabel("Apple Music download") }
-    }
-}
-
 struct ExplicitSign: View {
     var body: some View {
         Text("E").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(DS.Ink.tertiary).frame(width: 16, height: 16)
@@ -78,12 +63,12 @@ struct ExplicitSign: View {
 
 /// Where a row will be, with a slow light across it.
 struct WaitingRow: View {
-    var tile = PanelSize.tile
+    var tile = PanelSize.tile, corner = DS.Radius.item, gap = DS.Space.m
     var isRound = false
     var number: Int = 0
     var body: some View {
-        HStack(spacing: DS.Space.m) {
-            Group { if isRound { Circle() } else { RoundedRectangle(DS.Radius.item) } }.frame(width: tile, height: tile)
+        HStack(spacing: gap) {
+            Group { if isRound { Circle() } else { RoundedRectangle(corner) } }.frame(width: tile, height: tile)
             VStack(alignment: .leading, spacing: 7) {
                 Capsule(style: .circular).frame(width: 150 + Double(number * 47 % 90), height: 11)
                 Capsule(style: .circular).frame(width: 90 + Double(number * 31 % 70), height: 9)

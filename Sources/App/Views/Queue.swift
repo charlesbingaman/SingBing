@@ -31,7 +31,7 @@ struct QueueList: View {
                 switch row {
                 case .historyHead: header("History", "\(app.player.queue.history.count) played", help: allHistory ? "Show only the last song" : "Show what has played") { allHistory.toggle() }
                 case .past(let item): QueueRow(item: item, state: RowState(isQuiet: state.isQuiet)) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
-                    .popMenu(isRow: true) { if let track = app.index[item.track] { PopItem("Add to Up Next") { app.playNext([track]) }; PopItem("Add to Queue") { app.playLast([track]) }; PopItem.divider; app.places(of: track) } }
+                    .popMenu(isRow: true) { if let track = app.index[item.track] { PopItem.source(MusicSource(track)); PopItem("Add to Up Next") { app.playNext([track]) }; PopItem("Add to Queue") { app.playLast([track]) }; PopItem.divider; app.places(of: track) } }
                 case .upNextHead: header("Up next", app.player.queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
                 case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing queued. Drag songs here, or press ⌥↩ on any song." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                     // An empty queue makes room as its rows would. Above other songs the words would be in the way.
@@ -78,7 +78,7 @@ struct QueueList: View {
         let all = selected.contains(item.id) ? selected : [item.id], count = all.count
         return QueueRow(item: item, state: state) { jump(item) }
             .popMenu(isRow: true) {
-                if count == 1 { PopItem("Play Now") { jump(item) } }
+                if count == 1 { PopItem.source(MusicSource(app.index[item.track])); PopItem("Play Now") { jump(item) } }
                 PopItem(count == 1 ? "Move to Up Next" : "Move \(count) Songs to Up Next") { toUpNext(all) }
                 PopItem("Move to End of Queue") { app.change { $0.move(all, to: .rest, position: $1) } }
                 if count == 1 {
@@ -196,7 +196,7 @@ private struct QueueRow: View {
             }.lineLimit(1).opacity(isMissing ? 0.38 : 1)
             Spacer(minLength: 4)
             if app.player.queue.stopItem == item.id { Image(systemName: "arrow.right.to.line").font(DS.Font.small).foregroundStyle(scheme.accentColor).tip("The music stops after this song") }
-            SourceSign(track: track)
+            SourceMark(track, isLit: isLit || state.isSelected)
             if isLit, state.number != nil { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).tip("Drag to another place") } else {
                 Text(isMissing ? "Missing" : clockText(item.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }
@@ -206,7 +206,7 @@ private struct QueueRow: View {
         .modifier(RowLook(isSelected: state.isSelected, isQuiet: state.isQuiet, isRinged: state.isRinged, isHovered: $isHovered, play: play))
         .task(id: track?.id) { if let track { await app.lookForCover(of: track) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")\(track?.isStream == true ? ", streams from Apple Music" : track?.access == .protected ? ", Apple Music download" : "")\(isMissing ? ", missing" : "")")
+        .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")\(MusicSource(track) == nil ? "" : ", " + MusicSource.spoken)\(isMissing ? ", missing" : "")")
         .accessibilityAddTraits(state.isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, play)
     }
 }

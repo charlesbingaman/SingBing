@@ -72,7 +72,7 @@ private extension AppModel {
 struct AppleFoot: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        Text(app.apple.hasSubscription ? "Streams from Apple Music. The visualizer and EQ cannot follow these songs." : "Playing these needs an Apple Music subscription.")
+        Text(app.apple.hasSubscription ? "Streamed from Apple Music. The visualizer and EQ cannot follow these songs." : "Playing these needs an Apple Music subscription.")
             .font(DS.Font.small).foregroundStyle(DS.Ink.off).padding(.top, DS.Space.s)
     }
 }
@@ -82,7 +82,7 @@ private struct AppleHead: View {
     let parts: [String?]
     var body: some View {
         HStack(spacing: 7) {
-            StreamSign(ink: DS.Ink.tertiary).accessibilityHidden(true)
+            SourceMark(.all, size: 12, isLit: true, isStop: true)
             Text((["Apple Music"] + parts.compactMap { $0 }).joined(separator: " · ")).labelStyle().lineLimit(1).truncationMode(.tail)
         }
     }
@@ -141,7 +141,7 @@ struct AppleSongRow: View {
                 if style == .cover || song.song.artist != song.albumArtist { Text(song.song.artist).font(DS.Font.small).foregroundStyle(canPlay ? DS.Ink.secondary : DS.Ink.off) }
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             if style == .cover, app.pageWidth > 1100 { Text(song.song.album).font(DS.Font.small).foregroundStyle(canPlay ? DS.Ink.secondary : DS.Ink.off).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
-            if !isOwn { StreamSign() }
+            if !isOwn { SourceMark(song.canPlay ? .catalog : .gone, isLit: isHovered || isNow) }
             if isHovered, canPlay { QueueKeys { apple.playNext([song]) } last: { apple.playLast([song]) } }
             else { Text(clockText(song.song.seconds)).font(DS.Font.number).foregroundStyle(canPlay ? DS.Ink.tertiary : DS.Ink.off) }
         }
@@ -206,7 +206,10 @@ struct AppleTile: View {
                     .shadow(color: .black.opacity(isHovered ? 0.5 : 0), radius: 14, y: 12)
                     .scaleEffect(isHovered && !isStill ? 1.03 : 1).animation(DS.Motion.hover, value: isHovered).padding(.bottom, 5)
                 HStack(spacing: 6) { Text(hit.title).font(DS.Font.strong).foregroundStyle(DS.Ink.primary); if hit.isExplicit { ExplicitSign() } }.lineLimit(1)
-                Text(caption).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+                HStack(spacing: DS.Space.xs) {
+                    Text(caption).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+                    if let source = hit.source { SourceMark(source, isLit: isHovered) }
+                }
             }
         }
         .buttonStyle(PressStyle(depth: DS.Depth.row, kind: .bare, outset: 3)).onHover { isHovered = $0 }

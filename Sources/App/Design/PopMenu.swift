@@ -8,6 +8,8 @@ struct PopItem {
     var symbol: String?
     var shortcut: String?
     var isDestructive = false, isDisabled = false, isChecked = false, isDivider = false
+    /// The first line of a menu on streamed music: only says so, with the mark before it.
+    var isSource = false
     var children: [PopItem] = []
     var action: @MainActor () -> Void = {}
 
@@ -15,6 +17,13 @@ struct PopItem {
     private init(isDivider: Bool) { self.isDivider = isDivider }
     init(_ title: String, symbol: String? = nil, shortcut: String? = nil, isDestructive: Bool = false, isDisabled: Bool = false, isChecked: Bool = false, action: @escaping @MainActor () -> Void) {
         (self.title, self.symbol, self.shortcut, self.isDestructive, self.isDisabled, self.isChecked, self.action) = (title, symbol, shortcut, isDestructive, isDisabled, isChecked, action)
+    }
+    /// For the top of a menu, and nothing for the person's own files.
+    @MainActor static func source(_ source: MusicSource?) -> [PopItem] {
+        guard let source else { return [] }
+        var line = PopItem(source.headline, isDisabled: true) {}
+        line.isSource = true
+        return [line, .divider]
     }
     /// A menu beside the menu.
     init(_ title: String, symbol: String? = nil, @PopItems items: () -> [PopItem]) { (self.title, self.symbol, children) = (title, symbol, items()) }
@@ -356,7 +365,8 @@ private struct Line: View {
         Button { PopMenu.shared.choose(line, in: level.id) } label: {
             HStack(spacing: 10) {
                 if hasChecks { Image(systemName: "checkmark").font(DS.Font.strong).foregroundStyle(scheme.accentColor).opacity(item.isChecked ? 1 : 0).frame(width: 18) }
-                if hasSymbols { Image(systemName: item.symbol ?? "circle").font(.system(size: 18)).foregroundStyle(item.isDestructive ? DS.Ink.error : DS.Ink.secondary).opacity(item.symbol == nil ? 0 : 1).frame(width: 22) }
+                if item.isSource { SourceSymbol(size: 14, ink: DS.Ink.primary).frame(width: hasSymbols ? 22 : nil) }
+                else if hasSymbols { Image(systemName: item.symbol ?? "circle").font(.system(size: 18)).foregroundStyle(item.isDestructive ? DS.Ink.error : DS.Ink.secondary).opacity(item.symbol == nil ? 0 : 1).frame(width: 22) }
                 Text(item.title).font(DS.Font.body).foregroundStyle(item.isDestructive ? DS.Ink.error : DS.Ink.primary).lineLimit(1)
                 Spacer(minLength: DS.Space.l)
                 if let shortcut = item.shortcut { Text(shortcut).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).fixedSize() }

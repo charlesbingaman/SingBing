@@ -175,7 +175,7 @@ private struct MixKey: View {
     @Environment(\.isEnabled) private var isEnabled
     var body: some View {
         Button(action: action) { Text(letter).font(.system(size: 13, weight: .semibold, design: .monospaced)).frame(width: size.width, height: size.height) }
-            .buttonStyle(Style(isOn: isOn, mark: mark, isMono: isMono)).tip(isEnabled ? name : "Not for Apple Music songs").accessibilityLabel(name).accessibilityAddTraits(.isToggle).accessibilityValue(isOn ? "On" : "Off")
+            .buttonStyle(Style(isOn: isOn, mark: mark, isMono: isMono)).tip(isEnabled ? name : "Doesn't work with streamed songs").accessibilityLabel(name).accessibilityAddTraits(.isToggle).accessibilityValue(isOn ? "On" : "Off")
     }
     private struct Style: ButtonStyle {
         let isOn: Bool, mark: Color, isMono: Bool

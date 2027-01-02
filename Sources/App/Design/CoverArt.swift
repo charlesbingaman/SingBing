@@ -10,6 +10,8 @@ struct CoverArt: View {
     let name: String
     var size = CoverStore.Size.card
     var radius = DS.Radius.thumb
+    /// An artist.
+    var isRound = false
     @Environment(AppModel.self) private var app
     @State private var held = Held()
     /// Counts what came from the disk, so that the cover is drawn again only then.
@@ -26,7 +28,7 @@ struct CoverArt: View {
                     Image(decorative: image, scale: 1).resizable().interpolation(.medium).aspectRatio(contentMode: .fill).transition(.opacity)
                 } else if cover == nil || held.cover == cover { MadeCover(name: name) } else { DS.Ink.fillFaint }
             }
-            .clipShape(RoundedRectangle(radius))
+            .clipShape(isRound ? AnyShape(Circle()) : AnyShape(RoundedRectangle(radius)))
             .task(id: cover) {
                 guard let cover, ready == nil else { return }
                 let began = ContinuousClock.now

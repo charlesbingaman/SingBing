@@ -280,8 +280,8 @@ extension OneApp {
             hand.window.performKeyEquivalent(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: hand.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
         }
         try await shown("click", in: app) { hand in
-            // The pill is at the left of the foot, which is the panel's last 46 points.
-            try await hand.click(CGPoint(x: 190, y: 764)); try await hand.settle(0.8)
+            // The pill is at the left of the foot, which is the panel's last 48 points.
+            try await hand.click(CGPoint(x: 186, y: 815)); try await hand.settle(0.8)
             // Return opens what was chosen: the album that Apple puts first.
             app.panel = .search
             #expect(try press(hand, 36, "\r", .command))
@@ -416,6 +416,101 @@ extension OneApp {
         #expect(app.add([song.id, own[0].id], to: list))
         try await until("the one song") { app.browser.playlists.contains { $0.id == list.id && $0.trackCount > 0 } }
         #expect(try await app.library.entries(of: list.id).map(\.track.id) == [own[0].id])
+    }
+
+    /// The search in its states, over songs with different colors.
+    @Test func picturesOfTheSearch() async throws {
+        guard ProcessInfo.processInfo.environment["SINGBING_PICTURES"] != nil else { return }
+        let (app, pretend) = try await make()
+        app.windowSize = CGSize(width: 1728, height: 1080)
+        func show(_ name: String, _ text: String, _ scheme: Scheme? = nil, _ size: CGSize = CGSize(width: 900, height: 840), _ body: (DragTests.Hand) async throws -> Void = { _ in }) async throws {
+            let hand = DragTests.Hand(ZStack(alignment: .top) { Color(white: 0.06); SearchPanel(text: text).padding(.top, 40) }.environment(app).environment(\.scheme, scheme ?? app.now.scheme).environment(\.appearsActive, true).environment(\._accessibilityReduceMotion, true), size)
+            defer { hand.close() }
+            try await hand.settle(1.2)
+            try await body(hand)
+            try hand.picture("search-" + name)
+        }
+        func key(_ hand: DragTests.Hand, _ code: UInt16, _ text: String) throws {
+            hand.window.sendEvent(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: 0, windowNumber: hand.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
+        }
+        let album = try #require(try await app.library.albums(sort: .artist).first { $0.trackCount > 5 }), songs = try await app.library.tracks(sort: .title)
+        try await show("nothing-played", "")
+        var queue = PlayQueue()
+        queue.play(Array(songs.prefix(14)), from: QueueSource(kind: .songs, name: "Many"), startingAt: 0, position: 0)
+        app.player.edit { old, _ in old = queue; for _ in 0..<8 { _ = old.next() } }
+        try await show("empty", "")
+        try await show("empty-along", "") { hand in try key(hand, 124, "\u{F703}"); try await hand.settle(0.3) }
+        try await show("letter", "m")
+        try await show("song", songs[3].title)
+        try await show("album", album.title)
+        try await show("artist", album.artist)
+        try await show("row", "ma") { hand in for _ in 0..<2 { try key(hand, 125, "\u{F701}"); try await hand.settle(0.3) } }
+        try await show("scrolled", "ma") { hand in for _ in 0..<9 { try key(hand, 125, "\u{F701}"); try await hand.settle(0.2) } }
+        try await show("apple", "harbor")
+        try await show("commands", "> s")
+        try await show("none", "zzz")
+        try await show("narrow", "ma", nil, CGSize(width: 560, height: 840)) { hand in app.windowSize = CGSize(width: 560, height: 840); try await hand.settle(0.5) }
+        app.windowSize = CGSize(width: 1728, height: 1080)
+        pretend.isSlow = true; try await show("waiting", "weather"); pretend.isSlow = false
+        pretend.permission = .refused; try await show("refused", "night"); pretend.permission = .allowed
+        func scheme(_ ground: SIMD3<Float>, _ one: SIMD3<Float>, _ two: SIMD3<Float>, _ accent: SIMD3<Float>) -> Scheme { var new = Scheme.resting; (new.ground, new.field1, new.field2, new.accent) = (ground, one, two, accent); return new }
+        try await show("dark", "ma", scheme([0.03, 0.03, 0.05], [0.14, 0.16, 0.25], [0.2, 0.12, 0.18], [0.72, 0.78, 0.95]))
+        try await show("bright", "ma", scheme([0.28, 0.25, 0.2], [0.95, 0.88, 0.6], [0.75, 0.9, 0.95], [1, 0.95, 0.75]))
+        try await show("saturated", "ma", scheme([0.2, 0.02, 0.1], [0.9, 0.05, 0.35], [0.35, 0.1, 0.9], [1, 0.75, 0.1]))
+    }
+
+    /// Every menu on streamed music says so first, and no menu on the person's own files does.
+    @Test func menusSayWhereItComesFrom() async throws {
+        let (app, _) = try await make()
+        let song = app.menu(of: .song(PretendApple.song(0))), artist = app.menu(of: .artist(PretendApple.artist(0))), gone = app.menu(of: .song(PretendApple.song(4)))
+        #expect(song[0].isSource && !song[0].canBeChosen && song[1].isDivider && song[0].title == "Streamed from Apple Music")
+        #expect(!artist.contains(where: \.isSource) && gone[0].title == "Not available to stream")
+        #expect(PopItem.source(nil).isEmpty)
+        #expect(try await app.library.albums(sort: .artist).allSatisfy { !$0.isStreamed })
+    }
+
+    /// A press on the mark opens its note and plays nothing. Beside it the row plays.
+    @Test func theMarkOfARowDoesNotPlayIt() async throws {
+        let (app, _) = try await make(), size = CGSize(width: 1500, height: 960)
+        app.windowSize = size
+        app.open(.apple(.album(PretendApple.album(1))))
+        let hand = DragTests.Hand(RootView().environment(app).environment(\._accessibilityReduceMotion, true), size)
+        defer { hand.close(); Tips.shared.stop() }
+        func mark() -> CGRect? { RowKeys.places.values.filter { $0.width < 50 && $0.minY > 300 && $0.maxY < 760 }.min { $0.minY < $1.minY } }
+        try await until("the songs") { mark() != nil }
+        try await hand.settle(0.6)
+        let place = try #require(mark())
+        try await hand.click(CGPoint(x: place.midX, y: place.midY)); try await hand.settle(0.3)
+        #expect(Tips.shared.shown?.source == .catalog && app.player.current == nil)
+        try hand.picture("mark-note")
+        // The first press only closes the note's hold, and is a press on the row as well.
+        try await hand.click(CGPoint(x: place.midX - 300, y: place.midY))
+        try await until("the song") { app.player.current != nil }
+        #expect(Tips.shared.shown == nil)
+    }
+
+    @Test func picturesOfTheMark() async throws {
+        guard ProcessInfo.processInfo.environment["SINGBING_PICTURES"] != nil else { return }
+        let (app, _) = try await make(), size = CGSize(width: 1500, height: 960)
+        func show(_ name: String, _ size: CGSize = size, _ body: (DragTests.Hand) async throws -> Void = { _ in }) async throws {
+            app.windowSize = size
+            let hand = DragTests.Hand(RootView().environment(app).environment(\.appearsActive, true).environment(\._accessibilityReduceMotion, true), size)
+            defer { hand.close(); PopMenu.shared.close(); Tips.shared.stop() }
+            try await hand.settle(0.9)
+            try await body(hand)
+            try hand.picture("mark-" + name)
+        }
+        app.apple.play(PretendApple.song(0))
+        try await until("Apple's song") { app.player.current?.access == .protected }
+        app.page = .nowPlaying; try await show("now"); try await show("now-small", CGSize(width: 1080, height: 700))
+        app.songView = .karaoke; try await show("karaoke"); app.songView = nil
+        app.open(.section(.albums)); try await show("albums")
+        app.open(.section(.songs)); try await show("songs")
+        app.open(.apple(.results("harbor"))); try await show("results")
+        try await show("menu") { hand in
+            PopMenu.shared.open(app.menu(of: .song(PretendApple.song(0))), at: CGRect(x: 700, y: 400, width: 1, height: 1), from: UUID())
+            try await hand.settle(0.5)
+        }
     }
 
     @Test func pictures() async throws {

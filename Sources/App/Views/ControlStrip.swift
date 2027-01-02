@@ -95,7 +95,7 @@ struct ControlStrip: View {
         .onHover { coverIsHovered = $0 }.animation(DS.Motion.hover, value: coverIsHovered)
         // Without a cover there is no picture that could answer the press, so the empty place lights up.
         .buttonStyle(PressStyle(kind: app.player.current == nil ? .quiet : .bare, shape: AnyShape(RoundedRectangle(radius)))).accessibilityLabel("Now Playing").tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
-        .popMenu(isRow: false, light: .corners(radius)) { if let track = app.player.current { app.places(of: track) } }
+        .popMenu(isRow: false, light: .corners(radius)) { if let track = app.player.current { PopItem.source(MusicSource(track)); app.places(of: track) } }
     }
 
     private func modes(_ can: CommandContext) -> some View {
@@ -153,7 +153,7 @@ private struct EqualizerKey: View {
     @Environment(\.scheme) private var scheme
     var body: some View {
         let desk = app.equalizer, now = desk.control.summary, isLit = now.isHeard && !desk.isLocked
-        ModeKey(name: "EQ", value: desk.isLocked ? "Not for Apple Music songs" : !now.isOn ? "Off" : isLit ? "On" : "Flat", symbol: "slider.vertical.3", isOn: isLit, isCrossed: desk.isLocked, height: height, shortcut: app.key(of: .equalizer)?.symbol) { app.perform(.equalizer) }
+        ModeKey(name: "EQ", value: desk.isLocked ? "Doesn't work with streamed songs" : !now.isOn ? "Off" : isLit ? "On" : "Flat", symbol: "slider.vertical.3", isOn: isLit, isCrossed: desk.isLocked, height: height, shortcut: app.key(of: .equalizer)?.symbol) { app.perform(.equalizer) }
             .environment(\.scheme, desk.isMono ? scheme.withoutColor : scheme).environment(\.glows, !desk.isMono)
             .popMenu(isRow: false, light: .capsule) { app.popItems([[.equalizer, .equalizerMono]]) }
     }
@@ -220,7 +220,12 @@ struct SongName: View {
         let track = app.player.current
         VStack(alignment: side, spacing: 1) {
             Text(track?.title ?? "Nothing playing").font(titleFont).fontWeight(.semibold).foregroundStyle(track == nil ? DS.Ink.tertiary : DS.Ink.primary).lineLimit(lines)
-            if let track, !track.artist.isEmpty { Text(track.artist).font(artistFont).foregroundStyle(DS.Ink.secondary).lineLimit(1) }
+            if let track, !track.artist.isEmpty || track.access == .protected {
+                HStack(spacing: DS.Space.xs) {
+                    if !track.artist.isEmpty { Text(track.artist).font(artistFont).foregroundStyle(DS.Ink.secondary).lineLimit(1) }
+                    SourceMark(track, isLit: true, isStop: true)
+                }
+            }
         }
         .multilineTextAlignment(side == .center ? .center : .leading)
         .modifier(WholeName(track: track))
@@ -231,7 +236,7 @@ struct WholeName: ViewModifier {
     let track: Track?
     func body(content: Content) -> some View {
         let words = track.map { [$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: ", ") }
-        content.contentShape(Rectangle()).tip(words ?? "").accessibilityElement(children: .ignore).accessibilityLabel(words ?? "Nothing playing")
+        content.contentShape(Rectangle()).tip(words ?? "").accessibilityElement(children: .ignore).accessibilityLabel(words.map { $0 + (track?.access == .protected ? ", " + MusicSource.spoken : "") } ?? "Nothing playing")
     }
 }
 
@@ -279,6 +284,7 @@ private struct ProgressRow: View {
                     HStack(spacing: 10) {
                         Text(track?.title ?? "Nothing playing").font(DS.Font.row).foregroundStyle(track == nil ? DS.Ink.tertiary : DS.Ink.primary).layoutPriority(1)
                         if let track, !track.artist.isEmpty { Text(track.artist).font(DS.Font.body).foregroundStyle(DS.Ink.secondary) }
+                        SourceMark(track, isLit: true, isStop: true)
                     }.modifier(WholeName(track: track))
                     Spacer(minLength: 0)
                     SleepSign(isShort: isTight)

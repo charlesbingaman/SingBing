@@ -118,11 +118,9 @@ import SongInfo
         guard let track else { return }
         // The same answers for every song of the album, so that its colors stay.
         let first = album.first ?? track
-        let picture: CGImage? = if let id = first.cover ?? track.cover { await app.covers.image(id, .row) } else { nil }
+        let new = await app.scheme(cover: first.cover ?? track.cover, genre: first.genre, tempo: first.taggedTempo, name: track.albumID.value)
         guard self.track?.id == track.id else { return }
-        let choices = app.settings.choices
-        scheme = Composer.scheme(cover: picture, genre: first.genre, tempo: first.taggedTempo, name: track.albumID.value,
-                                 pairing: choices.albumPairings[track.albumID.value] ?? choices.pairing)
+        scheme = new
     }
 
     func toggleFavorite() {

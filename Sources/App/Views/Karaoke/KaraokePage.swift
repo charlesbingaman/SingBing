@@ -27,10 +27,13 @@ struct KaraokePage: View {
                     VStack(alignment: .leading, spacing: DS.Space.xs) {
                         // Without words the title stands large in their place, so it isn't said twice.
                         if hasWords, announced == nil, !isLow {
-                            Text(track.title).font(DS.Font.heading).foregroundStyle(DS.Ink.primary)
-                            Text(track.artist).font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
+                            Text(track.title).font(DS.Font.heading).foregroundStyle(DS.Ink.primary).allowsHitTesting(false)
+                            HStack(spacing: DS.Space.s) {
+                                Text(track.artist).font(DS.Font.body).foregroundStyle(DS.Ink.tertiary).allowsHitTesting(false)
+                                SourceMark(track, size: 16, isLit: true, isStop: true)
+                            }
                         }
-                    }.lineLimit(1).frame(width: column, alignment: .topLeading).frame(minHeight: isLow ? 0 : 64, alignment: .topLeading).allowsHitTesting(false)
+                    }.lineLimit(1).frame(width: column, alignment: .topLeading).frame(minHeight: isLow ? 0 : 64, alignment: .topLeading)
                     Group {
                         if announced == track.id { Announcement(track: track, size: size) }
                         else if let words = app.sung.words { WordsView(words: words, size: size) }
@@ -118,7 +121,10 @@ private struct Announcement: View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
             Text("NEXT").font(DS.Font.far).foregroundStyle(DS.Ink.tertiary)
             Text(track.title).font(DS.Font.sung(size)).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.5)
-            Text(track.artist).font(DS.Font.titleSmall).foregroundStyle(DS.Ink.tertiary).lineLimit(1)
+            HStack(spacing: DS.Space.s) {
+                Text(track.artist).font(DS.Font.titleSmall).foregroundStyle(DS.Ink.tertiary).lineLimit(1)
+                if MusicSource(track) != nil { SourceSymbol(size: 16) }
+            }
         }.allowsHitTesting(false).transition(.opacity)
     }
 }

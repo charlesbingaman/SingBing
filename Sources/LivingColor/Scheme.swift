@@ -101,6 +101,21 @@ public struct Scheme: Codable, Equatable, Sendable {
         return text()
     }
 
+    /// How strongly the two colors may lie over the dark glass of a panel, as a part of what the design asks for, so that
+    /// its quietest text, 62 percent white, still has a contrast of 4.5.
+    /// - Parameter parts: how much of each color the design asks for.
+    public func wash(ground share: Float, parts: (Float, Float)) -> Double {
+        // What shines through the glass is at most a dark gray, because a panel lies over a darkened app.
+        let below = ground * share + SIMD3(repeating: 0.2) * (1 - share)
+        func isClear(_ part: Float) -> Bool {
+            [(field1, parts.0), (field2, parts.1)].allSatisfy { color, most in
+                let lit = below + (color - below) * (most * part)
+                return (lit + (1 - lit) * 0.62).contrast(with: lit) >= 4.5
+            }
+        }
+        return Double(stride(from: 1, to: 0, by: -0.1).first(where: isClear) ?? 0)
+    }
+
     /// Before any song has played.
     public static let resting = Composer.scheme(cover: nil, genre: "", tempo: nil, name: "SingBing", pairing: nil)
 

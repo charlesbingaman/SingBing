@@ -151,7 +151,7 @@ struct RootView: View {
             DS.Ink.veil.onTapGesture { app.closePanel() }.accessibilityHidden(true).transition(.opacity)
             Group {
                 switch panel {
-                case .search: SearchPanel().padding(.top, 140).frame(maxHeight: .infinity, alignment: .top)
+                case .search: SearchPanel().padding(.top, SearchSize.fromTop).frame(maxHeight: .infinity, alignment: .top)
                 case .appearance: EmptyView()
                 case .shortcuts: ShortcutsPanel()
                 case .addToPlaylist(let songs): AddToPlaylistPanel(songs: songs)
@@ -162,7 +162,8 @@ struct RootView: View {
                 }
             }
             .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
-            .transition(isStill ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
+            // The search comes with a movement of its own.
+            .transition(isStill ? .opacity : panel == .search ? .asymmetric(insertion: .identity, removal: .scale(scale: 0.98).combined(with: .opacity).animation(.easeOut(duration: 0.14))) : .scale(scale: 0.97).combined(with: .opacity))
         }
     }
 }

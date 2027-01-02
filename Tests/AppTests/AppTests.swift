@@ -129,6 +129,7 @@ extension OneApp {
         try await Self.until("all albums") { albums() == 14 }
         let big = CGSize(width: 1728, height: 1080)
         try await draw(app, "origin-all", big)
+        if case .albums(let all) = app.browser.content { #expect(all.filter(\.isStreamed).map(\.title) == ["Undertow"]) }
 
         app.perform(.showPlaylists)
         app.perform(.showAppleMusicOnly)

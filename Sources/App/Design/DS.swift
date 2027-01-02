@@ -49,7 +49,6 @@ enum DS {
         static func sung(_ size: Double) -> SwiftUI.Font { display(size) }
         static let far = SwiftUI.Font.system(size: 17, weight: .medium, design: .monospaced)
         static let untimed = SwiftUI.Font.system(size: 55, weight: .bold)
-        static let search = SwiftUI.Font.system(size: 26, weight: .regular)
     }
     enum Ink {
         /// The second number is for Increase Contrast. The Mac asks for it again when that is switched.
@@ -151,7 +150,7 @@ enum DS {
         /// The color goes out after the last song.
         static let breathOut = Animation.easeInOut(duration: 8)
         /// Seconds that the pointer rests before a tooltip or a submenu, and that a scroll bar stays.
-        static let tipWait = 0.6, submenuWait = 0.15, barStay = 0.8
+        static let tipWait = 0.6, noteWait = 0.4, submenuWait = 0.15, barStay = 0.8
         static let moveTime = 0.35, moveDamping = 0.85
         static let move = Animation.spring(response: moveTime, dampingFraction: moveDamping)
         /// Work whose end nobody knows: how long the light takes across, and how long nothing shows, because most of it is over by then.

@@ -22,6 +22,12 @@ extension CatalogHit {
         switch self { case .song(let one): one.coverName; case .album(let one): one.title + " " + one.artist; case .artist(let one): one.name; case .list(let one): one.name }
     }
 }
+extension CatalogHit {
+    /// Nothing for an artist, who isn't music.
+    var source: MusicSource? {
+        switch self { case .song(let one): one.canPlay ? .catalog : .gone; case .album, .list: .all; case .artist: nil }
+    }
+}
 extension CatalogTrack { var coverName: String { song.album.isEmpty ? song.title + " " + song.artist : song.album + " " + (albumArtist.isEmpty ? song.artist : albumArtist) } }
 
 extension AppModel {
@@ -32,6 +38,7 @@ extension AppModel {
         if case .artist(let one) = hit {
             PopItem("Show Artist") { self.open(.apple(.artist(one))) }
         } else {
+            PopItem.source(hit.source)
             PopItem("Play", isDisabled: !canPlay) { leave(); if let play { play() } else { self.apple.use(hit, .play) } }
             PopItem("Add to Up Next", isDisabled: !canPlay) { leave(); self.apple.use(hit, .next) }
             PopItem("Add to Queue", isDisabled: !canPlay) { leave(); self.apple.use(hit, .last) }
@@ -94,63 +101,6 @@ private struct GivesRowsKeys: ViewModifier {
     @State private var hasRoom = false
     func body(content: Content) -> some View {
         content.environment(\.rowsHaveKeys, hasRoom).onGeometryChange(for: Bool.self) { $0.size.width >= DS.Size.rowWithKeys } action: { hasRoom = $0 }
-    }
-}
-
-/// Something from Apple's catalog in Command+K.
-struct AppleHitRow: View {
-    let hit: CatalogHit
-    let isSelected: Bool
-    var leave: () -> Void = {}
-    let action: () -> Void
-    @Environment(AppModel.self) private var app
-    @Environment(\.scheme) private var scheme
-    @Environment(\.accentText) private var accentText
-    @State private var isHovered = false
-    var body: some View {
-        let isArtist = hit.kind == .artists, isNow = if case .song(let one) = hit { app.apple.isNow(one) } else { false }
-        let isStarting = if case .song(let one) = hit { app.apple.starting == one.id } else { false }
-        let canPlay = if case .song(let one) = hit { app.apple.canPlay(one) } else { true }
-        Button(action: action) {
-            HStack(spacing: DS.Space.m) {
-                CatalogArt(picture: hit.picture, name: hit.coverName, isRound: isArtist, radius: DS.Radius.item).frame(width: PanelSize.tile, height: PanelSize.tile)
-                    .overlay { if isNow || isStarting { RoundedRectangle(DS.Radius.item).fill(.black.opacity(0.45)).overlay { if isStarting { StartingDots() } else { NowBars(isOnCover: true) } } } }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(hit.title).font(DS.Font.row).foregroundStyle(isNow && !isSelected ? accentText : canPlay ? DS.Ink.primary : DS.Ink.off)
-                        if hit.isExplicit { ExplicitSign() }
-                    }
-                    Text(hit.detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
-                }.lineLimit(1)
-                Spacer(minLength: DS.Space.s)
-                StreamSign()
-                end(isArtist, canPlay)
-            }
-            .padding(.horizontal, DS.Space.m).frame(height: DS.Size.row)
-        }
-        .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isSelected)).onHover { isHovered = $0 }
-        .popMenu(isRow: true) { app.menu(of: hit, leave: leave) }
-        .modifier(Unavailable(text: canPlay ? nil : app.apple.whyNot))
-        .accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-    @ViewBuilder private func end(_ isArtist: Bool, _ canPlay: Bool) -> some View {
-        if isArtist { Image(systemName: "chevron.right").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary) }
-        else if isHovered || isSelected, canPlay, app.apple.hasSubscription { QueueKeys { app.apple.use(hit, .next) } last: { app.apple.use(hit, .last) } }
-        else if case .song(let one) = hit { Text(clockText(one.song.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
-        else if case .album(let one) = hit, one.count > 0 { Text("\(one.count) \(one.count == 1 ? "song" : "songs")").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
-    }
-}
-
-/// The heading of Apple's part in Command+K.
-struct AppleLabel: View {
-    let state: AppleMusic.State
-    var body: some View {
-        HStack(spacing: 7) {
-            StreamSign(ink: DS.Ink.tertiary).accessibilityHidden(true)
-            Text("Apple Music").labelStyle()
-            Spacer()
-            Text(state == .slow ? "Still looking" : "Whole catalog").labelStyle().opacity(0.62)
-        }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 }
 

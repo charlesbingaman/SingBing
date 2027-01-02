@@ -107,6 +107,7 @@ struct PlaylistPage: View {
         let row = PlaylistRow(track: entry.track, state: state, sort: list.sort, isMovable: isMovable, play: play, next: { app.playNext(tracks) }, last: { app.playLast(tracks) })
             .popMenu(isRow: true) {
                 if all.count == 1 {
+                    PopItem.source(MusicSource(entry.track))
                     if isNow { PopItem(app.player.isPlaying ? "Pause" : "Play") { app.player.togglePlay() } } else { PopItem("Play", isDisabled: !entry.track.canPlay) { play() } }
                 }
                 PopItem("Add to Up Next") { app.playNext(tracks) }
@@ -152,7 +153,7 @@ private struct PlaylistRow: View {
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             // What it is sorted by can be seen.
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: 220, alignment: .trailing) }
-            SourceSign(track: track)
+            SourceMark(track, isLit: isLit || isNow || state.isSelected)
             if !canPlay, track.access != .protected { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
             QueueSlot(isShown: (isLit || state.isSelected) && !state.isQuiet && canPlay, next: next, last: last)
             if isMovable { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).tip("Drag to another place").opacity(isLit ? 1 : 0) }

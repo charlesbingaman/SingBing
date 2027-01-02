@@ -873,6 +873,13 @@ import UniformTypeIdentifiers
     /// Panels come and go with the same movement, wherever they are asked for.
     func show(_ new: Panel) { withAnimation(DS.Motion.calm()) { panel = new } }
     func closeVisualizer() { withAnimation(DS.Motion.calm()) { visualizerIsFull = false } }
+    /// The colors that belong to a cover. For an album they are the ones it has while it plays.
+    func scheme(cover: CoverID?, genre: String = "", tempo: Double? = nil, name: String) async -> Scheme {
+        let picture: CGImage? = if let cover { await covers.image(cover, .row) } else { nil }
+        let choices = settings.choices
+        return Composer.scheme(cover: picture, genre: genre, tempo: tempo, name: name, pairing: choices.albumPairings[name] ?? choices.pairing)
+    }
+
     func closePanel() { withAnimation(DS.Motion.calm()) { panel = nil } }
 
     // MARK: Sleep timer

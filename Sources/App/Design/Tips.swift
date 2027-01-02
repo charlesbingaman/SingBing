@@ -10,11 +10,15 @@ import SwiftUI
         let shortcut: String?
         /// The control, in the window's frame.
         var frame: CGRect
+        /// The mark of streamed music has a note with a headline instead of words.
+        var source: MusicSource?
     }
     private(set) var shown: Tip?
     @ObservationIgnored private var current: (id: UUID, tip: Tip, pointer: CGPoint)?
     /// It was seen or the control was pressed. It comes again only after the pointer was elsewhere.
     @ObservationIgnored private var isSpent = false
+    /// It was pressed open, and stays when the pointer leaves.
+    @ObservationIgnored private var isHeld = false
     @ObservationIgnored private var moved = ContinuousClock.now
     @ObservationIgnored private var wait: Task<Void, Never>?
     @ObservationIgnored private var monitor: Any?
@@ -22,6 +26,7 @@ import SwiftUI
     @ObservationIgnored private var escaped = -1.0
 
     func hover(_ id: UUID, _ tip: Tip, at pointer: CGPoint) {
+        guard !isHeld else { return }
         if let now = current, now.id == id {
             current?.tip = tip
             // A hand is never quite still.
@@ -36,6 +41,32 @@ import SwiftUI
         stop()
         current = (id, tip, pointer)
         (moved, isSpent) = (.now, false)
+        watch()
+        wait = Task { [weak self] in
+            while let self, !self.isSpent, !Task.isCancelled {
+                let end = self.moved + .seconds(self.current?.tip.source == nil ? DS.Motion.tipWait : DS.Motion.noteWait)
+                if ContinuousClock.now < end { try? await Task.sleep(until: end, clock: .continuous); continue }
+                withAnimation(DS.Motion.hover) { self.shown = self.current?.tip }
+                return
+            }
+        }
+    }
+    /// The note of a mark that was pressed. It stays until a press elsewhere, a key or a scroll.
+    func hold(_ source: MusicSource, at frame: CGRect) {
+        stop()
+        isHeld = true
+        withAnimation(DS.Motion.hover) { shown = Tip(words: "", shortcut: nil, frame: frame, source: source) }
+        watch()
+    }
+    func leave(_ id: UUID) { if !isHeld, current?.id == id { stop() } }
+    func stop() {
+        wait?.cancel()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        (current, isHeld) = (nil, false)
+        hide()
+    }
+    private func watch() {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
             MainActor.assumeIsolated {
                 if self?.takesEscape(event) == true { return true }
@@ -43,22 +74,6 @@ import SwiftUI
                 return false
             } ? nil : event
         }
-        wait = Task { [weak self] in
-            while let self, !self.isSpent, !Task.isCancelled {
-                let end = self.moved + .seconds(DS.Motion.tipWait)
-                if ContinuousClock.now < end { try? await Task.sleep(until: end, clock: .continuous); continue }
-                withAnimation(DS.Motion.hover) { self.shown = self.current?.tip }
-                return
-            }
-        }
-    }
-    func leave(_ id: UUID) { if current?.id == id { stop() } }
-    func stop() {
-        wait?.cancel()
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        current = nil
-        hide()
     }
     /// Escape closes a tip that can be seen, and only that.
     /// - Returns: whether the key was for the tip. Nobody else may answer it then.
@@ -70,7 +85,7 @@ import SwiftUI
         spend()
         return true
     }
-    private func spend() { isSpent = true; wait?.cancel(); hide() }
+    private func spend() { if isHeld { stop() } else { isSpent = true; wait?.cancel(); hide() } }
     private func hide() { if shown != nil { withAnimation(DS.Motion.hover) { shown = nil } } }
 
     /// "Search (⌘K)" in two parts. Brackets with words in them stay where they are.
@@ -140,9 +155,12 @@ private struct Tipped: ViewModifier {
 /// The tip of the control under the pointer, above everything else in the window.
 struct TipLayer: View {
     var tips = Tips.shared
+    @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
-        UnderControl(frame: tips.shown?.frame ?? .zero) {
-            if let tip = tips.shown {
+        UnderControl(frame: tips.shown?.frame ?? .zero, isAbove: tips.shown?.source != nil) {
+            if let source = tips.shown?.source {
+                SourceNote(source: source).transition(isStill ? .opacity : .opacity.combined(with: .offset(y: DS.Space.xs)))
+            } else if let tip = tips.shown {
                 HStack(spacing: DS.Space.s) {
                     Text(tip.words).foregroundStyle(DS.Ink.primary).lineLimit(3)
                     if let key = tip.shortcut { Text(key).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).fixedSize() }
@@ -157,16 +175,18 @@ struct TipLayer: View {
     }
 }
 
-/// Centered 8 points below the control, or above it where the window ends.
+/// Centered 8 points below the control, or above it where the window ends. With `isAbove` the other way around.
 private struct UnderControl: Layout {
     let frame: CGRect
+    var isAbove = false
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions() }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let gap = DS.Space.s
         for view in subviews {
             let most = ProposedViewSize(width: min(DS.Size.menuWidth, bounds.width - gap * 2), height: nil), size = view.sizeThatFits(most)
             var y = frame.maxY + gap
-            if y + size.height > bounds.height - gap { y = frame.minY - gap - size.height }
+            let above = frame.minY - gap - size.height
+            if y + size.height > bounds.height - gap || (isAbove && above >= gap) { y = above }
             let x = min(max(frame.midX - size.width / 2, gap), max(bounds.width - gap - size.width, gap))
             view.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + max(y, gap)), proposal: ProposedViewSize(size))
         }

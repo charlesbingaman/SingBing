@@ -40,7 +40,7 @@ private struct OwnField: ViewModifier {
 }
 
 /// The Mac's text editor in the field, without its blue: selected text on white, and the cursor in the accent.
-private struct EditorLook: NSViewRepresentable {
+struct EditorLook: NSViewRepresentable {
     let accent: Color
     let isOn: Bool
     /// Only so that it looks again after typing.

@@ -106,7 +106,7 @@ private struct LargeCover: View {
                         .tip("Go to the album", shortcut: app.key(of: .goToAlbum)?.symbol).accessibilityLabel("Go to the album")
                 } else { picture(track, isLit: false) }
             }
-            .popMenu(isRow: false, light: .corners(DS.Radius.cover)) { app.places(of: track) }
+            .popMenu(isRow: false, light: .corners(DS.Radius.cover)) { PopItem.source(MusicSource(track)); app.places(of: track) }
         }
     }
     private func picture(_ track: Track, isLit: Bool) -> some View {
@@ -126,6 +126,7 @@ private struct SongTitle: View {
                 HStack(spacing: 12) {
                     let artist = Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1)
                     if app.now.hasArtistPage { Button { app.perform(.goToArtist) } label: { artist }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)", shortcut: app.key(of: .goToArtist)?.symbol) } else { artist }
+                    SourceMark(track, size: 16, isLit: true, isStop: true)
                     Button { app.perform(.favorite) } label: {
                         Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
