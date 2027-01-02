@@ -278,6 +278,7 @@ struct ModeKey: View {
     var shortcut: String?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     @Environment(\.glows) private var glows
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isCovered) private var isCovered
@@ -292,7 +293,7 @@ struct ModeKey: View {
                     Group {
                         if let kind, isOn { Text(kind).font(DS.Font.tiny).textCase(.uppercase).fixedSize() } else { Circle().frame(width: 5, height: 5).opacity(isOn ? 1 : 0) }
                     }
-                    .foregroundStyle(scheme.accentColor).frame(height: 12)
+                    .foregroundStyle(accentText).frame(height: 12)
                 }
         }
         .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular))))
@@ -358,13 +359,14 @@ struct PillButton: View {
     var isOn = false
     let action: () -> Void
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 16, weight: .semibold)) }
                 if let title { Text(title).lineLimit(1) }
             }
-            .font(DS.Font.strong).foregroundStyle(isOn ? scheme.accentColor : DS.Ink.primary)
+            .font(DS.Font.strong).foregroundStyle(isOn ? accentText : DS.Ink.primary)
             .padding(.horizontal, title == nil ? 0 : 18)
             .frame(minWidth: DS.Size.field, minHeight: DS.Size.field)
         }
@@ -392,6 +394,7 @@ struct ActionButton: View {
     var tries: (() -> Bool)?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isCovered) private var isCovered
     @State private var clicks = 0
@@ -409,7 +412,7 @@ struct ActionButton: View {
                 if let done { words(short == "" ? "" : done, "checkmark").opacity(isDone ? 1 : 0).accessibilityHidden(!isDone) }
             }
             .font(DS.Font.strong).lineLimit(1).fixedSize()
-            .foregroundStyle((isMain || isOn || isDone) && isAlive ? scheme.accentColor : DS.Ink.primary)
+            .foregroundStyle((isMain || isOn || isDone) && isAlive ? accentText : DS.Ink.primary)
             .padding(.horizontal, short == nil ? 20 : 14).frame(minHeight: DS.Size.touch)
             .overlay(Capsule(style: .circular).strokeBorder(isMain ? isAlive ? scheme.accentColor : DS.Ink.primary : .clear, lineWidth: DS.Size.ring))
         }

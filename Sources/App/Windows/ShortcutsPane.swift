@@ -52,6 +52,7 @@ extension KeyPress {
 struct ShortcutsPane: View {
     @Binding var choices: Choices
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     @FocusState private var isTyping: Bool
     @State private var text = ""
     @State private var recording: AppCommand?
@@ -91,7 +92,7 @@ struct ShortcutsPane: View {
                     SymbolButton(title: "Restore the key it came with", symbol: "arrow.uturn.backward") { stop(); set(command.defaultKey, command) }
                 }
                 Button { isWaiting ? stop() : record(command) } label: {
-                    Text(isWaiting ? "Press a key" : key?.symbol ?? "None").font(DS.Font.strong).foregroundStyle(isWaiting ? scheme.accentColor : key == nil ? DS.Ink.tertiary : DS.Ink.primary)
+                    Text(isWaiting ? "Press a key" : key?.symbol ?? "None").font(DS.Font.strong).foregroundStyle(isWaiting ? accentText : key == nil ? DS.Ink.tertiary : DS.Ink.primary)
                         .lineLimit(1).fixedSize().padding(.horizontal, DS.Space.n).frame(minWidth: WindowSize.key, minHeight: DS.Size.touch)
                 }
                 .buttonStyle(PressStyle(kind: .tonal, shape: AnyShape(Capsule(style: .circular))))

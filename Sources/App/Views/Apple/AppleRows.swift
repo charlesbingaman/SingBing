@@ -105,6 +105,7 @@ struct AppleHitRow: View {
     let action: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     @State private var isHovered = false
     var body: some View {
         let isArtist = hit.kind == .artists, isNow = if case .song(let one) = hit { app.apple.isNow(one) } else { false }
@@ -116,7 +117,7 @@ struct AppleHitRow: View {
                     .overlay { if isNow || isStarting { RoundedRectangle(DS.Radius.item).fill(.black.opacity(0.45)).overlay { if isStarting { StartingDots() } else { NowBars(isOnCover: true) } } } }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text(hit.title).font(DS.Font.row).foregroundStyle(isNow ? scheme.accentColor : canPlay ? DS.Ink.primary : DS.Ink.off)
+                        Text(hit.title).font(DS.Font.row).foregroundStyle(isNow ? accentText : canPlay ? DS.Ink.primary : DS.Ink.off)
                         if hit.isExplicit { ExplicitSign() }
                     }
                     Text(hit.detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
@@ -164,11 +165,12 @@ struct AppleLine: View {
     var focus: FocusState<Bool>.Binding?
     var leave: () -> Void = {}
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     var body: some View {
         HStack(spacing: DS.Space.s) {
             if warns { Image(systemName: "wifi.slash").font(DS.Font.strong).foregroundStyle(DS.Ink.warn) }
             Text(text).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(2)
-            if let link { Button(action: link.action) { Text(link.title).font(DS.Font.small).foregroundStyle(scheme.accentColor).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link)) }
+            if let link { Button(action: link.action) { Text(link.title).font(DS.Font.small).foregroundStyle(accentText).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link)) }
             Spacer(minLength: 0)
             if let button, let focus {
                 ActionButton(title: button.title, action: button.action).focusable(false)

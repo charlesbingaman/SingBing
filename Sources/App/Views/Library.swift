@@ -880,6 +880,7 @@ struct SongRow: View {
     let play: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     @State private var isHovered = false
 
     var body: some View {
@@ -898,7 +899,7 @@ struct SongRow: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(track.title).wholeName(track.title, DS.Font.row).foregroundStyle(!isNow ? DS.Ink.primary : style == .numbered ? scheme.accentColor : scheme.accentOnFieldColor)
+                    Text(track.title).wholeName(track.title, DS.Font.row).foregroundStyle(!isNow ? DS.Ink.primary : accentText)
                     if style != .numbered || track.artist != track.shownAlbumArtist { Text(track.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) }
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if style == .wide, app.roomWidth > 1300 { Text(track.album).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }

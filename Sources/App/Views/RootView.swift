@@ -332,6 +332,7 @@ struct NoticeLook: View {
     var more: (title: String, run: () -> Void)?
     var close: (() -> Void)?
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     var body: some View {
         ViewThatFits(in: .horizontal) { line(wraps: false).fixedSize(); line(wraps: true) }.frame(maxWidth: 720).accessibilityElement(children: .contain)
     }
@@ -342,7 +343,7 @@ struct NoticeLook: View {
             if isProblem { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DS.Ink.warn).accessibilityLabel("Problem") }
             Text(text).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(isSmall ? 2 : 3).padding(.vertical, isSmall ? 4 : 10)
             if let action {
-                Button(action: action.run) { Text(action.title).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(scheme.accentColor).fixedSize().padding(.horizontal, DS.Space.m).frame(height: height - 8) }
+                Button(action: action.run) { Text(action.title).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(accentText).fixedSize().padding(.horizontal, DS.Space.m).frame(height: height - 8) }
                     .buttonStyle(PressStyle(shape: .capsule, reach: .reach(from: height - 8))).padding(.trailing, close == nil ? -DS.Space.m : 0)
             }
             if let more {

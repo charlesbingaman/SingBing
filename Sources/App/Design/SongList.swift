@@ -580,12 +580,20 @@ struct RowLook: ViewModifier {
     @State private var clicks = 0
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.appearsActive) private var isFront
+    @Environment(\.scheme) private var scheme
+    @Environment(\.card) private var card
 
     func body(content: Content) -> some View {
         let isPressed = (isHeld || isDown) && !isQuiet
+        // On some songs' colors the title of the playing row can only be read if the row is darker.
+        let row = isNow && !isSelected ? scheme.playingRow(on: card) : .light
         let light = DS.Light.of(isHovered: isHovered && !isQuiet, isPressed: isPressed, isSelected: isSelected, isNow: isNow, isBehind: !isFront)
         content
-            .background { RoundedRectangle(DS.Radius.row).fill(.white).opacity(light).animation(isHovered ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
+            .background {
+                let shape = RoundedRectangle(DS.Radius.row)
+                shape.fill(.white).opacity(light - (Scheme.RowFill.light.white - row.white)).animation(isHovered ? DS.Motion.hover : DS.Motion.hoverOut, value: light)
+                    .background { if row.black > 0 { shape.fill(.black.opacity(row.black)) } }
+            }
             .overlay { if isRinged { RoundedRectangle(DS.Radius.row).strokeBorder(.white, lineWidth: 2).allowsHitTesting(false) } }
             .scaleEffect(isPressed && !isStill ? DS.Depth.row : 1).animation(isPressed ? DS.Motion.press : DS.Motion.release, value: isPressed)
             .contentShape(Rectangle())

@@ -74,6 +74,8 @@ enum DS {
         static let scrim = shade(NSColor(srgbRed: 10 / 255, green: 12 / 255, blue: 18 / 255, alpha: 0.55), NSColor(srgbRed: 10 / 255, green: 12 / 255, blue: 18 / 255, alpha: 0.85))
         /// Over the window while a panel is open.
         static let veil = Color.black.opacity(0.45)
+        /// Under frosted glass, so that small text can be read on any song's colors. `Scheme.Card.frosted` counts on it.
+        static let frost = Color.black.opacity(0.35)
         static let stripTop = Color(.sRGB, red: 0x19 / 255, green: 0x1A / 255, blue: 0x1F / 255), stripBottom = Color(.sRGB, red: 0x0B / 255, green: 0x0C / 255, blue: 0x0F / 255)
         /// Between the pieces in a window, where the Mac is set to reduce transparency.
         static let plainGap = Color(.sRGB, red: 0x17 / 255, green: 0x17 / 255, blue: 0x17 / 255)
@@ -162,6 +164,10 @@ enum DS {
 extension EnvironmentValues {
     @Entry var scheme = Scheme.resting
     @Entry var glassStyle = GlassStyle.clear
+    /// What small text stands on.
+    var card: Scheme.Card { glassStyle == .frosted && !accessibilityReduceTransparency ? .frosted : .clear }
+    /// The accent for text under 20 points. Larger text, rings and fills take `scheme.accentColor`.
+    var accentText: Color { scheme.accentTextColor(on: card) }
     /// A panel lies over it. It can't be used, but it also isn't switched off, so it keeps its look.
     @Entry var isCovered = false
 }
@@ -198,7 +204,7 @@ struct GlassPanel<S: InsettableShape>: ViewModifier {
         let style = isOpaque ? .solid : style
         // One chain for all three, so that another glass doesn't build every card anew.
         content
-            .background(style == .clear ? DS.Ink.scrim : style == .solid ? DS.Ink.solid : .clear, in: shape)
+            .background(style == .clear ? DS.Ink.scrim : style == .solid ? DS.Ink.solid : DS.Ink.frost, in: shape)
             .glassEffect(style == .solid ? .identity : style == .clear ? .clear.interactive(isInteractive) : .regular.interactive(isInteractive), in: shape)
             .overlay(shape.strokeBorder(DS.Ink.edge, lineWidth: 1))
     }

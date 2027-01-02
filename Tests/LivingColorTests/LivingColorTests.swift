@@ -52,22 +52,21 @@ func cover(_ colors: [(UInt32, Double)]) -> CGImage {
 
     /// Beside white text an accent has to look colored, above all for covers that have no color.
     @Test func noAccentLooksWhite() {
-        var least = Float.infinity
         for (name, image, _) in Self.covers {
             for pairing in Pairing.allCases {
                 for song in 0..<40 {
                     let scheme = Composer.scheme(cover: image, genre: ["Jazz", "Rock", ""][song % 3], tempo: Double(song * 18 % 200), name: "\(song)", pairing: pairing)
-                    for color in [scheme.accent, scheme.accentOnField].map({ Oklab(srgb: SIMD3<Double>($0)) }) {
-                        #expect(color.chroma >= 0.11 && color.l <= 0.861, "\(name) \(pairing): \(color.chroma) at \(color.l)")
-                        #expect((pow(1 - color.l, 2) + pow(color.chroma, 2)).squareRoot() >= 0.12)
-                    }
+                    let accent = Oklab(srgb: SIMD3<Double>(scheme.accent))
+                    #expect(accent.chroma >= 0.11 && accent.l <= 0.861, "\(name) \(pairing): \(accent.chroma) at \(accent.l)")
                     #expect(scheme.accent.contrast(with: scheme.ground) >= 7, "\(name) \(pairing)")
-                    for field in [scheme.field1, scheme.field2] { least = min(least, scheme.accentOnField.contrast(with: field)) }
+                    for card in Scheme.Card.allCases {
+                        let text = Oklab(srgb: SIMD3<Double>(scheme.smallText(on: card).color))
+                        #expect(text.chroma >= 0.08 && text.l <= 0.921 && text.l >= accent.l - 0.001, "\(name) \(pairing) \(card): \(text.chroma) at \(text.l)")
+                        #expect(Composer.distance(text.hue, accent.hue) < 1.5 && (pow(1 - text.l, 2) + pow(text.chroma, 2)).squareRoot() >= 0.10)
+                    }
                 }
             }
         }
-        print("ACCENT on the brightest place of a field: at least \(least) to 1")
-        #expect(least > 2.5)
     }
 
     @Test func theSameAlbumLooksTheSameAndGrayCoversDiffer() {

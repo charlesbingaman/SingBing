@@ -106,8 +106,9 @@ private struct StageMessage: View {
 
 struct TryAgain: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.accentText) private var accentText
     var body: some View {
-        Button { app.stage.shop.tryAgain() } label: { Text("Try again").font(DS.Font.small).foregroundStyle(app.now.scheme.accentColor).frame(minHeight: DS.Size.touch) }
+        Button { app.stage.shop.tryAgain() } label: { Text("Try again").font(DS.Font.small).foregroundStyle(accentText).frame(minHeight: DS.Size.touch) }
             .buttonStyle(PressStyle(kind: .link))
     }
 }

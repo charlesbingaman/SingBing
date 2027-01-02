@@ -2,6 +2,7 @@
 
 import CoreGraphics
 import SwiftUI
+import Synchronization
 
 /// How a scheme answers its cover. Each fits one kind of cover, and the appearance menu offers them all.
 public enum Pairing: String, Codable, CaseIterable, Sendable {
@@ -43,19 +44,62 @@ public struct Scheme: Codable, Equatable, Sendable {
     public var field2Color: Color { Self.color(field2) }
     public var accentColor: Color { Self.color(accent) }
     public var onAccentColor: Color { Self.color(onAccent) }
-    /// The accent for text that stands on the moving colors themselves and not on a card: as light as it has to be, and
-    /// never so light that it looks white beside the white text around it.
-    public var accentOnFieldColor: Color { Self.color(accentOnField) }
-    var accentOnField: SIMD3<Float> {
-        // The row of the song that plays has a light fill of its own.
-        let lit = [field1, field2].map { $0 + (1 - $0) * 0.17 }, own = Oklab(srgb: SIMD3<Double>(accent))
-        var text = accent
-        for light in stride(from: own.l, through: Composer.lightest, by: 0.01) where lit.contains(where: { text.contrast(with: $0) < 4.5 }) {
-            let next = Oklab(l: light, chroma: own.chroma, hue: own.hue)
-            guard Oklab(l: light, chroma: Composer.leastChroma + 0.002, hue: own.hue).isOnScreen else { break }
-            text = next.srgb
+    /// What small text in the accent stands on. Text of 20 points or more, rings and fills use `accent` itself.
+    public enum Card: Sendable, CaseIterable {
+        /// The Mac's clear glass, with its dark scrim.
+        case clear
+        /// Frosted glass with a third of black in it, as on the iPhone. What the glass darkens itself isn't counted.
+        case frosted
+        var shade: (color: SIMD3<Float>, part: Float) {
+            switch self { case .clear: ([10, 12, 18] / 255, 0.55); case .frosted: ([0, 0, 0], 0.35) }
         }
-        return text
+    }
+    /// The fill of the playing row: black under white.
+    public struct RowFill: Sendable, Equatable {
+        public var black: Double, white: Double
+        public static let light = RowFill(black: 0, white: 0.13), dark = RowFill(black: 0.25, white: 0.08)
+    }
+
+    /// The accent for small text, such as the playing song's title: the same hue, as light as the card needs.
+    public func accentTextColor(on card: Card) -> Color { Self.color(smallText(on: card).color) }
+    /// What the playing row has to be filled with so that its title can be read. Darker where the text can't get any
+    /// lighter without losing its color.
+    public func playingRow(on card: Card) -> RowFill { smallText(on: card).row }
+
+    /// The last answers, because every row on the screen asks.
+    private static let known = Mutex<[Card: (scheme: Scheme, color: SIMD3<Float>, row: RowFill)]>([:])
+    func smallText(on card: Card) -> (color: SIMD3<Float>, row: RowFill) {
+        if let last = Self.known.withLock({ $0[card] }), last.scheme == self { return (last.color, last.row) }
+        let new = findSmallText(on: card)
+        Self.known.withLock { $0[card] = (self, new.color, new.row) }
+        return new
+    }
+    private func findSmallText(on card: Card) -> (color: SIMD3<Float>, row: RowFill) {
+        for row in [RowFill.light, .dark] {
+            let text = lightened(on: ground(card, row))
+            if row == .dark || text.contrast(with: ground(card, row)) >= 4.5 { return (text, row) }
+        }
+        return (accent, .dark)
+    }
+    /// The moving field is brighter than its colors where the lights of the music meet: 1.7 times at most, as drawn and measured.
+    private func ground(_ card: Card, _ row: RowFill) -> SIMD3<Float> {
+        let bright = (field1.luminance > field2.luminance ? field1 : field2).linear * 1.7
+        let peak = SIMD3<Float>(Float(Oklab.encoded(Double(bright.x))), Float(Oklab.encoded(Double(bright.y))), Float(Oklab.encoded(Double(bright.z))))
+        return Self.stand(peak, card, row)
+    }
+    static func stand(_ field: SIMD3<Float>, _ card: Card, _ row: RowFill) -> SIMD3<Float> {
+        let (color, part) = card.shade, ground = (field * (1 - part) + color * part) * Float(1 - row.black)
+        return ground + (1 - ground) * Float(row.white)
+    }
+    /// Never with less color than 0.08, and never lighter than 0.92. Blue and violet run out of color long before that.
+    private func lightened(on ground: SIMD3<Float>) -> SIMD3<Float> {
+        let own = Oklab(srgb: SIMD3<Double>(accent)), least = 0.082
+        func holds(_ light: Double) -> Bool { light <= 0.92 && Oklab(l: light, chroma: least, hue: own.hue).isOnScreen }
+        var light = max(own.l, 0.80)
+        while light > own.l, !holds(light) { light -= 0.005 }
+        func text() -> SIMD3<Float> { Oklab(l: light, chroma: own.chroma, hue: own.hue).srgb }
+        while text().contrast(with: ground) < 4.5, holds(light + 0.005) { light += 0.005 }
+        return text()
     }
 
     /// Before any song has played.

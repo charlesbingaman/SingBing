@@ -118,6 +118,7 @@ struct AppleSongRow: View {
     let play: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     @State private var isHovered = false
     var body: some View {
         let apple: AppleMusic = app.apple, shown = song.shown(before), isNow = apple.isNow(song), isStarting = apple.starting == song.id, canPlay = apple.canPlay(song)
@@ -134,7 +135,7 @@ struct AppleSongRow: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(song.song.title).font(DS.Font.row).foregroundStyle(!canPlay ? DS.Ink.off : isNow ? scheme.accentColor : DS.Ink.primary)
+                    Text(song.song.title).font(DS.Font.row).foregroundStyle(!canPlay ? DS.Ink.off : isNow ? accentText : DS.Ink.primary)
                     if song.isExplicit { ExplicitSign() }
                 }
                 if style == .cover || song.song.artist != song.albumArtist { Text(song.song.artist).font(DS.Font.small).foregroundStyle(canPlay ? DS.Ink.secondary : DS.Ink.off) }
@@ -249,11 +250,12 @@ struct AppleSection: View {
     let title: String
     var all: (() -> Void)?
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     var body: some View {
         HStack {
             Text(title).labelStyle().accessibilityAddTraits(.isHeader)
             Spacer()
-            if let all { Button(action: all) { Text("See all").font(DS.Font.strong).foregroundStyle(scheme.accentColor).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link)).accessibilityLabel("See all \(title)") }
+            if let all { Button(action: all) { Text("See all").font(DS.Font.strong).foregroundStyle(accentText).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link)).accessibilityLabel("See all \(title)") }
         }.frame(minHeight: DS.Size.touch)
     }
 }
@@ -290,6 +292,7 @@ private struct AppleListPage: View {
     let page: CatalogListPage?
     @Environment(AppModel.self) private var app
     @State private var showsAll = false
+    @Environment(\.accentText) private var accentText
     var body: some View {
         let shown = page?.list ?? list, songs = page?.songs ?? [], source = AppleMusic.source(shown), side = app.appleCover
         VStack(alignment: .leading, spacing: DS.Space.n) {
@@ -302,7 +305,7 @@ private struct AppleListPage: View {
                     if !shown.curator.isEmpty { Text(shown.curator).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }
                     if !shown.about.isEmpty {
                         Text(shown.about).font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(showsAll ? nil : 3)
-                        if !showsAll, shown.about.count > 200 { Button { showsAll = true } label: { Text("More").font(DS.Font.strong).foregroundStyle(app.now.scheme.accentColor) }.buttonStyle(PressStyle(kind: .link)) }
+                        if !showsAll, shown.about.count > 200 { Button { showsAll = true } label: { Text("More").font(DS.Font.strong).foregroundStyle(accentText) }.buttonStyle(PressStyle(kind: .link)) }
                     }
                     Spacer(minLength: 8)
                     AppleActions(songs: songs, source: source)

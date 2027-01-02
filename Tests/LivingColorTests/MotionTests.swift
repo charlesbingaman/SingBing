@@ -204,6 +204,37 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         #expect(lowest.values.allSatisfy { $0 >= 4.5 })
     }
 
+    /// The playing song's title on its lit row, over the brightest place that is really drawn behind it.
+    @Test func smallTextInTheAccentIsReadable() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 868, 566)
+        var least: [Scheme.Card: (Float, String)] = [:], dark: [Scheme.Card: Int] = [:], count = 0
+        for (name, image, _) in ComposerTests.covers {
+            for pairing in Pairing.allCases {
+                for isTinted in [false, true] {
+                    var clock = Clockwork(), now = input()
+                    (now.blackGround, now.scheme) = (!isTinted, Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: pairing))
+                    for frame in 0..<420 { clock.step(now, time: 8 + Double(frame) / 60, elapsed: 1 / 60, levels: [Float](repeating: 1, count: 48), isStill: false) }
+                    var peak = SIMD3<Float>()
+                    for subject in Painter.Subject.allCases {
+                        let drawn = try await pixels(painter, subject, clock.frame, texture, behind: true)
+                        peak = ([peak] + drawn).max { $0.luminance < $1.luminance }!
+                    }
+                    count += 1
+                    for card in Scheme.Card.allCases {
+                        let (text, row) = now.scheme.smallText(on: card)
+                        let found = [row, .init(black: 0, white: 0)].map { text.contrast(with: Scheme.stand(peak, card, $0)) }.min()!
+                        if found < least[card]?.0 ?? 99 { least[card] = (found, "\(name) \(pairing)") }
+                        if row == .dark { dark[card, default: 0] += 1 }
+                    }
+                }
+            }
+        }
+        for card in Scheme.Card.allCases {
+            print("SMALL \(card): at least \(least[card]!), dark row for \(dark[card] ?? 0) of \(count)")
+            #expect(least[card]!.0 >= 4.5, "\(card)")
+        }
+    }
+
     /// Nothing snaps: not the sound's own jitter, not a jump in the song, not a new section.
     @Test func everythingMovesSmoothly() {
         var clock = Clockwork(), now = input(), before = Clockwork.Frame(), most: (bands: Float, scene: Float, wave: Float) = (0, 0, 0)

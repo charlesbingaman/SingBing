@@ -214,6 +214,7 @@ private struct IntensityPart: View {
     let note: String?
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    @Environment(\.accentText) private var accentText
     @Environment(\.accessibilityReduceMotion) private var isStill
     /// Where the song has it, asked for four times a second.
     @State private var live: Double?
@@ -230,7 +231,7 @@ private struct IntensityPart: View {
                 }
                 Text("\(Int((level * 100).rounded()))").font(DS.Font.number).foregroundStyle(DS.Ink.secondary).contentTransition(.numericText(value: level)).accessibilityHidden(true)
                 Button { withAnimation(DS.Motion.calm()) { app.toggleAutoIntensity() } } label: {
-                    Text("Auto").font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(isAuto ? scheme.accentColor : DS.Ink.secondary)
+                    Text("Auto").font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(isAuto ? accentText : DS.Ink.secondary)
                         .padding(.horizontal, 12).frame(height: 30)
                         .background { Capsule(style: .circular).fill(isAuto ? scheme.accentColor.opacity(0.18) : .clear).overlay { Capsule(style: .circular).strokeBorder(isAuto ? scheme.accentColor : .white.opacity(0.2)) } }
                 }
