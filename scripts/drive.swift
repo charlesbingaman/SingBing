@@ -266,7 +266,7 @@ press("F", 3) { has("Remove from favorites") }
 press("F again", 3) { has("Add to favorites") }
 press("Option+Command+2", digits[2], [cmd, option]) { isMarked("Stage Layout") }
 press("Option+Command+3", digits[3], [cmd, option]) { isMarked("Party Layout") }
-press("Option+Command+1", digits[1], [cmd, option]) { isMarked("Reading Layout") }
+press("Option+Command+1", digits[1], [cmd, option]) { isMarked("Default Layout") }
 for (n, name) in [(1, "Halftone Visualizer"), (2, "Ribbons Visualizer"), (3, "Contour Visualizer"), (4, "Strings Visualizer"), (0, "Visualizer Off")] { press("Control+Command+\(n)", digits[n], [cmd, control]) { isMarked(name) } }
 press("Shift+Command+F", 3, [cmd, shift]) { find("Appearance") == nil }
 press("Shift+Command+F again", 3, [cmd, shift]) { find("Appearance") != nil }
@@ -306,8 +306,8 @@ picture("choose folder"); leave(); wait(1)
 // The words of a song, with a real pointer and a real wheel. This one has a line every four seconds, the first after two.
 press("Command+1 for the words", digits[1], cmd) { has("Recently added") }
 click("Albums"); click("Brass Weather, Dolores Vane"); click("Barometer, Dolores Vane"); wait(0.5)
-press("Command+3 for the words", digits[3], cmd) { find("Reading") != nil }
-click("Reading"); click("Lyrics"); wait(0.5)
+press("Command+3 for the words", digits[3], cmd) { find("Default") != nil }
+click("Default"); click("Lyrics"); wait(0.5)
 do {
     let far = "There is a harbor in your coat"
     func lineTop(_ text: String = far) -> Double { find(text).map { frame($0).minY } ?? -1 }
@@ -344,7 +344,7 @@ do {
         key(0, [cmd, option]); picture("the words over \(style)", after: 1.5); key(0, [cmd, option]); wait(0.5)
     }
     click("Reset"); wait(0.5); key(0, [cmd, option]); wait(0.5)
-    click("Reading")
+    click("Default")
 }
 
 // The strip is a whole piece: room on its three outer sides, wherever it stands.

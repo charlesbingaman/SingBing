@@ -11,7 +11,11 @@ enum Page: String, Codable, CaseIterable, Identifiable {
     var title: String { switch self { case .library: "Library"; case .playlists: "Playlists"; case .nowPlaying: "Now Playing" } }
 }
 enum Edge: String, Codable, CaseIterable { case bottom, top, left, right; var isUpright: Bool { self == .left || self == .right } }
-enum CardLayout: String, Codable, CaseIterable { case reading, stage, party; var title: String { rawValue.capitalized } }
+enum CardLayout: String, Codable, CaseIterable {
+    /// Called Default. The name in the code is the one that is saved.
+    case reading, stage, party
+    var title: String { self == .reading ? "Default" : rawValue.capitalized }
+}
 enum GapStyle: String, Codable, CaseIterable { case black, scheme, desktop }
 enum GlassStyle: String, Codable, CaseIterable { case clear, frosted, solid }
 enum Preset: String, Codable, CaseIterable {

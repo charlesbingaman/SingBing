@@ -724,14 +724,14 @@ part("Customization menu: what moves") {
 }
 part("Customization menu: on Now Playing") {
     openMenu(true)
-    for name in ["Stage", "Party", "Reading"] { pair("Now Playing layout, \(name)") { use(name) } }
+    for name in ["Stage", "Party", "Default"] { pair("Now Playing layout, \(name)") { use(name) } }
     if use("Halftone"), use("Party") {
         wait(1)
         let menu = menuBox() ?? .zero
         scroll(-2000, at: CGPoint(x: menu.minX + 8, y: menu.midY)); wait(0.5)
         if seek("Brighter highlights", in: menu) != nil { pair("Brighter highlights") { use("Brighter highlights") } } else { print("NOTE Brighter highlights isn't offered, because this screen can't show them") }
     }
-    _ = use("Reading"); _ = use("Off")
+    _ = use("Default"); _ = use("Off")
     if let reset = seek("Reset"), reset.isEnabled { click(reset.middle); check("Reset says so", soon("Appearance reset", orWords: true, within: 2) != nil); wait(6.5) }
     else { check("Reset can be pressed after so many changes", false) }
     key(digits[1], cmd)

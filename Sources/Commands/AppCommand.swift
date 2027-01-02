@@ -65,7 +65,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .goForward: Info("Forward", .view, .init("]", .command), "go again page place history", "Goes forward again after going back.")
         case .toggleQueue: Info("Show Queue", .view, .init("q"), "hide toggle up next list side panel", "Shows or hides the queue beside the page.")
         case .toggleAppearance: Info("Show Appearance", .view, .init("a", [.command, .option]), "hide toggle panel colors look theme design customize", "Opens or closes the panel for colors, motion, gaps and the strip.")
-        case .layoutReading: Info("Reading Layout", .view, .init("1", [.command, .option]), "cards lyrics text arrangement", "Shows the cover, the lyrics with the credits, and the queue in Now Playing.")
+        case .layoutReading: Info("Default Layout", .view, .init("1", [.command, .option]), "reading standard normal cards lyrics text arrangement", "Shows the cover, the lyrics with the credits, and the queue in Now Playing.")
         case .layoutStage: Info("Stage Layout", .view, .init("2", [.command, .option]), "cards cover picture arrangement", "Fills Now Playing with the visualizer, with the title and one line of the lyrics.")
         case .layoutParty: Info("Party Layout", .view, .init("3", [.command, .option]), "cards queue friends arrangement", "Shows the cover, a large queue, the visualizer and a clock in Now Playing.")
         case .karaoke: Info("Karaoke", .view, .init("k", [.command, .shift]), "sing along singer voice vocals lyrics words microphone instrumental quiet remove", "Turns the singer down by any amount, and shows the words in large letters.")
