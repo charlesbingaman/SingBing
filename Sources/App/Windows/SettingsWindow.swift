@@ -166,7 +166,7 @@ private struct LibraryPane: View {
 
     private func skipFolder() {
         guard let root else { return }
-        let panel = NSOpenPanel()
+        let panel = NSOpenPanel.dark()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (true, false, true)
         panel.directoryURL = root
         panel.prompt = "Skip"

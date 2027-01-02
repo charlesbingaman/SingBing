@@ -203,3 +203,12 @@ extension View {
     func glassPill() -> some View { modifier(GlassPanel(shape: Capsule(style: .circular), isInteractive: true)) }
     func labelStyle() -> some View { font(DS.Font.label).tracking(1.3).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).lineLimit(1) }
 }
+
+extension NSOpenPanel {
+    /// The system's own chooser, as dark as the app around it whatever the Mac is set to.
+    static func dark() -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        panel.appearance = NSAppearance(named: .darkAqua)
+        return panel
+    }
+}

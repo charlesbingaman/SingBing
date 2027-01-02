@@ -329,7 +329,7 @@ import UniformTypeIdentifiers
     // MARK: Folder
 
     func chooseFolder() {
-        let panel = NSOpenPanel()
+        let panel = NSOpenPanel.dark()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (true, false, false)
         panel.message = "Choose your music folder. SingBing only reads it. Nothing in it is changed."
         panel.prompt = "Use this folder"
@@ -735,7 +735,7 @@ import UniformTypeIdentifiers
 
     /// Nil when nobody picked a file.
     func choosePlaylistFile() -> URL? {
-        let panel = NSOpenPanel()
+        let panel = NSOpenPanel.dark()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (false, true, false)
         panel.allowedContentTypes = [.xml, .propertyList, .m3uPlaylist, UTType(filenameExtension: "m3u8")].compactMap { $0 }
         panel.message = "Choose the file that the Music app or another player saved. SingBing only reads it."
