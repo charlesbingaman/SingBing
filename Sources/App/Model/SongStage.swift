@@ -294,9 +294,11 @@ enum VoiceAmount {
 
     // MARK: Time
 
+    /// Inside, the reason stands where the song would be, so nothing shines behind the words.
+    private var light: Double { !shop.state.isImpossible ? 1 : view == .inside ? 0 : 0.62 }
     /// Whether anything of the picture moves.
     var needsFrames: Bool {
-        isPlaying || bodies.isMoving || hold != nil || (view == .inside && (isApart != bodies.isInside || (!isApart && shop.isAwake) || time - cameIn < 8 || (isApart && seen.steps == 2)))
+        isPlaying || scene.light != light || bodies.isMoving || hold != nil || (view == .inside && (isApart != bodies.isInside || (!isApart && shop.isAwake) || time - cameIn < 8 || (isApart && seen.steps == 2)))
             || scene.karaoke != (view == .karaoke ? 1 : 0) || motion.open > 0.01 || motion.kick > 0.01 || abs(shownAmount - amount) > 0.001 || bowAt.map { time - $0 < 0.6 } == true || time - shownAt < 0.5
     }
 
@@ -368,7 +370,8 @@ enum VoiceAmount {
         shownAmount += (amount - shownAmount) * (1 - exp(-dt / 0.06))
         if abs(shownAmount - amount) < 0.001 { shownAmount = amount }
         scene.amount = shownAmount
-        scene.light = shop.state.isImpossible ? 0.62 : 1
+        scene.light += (light - scene.light) * (isStill ? 1 : 1 - exp(-dt * 8))
+        if abs(light - scene.light) < 0.005 { scene.light = light }
     }
 
     /// Tells the sound where everything is.

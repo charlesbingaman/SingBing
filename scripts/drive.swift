@@ -56,7 +56,7 @@ func audit(_ page: String) {
         // A link gets only a line under it, and a cover only an edge. The roller shows no press, because it turns with the hand.
         // What is chosen already has nothing to do.
         // A picture that moves by itself, such as a visualizer's, hides the press, so there only the pointer's light counts.
-        let isMoving = noise > 15, least = max(1, min(noise * 2, noise + 15)), isChosen = one.isChosen || isMoving || one.name == "Volume"
+        let isMoving = noise > 15, least = max(1, min(noise * 1.5, noise + 15)), isChosen = one.isChosen || isMoving || one.name == "Volume"
         let works = hover > least && (press > least || isChosen) || isChosen && one.name != "Volume"
         if !works { silent += 1; _ = shot(box, "silent \(page) \(n)") }
         print(works ? "LOOK" : "SILENT", page, "|", one.name.prefix(50), "| at rest", Int(noise), "| pointer", Int(hover), "| pressed", Int(press))

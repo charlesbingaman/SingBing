@@ -46,7 +46,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     var info: Info {
         switch self {
         case .settings: Info("Settings…", .app, .init(",", .command), "open go preferences options configure", "Opens the settings.")
-        case .trackpadClicks: Info("Turn Trackpad Clicks On", .app, nil, "haptic feedback tap feel vibration off", "Switches the small taps in the trackpad at stops and ends on or off.")
+        case .trackpadClicks: Info("Trackpad Clicks", .app, nil, "haptic feedback tap feel vibration off", "Switches the small taps in the trackpad at stops and ends on or off.")
         case .chooseFolder: Info("Choose Music Folder…", .library, .init("o", .command), "open directory location library source", "Picks the folder SingBing plays from, which is only ever read.")
         case .rescan: Info("Look for New Music", .library, .init("r", .command), "rescan refresh reload update scan sync library", "Checks the music folder for new, changed and missing songs.")
         case .newPlaylist: Info("New Playlist", .library, .init("n", [.command, .shift]), "create make add list", "Makes a playlist for songs you own and lets you name it.")
@@ -215,7 +215,7 @@ public struct CommandContext: Hashable, Sendable {
         case .karaoke where isActive(command): "Close Karaoke"
         case .insideTheSong where isActive(command): "Close Inside the Song"
         case .mute where isActive(command): "Unmute"
-        case .trackpadClicks where isActive(command): "Turn Trackpad Clicks Off"
+        case .trackpadClicks: isActive(command) ? "Turn Trackpad Clicks Off" : "Turn Trackpad Clicks On"
         case .favorite where isActive(command): "Remove from Favorites"
         case .fullScreenVisualizer where isActive(command): "End Full-Screen Visualizer"
         case .fullScreen where isActive(command): "Exit Full Screen"
