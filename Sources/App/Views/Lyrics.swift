@@ -485,7 +485,8 @@ struct StageLyrics: View {
     /// Goes up at a jump in the song, so that the three lines fade over instead of moving.
     @State private var cuts = 0
     private static let row = DS.Words.stageHeight, quiet = DS.Words.stageQuiet
-    private static var top: Double { row * quiet + DS.Words.above }
+    /// The line before has room for two rows, too. One row stands right above the line that is sung.
+    private static var top: Double { row * quiet * 2 + DS.Words.above }
 
     var body: some View {
         if let rows = app.wordRows(hasIntro: true) {
@@ -494,7 +495,7 @@ struct StageLyrics: View {
             }
             // Room for two rows of each, so that the title and the line that is sung stay where they are.
             .frame(width: width, height: Self.top + Self.row * 2 + DS.Words.below + Self.row * Self.quiet * 2, alignment: .topLeading)
-            .background { RoundedRectangle(cornerRadius: DS.Words.fieldBlur).fill(.black.opacity(0.3)).padding(-DS.Words.fieldReach).blur(radius: DS.Words.fieldBlur).allowsHitTesting(false) }
+            .background { RoundedRectangle(cornerRadius: DS.Words.fieldBlur).fill(.black.opacity(0.3)).padding(.top, Self.row * Self.quiet * 2 - max(before(rows.rows), Self.row * Self.quiet)).padding(-DS.Words.fieldReach).blur(radius: DS.Words.fieldBlur).allowsHitTesting(false) }
             .opacity(spot.isOver ? 0 : 1).animation(DS.Words.leave, value: spot.isOver)
             .padding(.bottom, DS.Words.stageFoot)
             .modifier(FollowsRows(rows: rows, spot: Binding { spot } set: { new in
@@ -504,6 +505,11 @@ struct StageLyrics: View {
             }))
             .onChange(of: app.now.track?.id) { sizes = [:] }
         }
+    }
+    /// How tall the line before is as it is drawn.
+    private func before(_ rows: [WordRows.Row]) -> Double {
+        let i = (spot.now ?? 0) - 1
+        return Self.quiet * (rows.indices.contains(i) && rows[i].text != nil ? sizes[i].map { Double($0.height) } ?? Self.row : Self.row)
     }
     private func lines(_ rows: [WordRows.Row]) -> some View {
         let now = spot.now ?? 0, shown = (max(now - 1, 0)...(now + 1)).filter(rows.indices.contains)
@@ -521,7 +527,7 @@ struct StageLyrics: View {
                             .frame(height: isNow ? Self.row : Self.row * Self.quiet).shadow(color: .black.opacity(0.6), radius: 14)
                     }
                 }
-                .offset(y: i < now ? 0 : isNow ? Self.top : Self.top + (rows[now].text == nil ? Self.row : Double(sizes[now].map(\.height) ?? CGFloat(Self.row))) + DS.Words.below)
+                .offset(y: i < now ? Self.top - DS.Words.above - before(rows) : isNow ? Self.top : Self.top + (rows[now].text == nil ? Self.row : Double(sizes[now].map(\.height) ?? CGFloat(Self.row))) + DS.Words.below)
                 .transition(isStill ? .opacity : .asymmetric(
                     insertion: .offset(y: DS.Words.rise).combined(with: .opacity).animation(DS.Words.arrive), removal: .offset(y: -DS.Words.rise).combined(with: .opacity).animation(DS.Words.leaveUp)))
             }
@@ -534,20 +540,25 @@ private struct StageLine: View {
     let row: WordRows.Row, text: String, role: Int, width: Double, isHovered: Bool, isPressed: Bool
     let sized: (CGSize) -> Void, hover: (Bool) -> Void, press: (Bool) -> Void, jump: () -> Void
     @State private var size = CGSize.zero
-    private var letters: some View { Text(text).font(DS.Words.font(DS.Words.stage, isHeavy: true)).lineHeight(.exact(points: DS.Words.stageHeight)) }
+    /// A very long line is set smaller, so that it has two rows. The size is chosen here and not by the text: the white line and
+    /// the lit one over it would each choose their own, and the letters would look doubled.
+    private var letterSize: Double {
+        [1, 0.9, 0.8].map { $0 * DS.Words.stage }.first { size in
+            let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+            let box = NSAttributedString(string: text, attributes: [.font: font]).boundingRect(with: CGSize(width: width, height: .infinity), options: .usesLineFragmentOrigin)
+            return box.height < (font.ascender - font.descender + font.leading) * 2.5
+        } ?? 0.7 * DS.Words.stage
+    }
+    private func letters(_ size: Double) -> some View { Text(text).font(DS.Words.font(size)).lineHeight(.exact(points: DS.Words.stageHeight * size / DS.Words.stage)) }
     var body: some View {
-        let isNow = role == 0, scale = isNow ? 1 : DS.Words.stageQuiet, isLong = size.height > DS.Words.stageHeight * 1.5
-        // The line before has one row. A longer one is set anew in that row and fades over.
-        let isShort = role < 0 && isLong, ink = isNow || isHovered ? 0.82 : role < 0 ? DS.Words.before : DS.Words.after
-        let drawn = CGSize(width: isShort ? min(width - DS.Words.chipTime, Double(size.width) * 2 * scale) : size.width * scale, height: isShort ? DS.Words.stageHeight * scale : size.height * scale)
+        let isNow = role == 0, scale = isNow ? 1 : DS.Words.stageQuiet, letters = letters(letterSize)
+        let ink = isNow || isHovered ? 0.82 : role < 0 ? DS.Words.before : DS.Words.after
+        let drawn = CGSize(width: size.width * scale, height: size.height * scale)
         Button(action: jump) {
-            ZStack(alignment: .topLeading) {
-                Widened(width: width) { letters.foregroundStyle(.white).opacity(ink).overlay(alignment: .topLeading) { if isNow { LitWords(row: row, text: letters).transition(.opacity) } } }
-                    .lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; sized($0) }
-                    .scaleEffect(scale, anchor: .topLeading).opacity(isShort ? 0 : 1)
-                if isShort { Text(text).font(DS.Words.font(DS.Words.stage * scale, isHeavy: true)).lineLimit(1).foregroundStyle(.white).opacity(ink).frame(width: drawn.width, alignment: .leading).transition(.opacity) }
-            }
+            Widened(width: width) { letters.foregroundStyle(.white).opacity(ink).overlay(alignment: .topLeading) { if isNow { LitWords(row: row, text: letters).transition(.opacity) } } }
+                .lineLimit(2).multilineTextAlignment(.leading)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; sized($0) }
+                .scaleEffect(scale, anchor: .topLeading)
             .shadow(color: .black.opacity(0.6), radius: 14)
             .frame(width: drawn.width, height: drawn.height, alignment: .topLeading)
             .background(alignment: .leading) {

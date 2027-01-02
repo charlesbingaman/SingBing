@@ -167,10 +167,16 @@ private struct QueueCard: ViewModifier {
     @State private var isOver = false
     @State private var frame = CGRect.zero
     func body(content: Content) -> some View {
-        // Lit from the moment songs are picked up anywhere else, so that it is seen where they can go.
-        let isLit = isOver || carry.began.map { !frame.contains($0) } ?? false
+        // A quiet edge from the moment songs are picked up anywhere else, so that it is seen where they can go. Lit while they are over it.
+        let isLit = isOver || carry.list.map { frame.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? false
+        let isOffered = !isLit && carry.began.map { !frame.contains($0) } ?? false
         content.padding(DS.Space.n).glassPanel()
-            .overlay { RoundedRectangle(DS.Radius.panel).strokeBorder(scheme.accentColor, lineWidth: 2).opacity(isLit ? 1 : 0).animation(DS.Motion.hover, value: isLit).allowsHitTesting(false) }
+            .overlay {
+                ZStack {
+                    RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.edge, lineWidth: 2).opacity(isOffered ? 1 : 0)
+                    RoundedRectangle(DS.Radius.panel).strokeBorder(scheme.accentColor, lineWidth: 2).opacity(isLit ? 1 : 0)
+                }.animation(DS.Motion.hover, value: [isLit, isOffered]).allowsHitTesting(false)
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             .takesSongs($isOver) { songs in app.queue(songs, "Up Next") { $0.insert($1, in: .upNext, before: nil, position: $2) } }
     }
