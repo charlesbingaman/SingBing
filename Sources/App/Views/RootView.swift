@@ -124,6 +124,9 @@ struct RootView: View {
                 }
                 // The bar is close to the top: the cards get the height.
                 .padding(.top, DS.Space.m).padding([.horizontal, .bottom], app.pageWidth < 620 ? DS.Space.n : DS.Space.l)
+                // While the menu slides in or out, the page has the width that it ends with. Else every tile would be laid out again for each frame.
+                .frame(width: app.pageWidth > 0 ? app.pageWidth : nil).animation(nil, value: app.menuIsOpen)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
             } else {
                 // Only here: a double click that is waited for on the whole page makes every button on it answer late.
