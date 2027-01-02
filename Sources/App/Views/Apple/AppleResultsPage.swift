@@ -51,7 +51,7 @@ struct AppleResultsPage: View {
     }
 
     private var parts: some View {
-        SegmentBar(options: [(CatalogKind?.none, "Top"), (.songs, "Songs"), (.albums, "Albums"), (.artists, "Artists"), (.lists, "Playlists")], selected: results.kind, isGlass: false) { kind in change { $0.kind = kind } }
+        SegmentBar(options: [(CatalogKind?.none, "Top"), (.songs, "Songs"), (.albums, "Albums"), (.artists, "Artists"), (.lists, "Playlists")], selected: results.kind, isGlass: false, isWide: app.isNarrow) { kind in change { $0.kind = kind } }
     }
     private var source: QueueSource { QueueSource(kind: .search, name: words) }
 

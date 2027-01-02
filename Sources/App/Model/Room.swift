@@ -27,6 +27,8 @@ extension AppModel {
     var menuEdge: Edge { edge == .right ? .left : .right }
     /// The width of the window as the page would know it if the menu weren't there.
     var roomWidth: Double { menuIsOpen ? windowSize.width - menuWidth - settings.choices.gapWidth : windowSize.width }
+    /// Between the sections and the queue a page has no more than some 440 points.
+    var isNarrow: Bool { roomWidth < 1180 }
     var queueIsFolded: Bool { menuIsOpen && windowSize.width > 0 && page(beside: menuWidth) < Self.enough }
     var queueIsShown: Bool { !queueIsFolded && (settings.choices.queueShown[page] ?? true) }
 }

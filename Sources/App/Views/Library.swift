@@ -155,7 +155,7 @@ private struct Crumbs: View {
                 if i > 0 { Text("›").foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true) }
                 let isLast = i == browser.path.count - 1
                 // Where one is already leads nowhere, so it is a heading and no button.
-                if isLast { Text(name(place)).font(DS.Font.row).foregroundStyle(DS.Ink.primary).lineLimit(1).frame(minHeight: DS.Size.touch).accessibilityAddTraits(.isHeader) } else {
+                if isLast { if !hidesName(place) { Text(name(place)).font(DS.Font.row).foregroundStyle(DS.Ink.primary).lineLimit(1).frame(minHeight: DS.Size.touch).accessibilityAddTraits(.isHeader) } } else {
                     Button { browser.back(to: i) } label: { Text(name(place)).font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link))
                 }
             }
@@ -187,6 +187,8 @@ private struct Crumbs: View {
         default: EmptyView()
         }
     }
+    /// Beside the buttons of a playlist only a letter or two would be left of its name, which the page itself has in large.
+    private func hidesName(_ place: Place) -> Bool { if case .playlist = place { app.isNarrow } else { false } }
     private func name(_ place: Place) -> String {
         switch place {
         case .section(let section): return section.title

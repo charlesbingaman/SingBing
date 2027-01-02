@@ -26,7 +26,7 @@ struct PlaylistOptions: View {
         Button { app.sort(list, by: list.sort, descending: !list.isDescending) } label: {
             Image(systemName: list.isDescending ? "arrow.down" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch)
         }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip("Turn the order around").accessibilityLabel("Turn the order around")
-        ActionButton(title: app.roomWidth < 1300 ? "New" : "New playlist", symbol: "plus", help: "Make a playlist of your own songs") { app.perform(.newPlaylist) }
+        ActionButton(title: "New playlist", short: app.isNarrow ? "" : app.roomWidth < 1300 ? "New" : nil, symbol: "plus", help: "New playlist of your own songs") { app.perform(.newPlaylist) }
     }
 }
 
