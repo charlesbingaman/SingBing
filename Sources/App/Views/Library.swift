@@ -107,7 +107,9 @@ private struct OriginBar: View {
     }
     private func bar(_ apple: String) -> some View {
         let all = [(AppCommand.showAllMusic, "All"), (.showLocalOnly, "Local"), (.showAppleMusicOnly, apple)]
-        return SegmentBar(options: all, selected: all.first { app.commandContext.isActive($0.0) }?.0, isGlass: false, isWide: true, explain: \.title) { app.perform($0) }
+        // Not by `commandContext`, which everything in the app changes.
+        let now: AppCommand = switch app.settings.choices.origin { case .all: .showAllMusic; case .local: .showLocalOnly; case .appleMusic: .showAppleMusicOnly }
+        return SegmentBar(options: all, selected: now, isGlass: false, isWide: true, explain: \.title) { app.perform($0) }
     }
 }
 
@@ -487,6 +489,20 @@ struct AlbumGrid: View {
 private struct AlbumTile: View {
     let album: Album
     @Environment(AppModel.self) private var app
+    var body: some View {
+        Stepwise(isUrgent: app.tiles.cursor == .album(album.id)) { app.open(.album(album.id)) } look: {
+            VStack(alignment: .leading, spacing: 3) {
+                CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.tile)
+                    .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(.white.opacity(0.1), lineWidth: 1)).padding(.bottom, 5)
+                Text(album.title).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(1)
+                Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+            }
+        } whole: { WholeTile(album: album) }
+    }
+}
+private struct WholeTile: View {
+    let album: Album
+    @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var isHovered = false
@@ -531,15 +547,19 @@ private struct AlbumRow: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let isRinged = app.tiles.cursor == .album(album.id)
-        Button { app.open(.album(album.id)) } label: {
-            HStack(spacing: 14) {
-                CoverArt(cover: album.cover, name: album.coverName, size: .row).frame(width: DS.Size.thumb)
-                VStack(alignment: .leading, spacing: 1) { Text(album.title).font(DS.Font.row); Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) }.lineLimit(1)
-                Spacer()
-                Text(album.year.map(String.init) ?? "").frame(width: 60, alignment: .trailing)
-                Text("\(album.trackCount)").frame(width: 50, alignment: .trailing)
-            }.font(DS.Font.number).foregroundStyle(DS.Ink.primary).padding(.horizontal, 10).frame(height: app.settings.choices.largeRows ? 76 : 66)
-        }
+        Stepwise(isUrgent: isRinged) { app.open(.album(album.id)) } look: { look } whole: { whole(isRinged) }
+    }
+    private var look: some View {
+        HStack(spacing: 14) {
+            CoverArt(cover: album.cover, name: album.coverName, size: .row).frame(width: DS.Size.thumb)
+            VStack(alignment: .leading, spacing: 1) { Text(album.title).font(DS.Font.row); Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary) }.lineLimit(1)
+            Spacer()
+            Text(album.year.map(String.init) ?? "").frame(width: 60, alignment: .trailing)
+            Text("\(album.trackCount)").frame(width: 50, alignment: .trailing)
+        }.font(DS.Font.number).foregroundStyle(DS.Ink.primary).padding(.horizontal, 10).frame(height: app.settings.choices.largeRows ? 76 : 66)
+    }
+    private func whole(_ isRinged: Bool) -> some View {
+        Button { app.open(.album(album.id)) } label: { look }
         .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isRinged)).ringed(isRinged).carries { carried(album, app) }.popMenu(isRow: true) { app.menu(of: album) }
         .accessibilityLabel([album.title, album.artist, album.year.map(String.init), "\(album.trackCount) \(album.trackCount == 1 ? "song" : "songs")"].compactMap { $0 }.joined(separator: ", "))
     }
@@ -616,29 +636,40 @@ private struct Headings: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.least), spacing: Self.gap)], spacing: 6) {
                 ForEach(all) { one in
-                    let isRinged = app.tiles.cursor == place(one)
-                    Button { app.open(place(one)) } label: {
-                        HStack(spacing: 14) {
-                            CoverArt(cover: one.cover, name: one.name, size: .row).frame(width: DS.Size.thumb)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(one.name).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
-                                Text("\(one.albumCount) \(one.albumCount == 1 ? "album" : "albums") · \(one.trackCount) \(one.trackCount == 1 ? "song" : "songs")").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
-                            }.lineLimit(1)
-                            Spacer(minLength: 0)
-                        }.padding(8)
-                    }
-                    .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isRinged)).ringed(isRinged).accessibilityAddTraits(isRinged ? .isSelected : [])
-                    .popMenu(isRow: true) {
-                        PopItem("Play") { with(one) { app.play($0, from: $1) } }
-                        PopItem("Shuffle") { with(one) { app.shuffle($0, from: $1) } }
-                        PopItem("Add to Queue") { with(one) { songs, _ in app.playLast(songs) } }
-                    }
+                    HeadingRow(one: one, place: place(one))
                 }
             }.padding(.bottom, DS.Space.l).insideRoom()
         }.pageScrollBar().walks(all, least: Self.least, gap: Self.gap, place: place).keepsPlace(app.browser.origin.rawValue).withRoom()
     }
     private func place(_ one: Heading) -> Place { switch section { case .genres: .genre(one.name); case .composers: .composer(one.name); default: .artist(one.name) } }
-    private func with(_ one: Heading, _ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: place(one), origin: app.settings.choices.origin) { use(songs, source) } } }
+}
+/// A view of its own, so that the arrow keys draw two of them anew and not the whole page.
+private struct HeadingRow: View {
+    let one: Heading, place: Place
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let isRinged = app.tiles.cursor == place
+        Stepwise(isUrgent: isRinged) { app.open(place) } look: { look } whole: {
+            Button { app.open(place) } label: { look }
+                .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isRinged)).ringed(isRinged).accessibilityAddTraits(isRinged ? .isSelected : [])
+                .popMenu(isRow: true) {
+                    PopItem("Play") { with { app.play($0, from: $1) } }
+                    PopItem("Shuffle") { with { app.shuffle($0, from: $1) } }
+                    PopItem("Add to Queue") { with { songs, _ in app.playLast(songs) } }
+                }
+        }
+    }
+    private var look: some View {
+        HStack(spacing: 14) {
+            CoverArt(cover: one.cover, name: one.name, size: .row).frame(width: DS.Size.thumb)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(one.name).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
+                Text("\(one.albumCount) \(one.albumCount == 1 ? "album" : "albums") · \(one.trackCount) \(one.trackCount == 1 ? "song" : "songs")").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
+            }.lineLimit(1)
+            Spacer(minLength: 0)
+        }.padding(8)
+    }
+    private func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: place, origin: app.settings.choices.origin) { use(songs, source) } } }
 }
 
 // MARK: Pages
