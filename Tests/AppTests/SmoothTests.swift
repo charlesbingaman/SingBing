@@ -1,6 +1,8 @@
 import AppKit
 import AppSecurity
 import Commands
+@testable import LivingColor
+import Metal
 @testable import MusicLibrary
 import Playback
 import Shared
@@ -10,7 +12,8 @@ import Testing
 
 /// How evenly the whole window moves with 7,000 invented albums: how long the main thread takes for each frame at 120 a second.
 /// It only measures, so it is off unless asked for, and the numbers count in a release build only. Nothing plays, and the window lies
-/// outside of every screen: SINGBING_SMOOTH=1 ./test.sh App -c release -Xswiftc -enable-testing --filter SmoothTests
+/// outside of every screen, where a visualizer doesn't draw. SINGBING_VISUALIZER=halftone draws one 120 times a second beside it.
+/// SINGBING_SMOOTH=1 ./test.sh App -c release -Xswiftc -enable-testing --filter SmoothTests
 @MainActor @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SINGBING_SMOOTH"] != nil)) final class SmoothTests {
     private var works: [Double] = []
     private static let frame = 1000.0 / 120
@@ -88,6 +91,27 @@ import Testing
         return best
     }
 
+    /// The same work as a visualizer that fills the screen, on a thread of its own as in the app.
+    private func visualizer() async throws -> Task<Int, Never>? {
+        guard let name = ProcessInfo.processInfo.environment["SINGBING_VISUALIZER"], let subject = Painter.Subject.allCases.first(where: { "\($0)" == name }) else { return nil }
+        let painter = try await Painter()
+        return Task.detached(priority: .userInitiated) {
+            let (width, height) = (3456, 2160), plan = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Painter.plain, width: width, height: height, mipmapped: false)
+            (plan.usage, plan.storageMode) = (.renderTarget, .private)
+            guard let texture = painter.device.makeTexture(descriptor: plan) else { return 0 }
+            var clock = Clockwork(), count = 0, due = ContinuousClock.now
+            let input = LivingInput(scheme: .resting).preview
+            while !Task.isCancelled {
+                clock.step(input, time: Double(count) / 120, elapsed: 1 / 120, levels: [Float](repeating: 0.6, count: 48), isStill: false)
+                await painter.draw(subject, clock.frame, on: .init(size: [Float(width), Float(height)], scale: 2), into: texture)?.completed()
+                count += 1
+                due = max(due + .microseconds(8333), .now)
+                try? await Task.sleep(until: due, clock: .continuous)
+            }
+            return count
+        }
+    }
+
     @Test(.timeLimit(.minutes(5))) func numbers() async throws {
         NSApplication.shared.setActivationPolicy(.accessory)
         let base = FileManager.default.temporaryDirectory.appending(path: "SingBing smooth " + UUID().uuidString, directoryHint: .isDirectory)
@@ -116,6 +140,7 @@ import Testing
         window.contentView = view
         window.orderBack(nil)
         defer { window.orderOut(nil); window.contentView = nil }
+        let drawing = try await visualizer(), began = ContinuousClock.now
         _ = await frames(120, view)
         print("SMOOTH window \(window.frame) needsFolder \(app.folderStatus) page \(app.page) playing \(app.player.isPlaying) lists \(list(in: view).map { "\($0.frame.size) \($0.documentView?.frame.height ?? 0)" } ?? "none")")
         report("nothing happens", await frames(120, view))
@@ -167,6 +192,8 @@ import Testing
         await scroll("songs, fast", by: 70)
         await act("artists") { app.open(.section(.artists)) }
         await scroll("artists, fast", by: 70)
+        drawing?.cancel()
+        if let drawing { print("SMOOTH the visualizer drew \(await drawing.value) pictures in \(ContinuousClock.now - began)") }
         #expect(!app.player.isPlaying)
     }
 }
