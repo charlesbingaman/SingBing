@@ -150,7 +150,8 @@ enum DS {
         static let breathOut = Animation.easeInOut(duration: 8)
         /// Seconds that the pointer rests before a tooltip or a submenu, and that a scroll bar stays.
         static let tipWait = 0.6, submenuWait = 0.15, barStay = 0.8
-        static let move = Animation.spring(response: 0.35, dampingFraction: 0.85)
+        static let moveTime = 0.35, moveDamping = 0.85
+        static let move = Animation.spring(response: moveTime, dampingFraction: moveDamping)
         /// Work whose end nobody knows: how long the light takes across, and how long nothing shows, because most of it is over by then.
         static let sweep = 1.4, sweepWait = 0.3
         /// How long the roller shows its number after it was turned.

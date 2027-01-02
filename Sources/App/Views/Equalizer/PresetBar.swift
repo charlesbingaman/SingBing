@@ -7,8 +7,7 @@ struct PresetBar: View {
     let control: EqualizerControl
     let rename: (EqualizerControl.Preset) -> Void
     let delete: (EqualizerControl.Preset) -> Void
-    @Namespace private var bar
-    @Environment(\.accessibilityReduceMotion) private var isStill
+    @State private var thumb = ThumbMover()
 
     var body: some View {
         let now = control.summary, chosen = now.preset
@@ -23,12 +22,11 @@ struct PresetBar: View {
                 } else { segment }
             }
         }
-        .padding(3).background(Capsule(style: .circular).fill(DS.Ink.fillFaint))
-        .animation(isStill ? DS.Motion.still : DS.Motion.move, value: chosen)
+        .padding(3).animation(DS.Motion.hover, value: chosen).slidingThumb(thumb, at: chosen).background(Capsule(style: .circular).fill(DS.Ink.fillFaint))
     }
 
     private func segment(_ name: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 12).frame(height: Self.height) }
-            .buttonStyle(SegmentStyle(isOn: isOn, bar: bar, reach: .reach(from: Self.height))).accessibilityAddTraits(isOn ? .isSelected : [])
+        Button { thumb.go(to: Optional(name)); action() } label: { Text(name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 12).frame(height: Self.height) }
+            .buttonStyle(SegmentStyle(isOn: isOn, reach: .reach(from: Self.height))).thumbPlace(Optional(name)).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

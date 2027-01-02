@@ -91,7 +91,7 @@ private struct PressBody: View {
             let light = light(isDown)
             configuration.label.environment(\.isDown, isDown)
                 .underline(style.kind == .link && isHovered && isEnabled)
-                .background { style.shape.fill(.white).opacity(light).padding(-style.outset).animation(isHovered || isDown ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
+                .background { if style.kind != .link, style.kind != .bare { Lit(shape: style.shape, light: light, outset: style.outset, isComing: isHovered || isDown) } }
                 .modifier(Glass(isOn: style.isGlass))
                 .contentShape(Reach(by: style.reach))
                 .scaleEffect(isDown && !isStill ? style.depth : 1)
@@ -102,6 +102,16 @@ private struct PressBody: View {
         .onHover { isHovered = $0 }
     }
 
+    /// There only while it is lit: a list has dozens of rows on the screen, and nearly all of them are dark.
+    private struct Lit: View {
+        let shape: AnyShape
+        let light: Double, outset: Double
+        let isComing: Bool
+        var body: some View {
+            ZStack { if light > 0 { shape.fill(.white).opacity(light).padding(-outset).transition(.opacity) } }
+                .animation(isComing ? DS.Motion.hover : DS.Motion.hoverOut, value: light)
+        }
+    }
     private struct Glass: ViewModifier {
         let isOn: Bool
         func body(content: Content) -> some View { if isOn { content.glassPill() } else { content } }
@@ -433,25 +443,26 @@ struct SegmentBar<Value: Hashable>: View {
     /// Why it is switched off, for the tooltip.
     var why: String?
     let choose: (Value) -> Void
-    @Namespace private var bar
-    @Environment(\.accessibilityReduceMotion) private var isStill
+    @State private var thumb = ThumbMover()
     var body: some View {
         let height = (isSmall ? 36 : DS.Size.field) - 6
         let keys = HStack(spacing: 0) {
             ForEach(options, id: \.0) { value, title in
                 let isOn = value == selected
-                Button { choose(value) } label: {
+                Button { thumb.go(to: Optional(value)); choose(value) } label: {
                     Text(title).font(isSmall || isWide ? .system(size: 13.5, weight: .semibold) : DS.Font.strong).lineLimit(1).fixedSize()
                         .padding(.horizontal, isWide ? 8 : isSmall ? 12 : 18).frame(maxWidth: isWide ? .infinity : nil)
                         .frame(height: height)
                 }
-                .buttonStyle(SegmentStyle(isOn: isOn, bar: bar, reach: .reach(from: height)))
+                .buttonStyle(SegmentStyle(isOn: isOn, reach: .reach(from: height)))
+                .thumbPlace(Optional(value))
                 .modifier(Explained(text: explain?(value), why: why))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(3)
-        .animation(isStill ? DS.Motion.still : DS.Motion.move, value: selected)
+        .animation(DS.Motion.hover, value: selected)
+        .slidingThumb(thumb, at: selected)
         if isGlass { keys.glassPill() } else { keys.background(Capsule(style: .circular).fill(DS.Ink.fillFaint)) }
     }
 }
@@ -462,19 +473,16 @@ private struct Explained: ViewModifier {
 /// A word in such a bar, and a preset in the equalizer's.
 struct SegmentStyle: PrimitiveButtonStyle {
     let isOn: Bool
-    let bar: Namespace.ID
     var reach = EdgeInsets()
-    func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(isOn: isOn, bar: bar, reach: reach)) }
+    func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(isOn: isOn, reach: reach)) }
     private struct Inner: ButtonStyle {
         let isOn: Bool
-        let bar: Namespace.ID
         let reach: EdgeInsets
-        func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, isOn: isOn, bar: bar, reach: reach) }
+        func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, isOn: isOn, reach: reach) }
     }
     private struct Segment: View {
         let configuration: ButtonStyleConfiguration
         let isOn: Bool
-        let bar: Namespace.ID
         let reach: EdgeInsets
         @Environment(\.accessibilityReduceMotion) private var isStill
         @Environment(\.isEnabled) private var isEnabled
@@ -484,9 +492,9 @@ struct SegmentStyle: PrimitiveButtonStyle {
             Pressed(configuration: configuration) { isDown in
                 configuration.label.foregroundStyle(isOn || isLit ? DS.Ink.primary : DS.Ink.secondary)
                     .background {
-                        let light = DS.Light.of(isHovered: isLit, isPressed: isDown, isSelected: isOn)
-                        if isOn { Capsule(style: .circular).fill(.white.opacity(light)).matchedGeometryEffect(id: "thumb", in: bar) }
-                        else { Capsule(style: .circular).fill(.white.opacity(light)) }
+                        // Over the thumb only what the pointer and a press add to it.
+                        let light = DS.Light.of(isHovered: isLit, isPressed: isDown, isSelected: isOn), under = isOn ? DS.Light.of(isHovered: false, isPressed: false, isSelected: true) : 0
+                        Capsule(style: .circular).fill(.white.opacity((light - under) / (1 - under)))
                     }
                     .contentShape(Reach(by: reach))
                     .scaleEffect(isDown && !isStill ? DS.Depth.key : 1)
