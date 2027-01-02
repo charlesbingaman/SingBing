@@ -65,7 +65,15 @@ extension StagePoint { var size: Double { (x * x + y * y).squareRoot() } }
             let goal = p / d * far
             return StagePoint(min(edge.x, max(-edge.x, goal.x)), min(edge.y, max(-edge.y, goal.y)))
         }
+        let R = min(old.x, old.y), part = R > 0 ? min(half.x, half.y) / R : 1
         for i in bodies.indices {
+            // What nobody has moved belongs on its ring, however small the stage was on its way here.
+            if !bodies[i].touched {
+                if case .held = bodies[i].place { continue }
+                let home = isInside ? home(i) : .zero
+                if bodies[i].place == .springing { bodies[i].at *= part; bodies[i].goal = home } else { bodies[i].at = home; bodies[i].speed = .zero }
+                continue
+            }
             if case .held = bodies[i].place {} else if bodies[i].place != .flying, bodies[i].place != .away { bodies[i].at = moved(bodies[i].at) }
             bodies[i].goal = bodies[i].goal.map(moved)
             bodies[i].before = moved(bodies[i].before)

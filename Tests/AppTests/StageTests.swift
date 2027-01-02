@@ -103,6 +103,15 @@ struct FixedShares: PartsSplitting {
         #expect(b.bodies[1].at == at)
     }
 
+    /// A page that is still being laid out is small for a moment, or has no size at all.
+    @Test(arguments: [0, 1, 20, 60, 400]) func theFourFindTheirRingAfterASmallStart(_ frames: Int) {
+        let b = Bodies()
+        b.half = StagePoint(840, 27.5); b.goInside()
+        for height in [27.5, 0, 12, 104.25, 322] { b.half = StagePoint(height == 0 ? 0 : 840, height); for _ in 0..<frames { b.step(1 / 120, 0) } }
+        run(b, 2)
+        for i in 0..<4 { #expect((b.bodies[i].at - b.home(i)).size < 0.5 && b.sound(i).level == 1, "\(i) at \(b.bodies[i].at)") }
+    }
+
     @Test func aPressShowsAtOnceAndTheShowingGivesWay() {
         let b = Bodies(); b.half = StagePoint(720, 380); b.goInside()
         var t = 0.0

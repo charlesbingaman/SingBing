@@ -307,7 +307,9 @@ enum VoiceAmount {
     func step(_ dt: Double, size: CGSize, at moment: Double) {
         time += dt
         let room = room.width > 100 && room.height > 100 ? room : CGRect(origin: .zero, size: size)
-        bodies.half = StagePoint(room.width / 2, room.height / 2)
+        // While the page is still being laid out, its size says nothing.
+        let isLaidOut = room.width > 100 && room.height > 100
+        if isLaidOut { bodies.half = StagePoint(room.width / 2, room.height / 2) }
         scene.size = size
         scene.shift = StagePoint(room.midX - size.width / 2, room.midY - size.height / 2)
         if address != shop.address {
@@ -316,7 +318,7 @@ enum VoiceAmount {
             if isApart { bodies.goTogether(); isApart = false }
             (startsWhole, voiceCarried) = (true, nil)
         }
-        if view == .inside, !isApart, shop.isAwake, bodies.apart < 0.05, isStill || time - shownAt > 0.18 { comeApart() }
+        if isLaidOut, view == .inside, !isApart, shop.isAwake, bodies.apart < 0.05, isStill || time - shownAt > 0.18 { comeApart() }
         if let h = hold {
             let full = min(1, (time - h.began) / 0.35)
             scene.hold = (h.at, full)
