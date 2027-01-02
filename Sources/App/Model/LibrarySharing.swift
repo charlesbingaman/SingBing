@@ -6,6 +6,8 @@ import Shared
 /// The Mac's library for a phone that is allowed to ask. It only reads, but for SingBing's own playlists.
 struct LibrarySharing: LinkSharing {
     let library: Library
+    /// Where the times of the words are kept.
+    var storage: Storage?
     /// The file, and the music folder it has to be in. In the app, `MusicFolder` says both.
     let place: @Sendable (Track) throws -> (file: URL, folder: URL)
     /// What was measured already. Nothing is measured because a phone asks.
@@ -28,6 +30,10 @@ struct LibrarySharing: LinkSharing {
         return await library.covers.file(id, size)
     }
     func lyrics(for id: TrackID) async -> Lyrics? { (try? await library.lyrics(for: id)) ?? nil }
+    func words(for id: TrackID) async -> Data? {
+        guard let storage, let lyrics = await lyrics(for: id), let track = try? await track(id) else { return nil }
+        return SungText.kept(id, lyrics, length: track.seconds, in: storage).flatMap { try? JSONEncoder().encode($0) }
+    }
     func analysis(of id: TrackID) async -> SongAnalysis? { await measured(id) }
 
     /// `LinkHost` has refused Apple Music playlists already. `Library` refuses them again.

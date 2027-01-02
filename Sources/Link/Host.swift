@@ -11,6 +11,8 @@ public protocol LinkSharing: Sendable {
     /// One of the small pictures the Mac has made.
     func cover(_ id: CoverID, pixels: Int) async -> URL?
     func lyrics(for id: TrackID) async -> Lyrics?
+    /// When each of those words is sung, as JSON, if the Mac has listened to the song before. Nobody listens because a phone asks.
+    func words(for id: TrackID) async -> Data?
     func analysis(of id: TrackID) async -> SongAnalysis?
     /// In SingBing's own library, never in a music file.
     func edit(_ edit: LinkEdit) async throws
@@ -64,6 +66,9 @@ public actor LinkHost {
             case ("GET", "lyrics", 3):
                 guard let id = UUID(uuidString: parts[2]), let words = await sharing.lyrics(for: TrackID(id)) else { return .status(404) }
                 return try json(words)
+            case ("GET", "words", 3):
+                guard let id = UUID(uuidString: parts[2]), let words = await sharing.words(for: TrackID(id)) else { return .status(404) }
+                return Response(body: .data(words))
             case ("GET", "analysis", 3):
                 guard let id = UUID(uuidString: parts[2]), let found = await sharing.analysis(of: TrackID(id)) else { return .status(404) }
                 return try json(found)

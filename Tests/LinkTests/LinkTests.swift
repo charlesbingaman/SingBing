@@ -25,6 +25,13 @@ struct LinkTests {
         for key in [nil, Secret.random()] { #expect(await ask(host(), "/v1/library", key: key).status == 401) }
         #expect(await ask(host(), "/v1/library").status == 200)
     }
+    /// When the words are sung goes only to a phone that is allowed in, and only if the Mac knows it.
+    @Test func theTimesOfTheWords() async {
+        #expect(await ask(host(), "/v1/words/\(Names.heard)").status == 200)
+        #expect(await ask(host(), "/v1/words/\(Names.heard)", key: nil).status == 401)
+        #expect(await ask(host(), "/v1/words/\(Names.refused[0].id)").status == 404)
+        #expect(await ask(host(), "/v1/words/none").status == 404)
+    }
     @Test func bothHaveToTap() async throws {
         let certificate = Data(count: 32), mine = Secret.random(), desk = PairingDesk(certificate: certificate, phones: []) { _ in }
         let begun = try await desk.begin(.init(phone: "Phone", promise: Pairing.promise(mine, certificate: certificate)), mac: "Mac")
@@ -45,6 +52,8 @@ private struct Names: LinkSharing {
     func file(of track: Track) -> (file: URL, folder: URL) { fatalError("A file was asked for") }
     func cover(_ id: CoverID, pixels: Int) -> URL? { nil }
     func lyrics(for id: TrackID) -> Lyrics? { nil }
+    func words(for id: TrackID) -> Data? { id == Self.heard ? Data("[]".utf8) : nil }
+    static let heard = TrackID(UUID())
     func analysis(of id: TrackID) -> SongAnalysis? { nil }
     func edit(_ edit: LinkEdit) {}
 }

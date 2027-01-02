@@ -135,6 +135,8 @@ public final class LinkClient: Sendable {
     }
     public func cover(_ id: CoverID, pixels: Int) async throws -> Data { try await get("cover/\(id.value)/\(pixels)").0 }
     public func lyrics(for id: TrackID) async throws -> Lyrics { try JSONDecoder().decode(Lyrics.self, from: try await get("lyrics/\(id)").0) }
+    /// When each word is sung, as the Mac heard it. Throws if it hasn't listened to this song.
+    public func words(for id: TrackID) async throws -> Data { try await get("words/\(id)").0 }
     public func analysis(of id: TrackID) async throws -> SongAnalysis { try JSONDecoder().decode(SongAnalysis.self, from: try await get("analysis/\(id)").0) }
 
     public func edit(_ edit: LinkEdit) async throws {
