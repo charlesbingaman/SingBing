@@ -330,6 +330,8 @@ do {
         check("They stay where they were scrolled to", abs(lineTop() - moved) < 1.5)
         picture("words scrolled by hand", after: 0)
         wait(4)
+        // The line that is sung may belong just where the wheel left it. Then they move on with the next one.
+        for _ in 0..<60 where abs(lineTop() - moved) <= 20 { wait(0.1) }
         print("WORDS", start, moved, lineTop())
         check("After a while they go back to the song", abs(lineTop() - moved) > 20)
     } else { check("A line of the words can be found", false) }
