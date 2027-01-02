@@ -15,6 +15,8 @@ struct MiniPlayer: View {
 
     var body: some View {
         let track = app.player.current
+        // Only where the main window can't say it, and in place of the title, so that the keys stay free.
+        let speaks = isInFront || !app.isVisible, isSaying = speaks && app.notice.map { $0.id != 0 } == true
         HStack(spacing: DS.Space.m) {
             Button { app.perform(.showNowPlaying) } label: {
                 if let track { CoverArt(cover: track.cover, name: track.coverName, size: .row) } else {
@@ -26,6 +28,7 @@ struct MiniPlayer: View {
             .frame(width: 104, height: 104)
             VStack(spacing: 0) {
                 SongName(titleFont: DS.Font.strong, artistFont: DS.Font.small).frame(maxWidth: .infinity, alignment: .leading).frame(height: 38)
+                    .opacity(isSaying ? 0 : 1).animation(DS.Motion.swap, value: isSaying)
                 TransportKeys(isMini: true, can: app.commandContext)
                 SongBar().frame(height: 22)
             }
@@ -34,8 +37,7 @@ struct MiniPlayer: View {
         }
         .padding(14)
         .frame(width: 400, height: 132)
-        // Only where the main window can't say it.
-        .overlay(alignment: .bottom) { if isInFront || !app.isVisible { NoticeView(isSmall: true, isPassingOnly: true).padding(DS.Space.s) } }
+        .overlay(alignment: .top) { if speaks { NoticeView(isSmall: true, isPassingOnly: true).padding(DS.Space.s) } }
         .modifier(OpensWindows())
         .padding(.top, -bar)
         .onGeometryChange(for: Double.self) { $0.safeAreaInsets.top } action: { bar = $0 }

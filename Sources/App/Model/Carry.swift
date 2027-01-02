@@ -80,7 +80,7 @@ import SwiftUI
             guard let new = item() else { isIgnored = true; return }
             generation += 1
             (self.item, self.start, began, place, count) = (new, start, start, now, new.count)
-            withAnimation(DS.Motion.lift) { isUp = true }
+            withAnimation(DS.Motion.calm(DS.Motion.lift)) { isUp = true }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.keyCode == 53 else { return event }
                 MainActor.assumeIsolated { Carry.shared.cancel() }

@@ -298,7 +298,7 @@ struct NoticeView: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
         let notice = isPassingOnly && app.notice?.id == 0 ? nil : app.notice
-        let way = isStill ? AnyTransition.opacity : .move(edge: .bottom).combined(with: .opacity)
+        let way = isStill ? AnyTransition.opacity : .move(edge: isSmall ? .top : .bottom).combined(with: .opacity)
         ZStack(alignment: .bottom) {
             if let notice {
                 NoticeLook(text: notice.text, isProblem: notice.isProblem, isSmall: isSmall, action: notice.action.map { action in (action.title, { app.pressNotice() }) },
