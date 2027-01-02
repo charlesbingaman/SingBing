@@ -269,8 +269,7 @@ struct TimedWords: View {
         let isNow = row.id == spot.now, isPast = row.id < (spot.now ?? -1)
         if let text = row.text {
             Button { jump(to: row) } label: {
-                WordLine(row: row, text: text, isNow: isNow, isPast: isPast, isHovered: row.id == chip || isFocused && Keyboard.shared.isUsed && row.id == cursor)
-                    .onGeometryChange(for: Double.self) { $0.size.width } action: { places.widths[row.id] = $0 }
+                WordLine(row: row, text: text, isNow: isNow, isPast: isPast, isHovered: row.id == chip || isFocused && Keyboard.shared.isUsed && row.id == cursor) { places.widths[row.id] = $0 }
                     .padding(.vertical, DS.Words.gap / 2).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(Silent { isPressed = $0 }).focusable(false).pointerStyle(.link)
@@ -379,6 +378,8 @@ struct TimedWords: View {
 /// One line of the card: dim when it was sung, half lit when it is still to come, and large and bright in between.
 private struct WordLine: View {
     let row: WordRows.Row, text: String, isNow: Bool, isPast: Bool, isHovered: Bool
+    /// Hears how wide the words are.
+    let measured: (Double) -> Void
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
@@ -388,8 +389,9 @@ private struct WordLine: View {
             if isStill {
                 // In bold instead of larger. The bold words decide where the lines break.
                 words(DS.Words.size, isHeavy: true).opacity(isNow ? ink : 0).overlay(alignment: .topLeading) { light(DS.Words.size, isHeavy: true) }.overlay(alignment: .topLeading) { words(DS.Words.size).opacity(isNow ? 0 : ink) }
+                    .onGeometryChange(for: Double.self) { $0.size.width } action: { measured($0) }
             } else {
-                Widened { Room(part: 1 / DS.Words.grown) { words(DS.Words.size * DS.Words.grown).opacity(ink).overlay(alignment: .topLeading) { light(DS.Words.size * DS.Words.grown) }.scaleEffect(isNow ? 1 : 1 / DS.Words.grown, anchor: .topLeading) } }
+                Widened { Room(part: 1 / DS.Words.grown) { words(DS.Words.size * DS.Words.grown).opacity(ink).overlay(alignment: .topLeading) { light(DS.Words.size * DS.Words.grown) }.scaleEffect(isNow ? 1 : 1 / DS.Words.grown, anchor: .topLeading) }.onGeometryChange(for: Double.self) { $0.size.width } action: { measured($0) } }
             }
         }
         .animation(isStill ? DS.Motion.still : isNow ? DS.Words.light : DS.Words.dim, value: isNow)
@@ -405,13 +407,18 @@ private struct WordLine: View {
     }
 }
 
-/// Breaks its lines at 80 percent of the width, so that the large line fits, or at a width of its own. It is as wide as its words.
+/// Breaks its lines at 80 percent of the width, so that the large line fits, or at a width of its own. In the first case it
+/// takes the whole width: if it were as wide as its words and offered that width again, it would take 80 percent of it
+/// once more, break into more lines than it has room for, and lie over the next one.
 private struct Widened: Layout {
     var width: Double?
+    private func inner(_ whole: CGFloat?) -> ProposedViewSize { .init(width: width.map { CGFloat($0) } ?? whole.map { $0 * DS.Words.width }, height: nil) }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(.init(width: width.map { CGFloat($0) } ?? proposal.width.map { $0 * DS.Words.width }, height: nil)) ?? .zero
+        guard let size = subviews.first?.sizeThatFits(inner(proposal.width)) else { return .zero }
+        guard width == nil, let whole = proposal.width, whole.isFinite else { return size }
+        return CGSize(width: whole, height: size.height)
     }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews.first?.place(at: bounds.origin, proposal: .init(width: bounds.width + 0.5, height: bounds.height)) }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews.first?.place(at: bounds.origin, proposal: inner(bounds.width)) }
 }
 
 /// Words without times move up evenly with the song, so that both end together.

@@ -185,7 +185,9 @@ extension OneApp {
                 if let a, let b, a.brightnessComponent < 0.12 { most = max(most, b.brightnessComponent - a.brightnessComponent) }
             } }
             print("GLOW", layout, most)
-            #expect(most > 0.05, "It brightens the dark beside the letters by \(most)")
+            // GitHub's Macs have Reduce Transparency on.
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { #expect(most < 0.01, "No glow with Reduce Transparency, not \(most)") }
+            else { #expect(most > 0.05, "It brightens the dark beside the letters by \(most)") }
         }
 
         /// Words without times move evenly with the song, and a hand keeps those too.

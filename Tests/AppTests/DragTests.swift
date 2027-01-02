@@ -56,6 +56,8 @@ extension OneApp {
         init(_ root: some View, _ size: CGSize) {
             window = KeyWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
+            // On no screen the Mac's own animation for a window never ends, and each keeps a thread until there are none left.
+            window.animationBehavior = .none
             window.appearance = NSAppearance(named: .darkAqua)
             view = NSHostingView(rootView: root.preferredColorScheme(.dark))
             view.frame = CGRect(origin: .zero, size: size)
