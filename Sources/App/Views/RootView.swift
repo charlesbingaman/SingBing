@@ -41,7 +41,8 @@ struct RootView: View {
         .ignoresSafeArea()
         .coordinateSpace(.named("window"))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { app.windowSize = $0 }
-        .frame(minWidth: 1080, minHeight: 700)
+        // The window adds its title bar, 32 points, which the page lies under: 1080 by 700 in all.
+        .frame(minWidth: 1080, minHeight: 668)
         .environment(\.scheme, app.now.scheme)
         .environment(\.glassStyle, app.settings.choices.glass)
         .environment(\.tips, .shared)
@@ -342,7 +343,9 @@ private struct TopBar: View {
                     SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.move) { app.settings.choices.layout = new } }
                         .accessibilityLabel("Layout")
                 } else if let source = app.player.queue.source, let place = app.playingFrom, app.roomWidth > 1250 {
-                    PillButton(title: "Playing from \(source.name)") { app.open(place) }.tip("Go to \(source.name)").frame(maxWidth: 340).fixedSize(horizontal: true, vertical: false)
+                    // Shortened here, because a limit on the pill itself leaves a place around it that doesn't answer.
+                    let name = source.name.count > 30 ? source.name.prefix(28).trimmingCharacters(in: .whitespaces) + "…" : source.name
+                    PillButton(title: "Playing from \(name)") { app.open(place) }.fixedSize().tip("Go to \(source.name)")
                 }
                 PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").tip("Appearance", shortcut: app.key(of: .toggleAppearance)?.symbol)
             }

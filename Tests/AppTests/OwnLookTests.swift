@@ -60,7 +60,8 @@ extension DragTests {
 
         // Letters go to a line, Escape closes, and so does a click beside it, which does nothing else.
         try await right(hand, row)
-        try await key(hand, 5, "g")
+        // On a busy Mac the menu takes a moment until it answers.
+        for _ in 0..<10 where menu.levels.first?.lit == nil { try await key(hand, 5, "g") }
         #expect(menu.levels.first.flatMap { level in level.lit.map { level.items[$0].title } }?.hasPrefix("Go to") == true)
         try await key(hand, 53)
         #expect(!menu.isOpen)

@@ -198,3 +198,16 @@ func changed(_ a: Shot?, _ b: Shot?) -> Double {
     for at in stride(from: 0, to: a.bytes.count, by: 4) where (0..<3).contains(where: { abs(Int(a.bytes[at + $0]) - Int(b.bytes[at + $0])) > 6 }) { different += 1 }
     return Double(different) * 400 / Double(a.bytes.count)
 }
+/// Only inside a part of what was taken.
+func changed(_ a: Shot?, _ b: Shot?, within part: CGRect, of whole: CGRect) -> Double {
+    guard let a, let b, a.bytes.count == b.bytes.count, a.wide > 0 else { return -1 }
+    let density = Double(a.wide) / whole.integral.width, part = part.offsetBy(dx: -whole.integral.minX, dy: -whole.integral.minY)
+    var all = 0, different = 0
+    for y in max(0, Int(part.minY * density))..<min(a.high, Int(part.maxY * density)) {
+        for x in max(0, Int(part.minX * density))..<min(a.wide, Int(part.maxX * density)) {
+            all += 1
+            if (0..<3).contains(where: { let at = (y * a.wide + x) * 4 + $0; return abs(Int(a.bytes[at]) - Int(b.bytes[at])) > 6 }) { different += 1 }
+        }
+    }
+    return all == 0 ? -1 : Double(different) * 100 / Double(all)
+}

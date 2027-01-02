@@ -246,7 +246,9 @@ struct LampSwitch: View {
     var showsName = true
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Text(name).font(DS.Font.label).tracking(1).textCase(.uppercase).lineLimit(1).fixedSize().foregroundStyle(DS.Ink.primary) }
+        Button(action: action) { Text(name).font(DS.Font.label).tracking(1).textCase(.uppercase).lineLimit(1).fixedSize().foregroundStyle(DS.Ink.primary)
+            // Or the capitals would be read out letter by letter.
+            .accessibilityLabel(name) }
             .buttonStyle(LampStyle(isOn: isOn, showsName: showsName))
             .sensoryFeedback(.levelChange, trigger: isOn)
             .accessibilityLabel(name).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)

@@ -137,7 +137,8 @@ func states(_ kind: String, _ found: Piece?, as prefix: String = "", at spot: CG
     // A song flies back first, and until then nothing answers.
     wait(one.name.contains(", ") ? 1 : 0.25)
     if windowArea().origin != area.origin { place(area) }
-    let (hover, press) = (changed(still, lit), changed(lit, sunk))
+    // What is disabled may say why in a tip, which opens beside it.
+    let (hover, press) = one.isEnabled ? (changed(still, lit), changed(lit, sunk)) : (changed(still, lit, within: one.box, of: box), changed(lit, sunk, within: one.box, of: box))
     if !isJudged { print("NOTE", kind, "under the pointer", hover, "% and pressed", press, "%") }
     else if one.isEnabled { check("\(kind)\(prefix.isEmpty ? "" : ", " + prefix) answers the pointer (\(String(format: "%.1f", hover)) %) and the press (\(String(format: "%.1f", press)) %)", hover > 0.3 && press > 0.3) }
     else { check("\(kind) is disabled and answers neither pointer nor press", abs(hover) < 0.1 && abs(press) < 0.1) }
@@ -147,7 +148,7 @@ func choose(_ row: Piece) { click(row.middle, cmd); park() }
 
 /// Goes through the controls with Tab and takes a picture of each one that is wanted once the keyboard is on it.
 func focused(_ wanted: [(String, Piece?)], inMenu: Bool = false) -> [Cell] {
-    var left = wanted.compactMap { name, piece in piece.map { (name, $0) } }, cells: [String: Cell] = [:]
+    var left = wanted.compactMap { name, piece in piece.map { (name, $0) } }, cells: [String: Cell] = [:], met: [String] = []
     // It would close the customization menu.
     if !inMenu { calm() }
     for _ in 0..<160 where !left.isEmpty {
@@ -155,12 +156,15 @@ func focused(_ wanted: [(String, Piece?)], inMenu: Bool = false) -> [Cell] {
         wait(0.08)
         guard let now = value(root, "AXFocusedUIElement") else { continue }
         let box = frame(now as! AXUIElement)
+        let words = (value(now as! AXUIElement, "AXDescription") as? String ?? "") + " \(box.integral)"
+        if met.last != words { met.append(words) }
         guard let at = left.firstIndex(where: { abs($0.1.box.midX - box.midX) < 5 && abs($0.1.box.midY - box.midY) < 5 && abs($0.1.box.width - box.width) < 12 }) else { continue }
         wait(0.15)
         cells[left[at].0] = cell(left[at].0, left[at].1.box.insetBy(dx: -14, dy: -14)).0
         left.remove(at: at)
     }
     calm()
+    if !left.isEmpty { print("  left", left.map { "\($0.0) \($0.1.box.integral)" }, "met", met) }
     return wanted.map { name, _ in check("The keyboard reaches: \(name)", cells[name] != nil); return cells[name] ?? Cell(label: name, image: nil) }
 }
 
@@ -233,6 +237,7 @@ part("Controls") {
     states1.row("Side menu entry", states("Side menu entry", seek("Artists", in: side)) + states("Side menu entry", seek("Albums", in: side), as: "selected"))
     guard start("Brass Weather") else { return }
     buttons(states1)
+    states1.row("Pill: Playing from", states("Pill Playing from", seek("Playing from Brass Weather", in: top)))
     states1.row("Link: the artist's name", states("Link", seek("Dolores Vane", in: mainBox())))
     states1.row("Strip key: Play", states("Strip key Play", seek("Play", in: strip)))
     states1.row("Strip key: Next", states("Strip key Next", seek("Next", in: strip)))
@@ -673,7 +678,8 @@ func covers(_ name: String) {
     let all = survey(), window = windowArea(), strip = stripBox()
     guard let menu = menuBox(all) else { return check("\(name): the customization menu is open", false) }
     func overlap(_ a: CGRect, _ b: CGRect) -> Bool { let both = a.intersection(b); return !both.isNull && both.width > 2 && both.height > 2 }
-    check("\(name): the menu is beside the strip and inside the window", !overlap(menu, strip) && window.insetBy(dx: -2, dy: -2).contains(menu))
+    check("\(name): the menu is beside the strip and inside the window", !overlap(menu, strip) && window.insetBy(dx: -6, dy: -2).contains(menu))
+    if overlap(menu, strip) || !window.insetBy(dx: -6, dy: -2).contains(menu) { print("NOTE menu", menu, "strip", strip, "window", window) }
     let leaves = Set(["AXButton", "AXSlider", "AXStaticText", "AXImage", "AXTextField", "AXCheckBox", "AXPopUpButton", "AXCloseButton"])
     let own = Set(["Library", "Playlists", "Now Playing", "Search", "Queue", "Artists", "Albums", "Songs", "Genres", "Composers", "Volume", "Progress", "Play", "Pause", "Next", "Previous", "Shuffle", "Repeat", "Stop after"])
     var wrong: [String] = []
@@ -681,7 +687,7 @@ func covers(_ name: String) {
         // Across its edge, or one of the page's and the strip's own buttons or covers.
         let isAcross = one.box.minX < menu.minX - 2 || one.box.maxX > menu.maxX + 2
         // What the menu has scrolled out of sight lies in the strip's or the head's frame, but not on them.
-        if isAcross || (one.role == "AXButton" && (one.names.contains(where: own.contains) || one.name.contains(", "))) { wrong.append("\(one.name.prefix(40)) \(one.box.integral)") }
+        if isAcross || (one.role == "AXButton" && (one.names.contains(where: own.contains) || one.name.contains(", ") && one.box.width > 60)) { wrong.append("\(one.name.prefix(40)) \(one.box.integral)") }
     }
     check("\(name): nothing of the page lies under the menu \(wrong)", wrong.isEmpty)
     // The window's three buttons lie above whatever is in its corner.

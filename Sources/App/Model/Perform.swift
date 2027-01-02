@@ -248,7 +248,7 @@ extension AppModel {
     func perform(_ command: TypedCommand) {
         switch command {
         case .app(let command): perform(command)
-        case .volume(let percent): turnVolume { $0.set(Double(percent) / 100) }
+        case .volume(let percent): turnVolume { $0.set(Double(percent) / 100); $0.isMuted = percent == 0 && $0.isMuted }
         case .sleep(let minutes): sleep(minutes)
         case .skip(let seconds): player.seek(to: seconds)
         case .play(let text): find(text) { self.play($0, from: $1) }

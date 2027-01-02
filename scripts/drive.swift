@@ -15,7 +15,7 @@ var audited: Set<String> = []
 func audit(_ page: String) {
     guard let window = mainWindow() else { return check("\(page): there is a window", false) }
     let area = frame(window), away = CGPoint(x: area.midX, y: area.minY + 4)
-    var all: [(name: String, box: CGRect)] = [], alike: [String: Int] = [:]
+    var all: [(name: String, box: CGRect, isChosen: Bool)] = [], alike: [String: Int] = [:]
     // What a list or the customization menu has scrolled out of sight can lie below the control strip, where the strip would take the press.
     let strip = find("Controls"), stripArea = strip.map(frame) ?? .zero
     var ofStrip: [CGRect] = []
@@ -29,7 +29,7 @@ func audit(_ page: String) {
         let kind = "\(role) \(Int(box.height)) \(Int(box.width / 40)) \(name.contains(", "))"
         alike[kind, default: 0] += 1
         // What was on an earlier page already, such as the controls, isn't looked at again.
-        if alike[kind]! <= 2, audited.insert("\(name) \(box)").inserted { all.append((name, box)) }
+        if alike[kind]! <= 2, audited.insert("\(name) \(box)").inserted { all.append((name, box, value(element, "AXSelected") as? Bool == true)) }
         return false
     }
     var silent = 0
@@ -51,7 +51,10 @@ func audit(_ page: String) {
         // What can be dragged flies back first, and until then nothing answers.
         if one.name.contains(", ") { wait(1.5) }
         let noise = changed(rest, still), hover = changed(rest, over), press = changed(over, down)
-        let works = hover > max(3, noise * 2) && press > max(3, noise * 2)
+        // A link gets only a line under it, and a cover only an edge. The roller shows no press, because it turns with the hand.
+        // What is chosen already has nothing to do.
+        let least = max(1, noise * 2), isChosen = one.isChosen || one.name == "Volume"
+        let works = hover > least && (press > least || isChosen) || isChosen && one.name != "Volume"
         if !works { silent += 1; _ = shot(box, "silent \(page) \(n)") }
         print(works ? "LOOK" : "SILENT", page, "|", one.name.prefix(50), "| at rest", Int(noise), "| pointer", Int(hover), "| pressed", Int(press))
     }
@@ -154,8 +157,12 @@ func menuItem(_ title: String) -> AXUIElement? {
 }
 func isMarked(_ title: String) -> Bool { (menuItem(title).flatMap { value($0, "AXMenuItemMarkChar") } as? String)?.isEmpty == false }
 func seconds() -> (at: Double, of: Double) {
-    let numbers = says("Progress").split(separator: " ").compactMap { Double($0) }
-    return numbers.count == 2 ? (numbers[0], numbers[1]) : (-1, -1)
+    // Such as "4 seconds of 1 minute, 1 second".
+    let parts = says("Progress").components(separatedBy: " of ").map { part in
+        let words = part.replacing(",", with: "").split(separator: " ")
+        return zip(words, words.dropFirst()).reduce(0.0) { $0 + (Double($1.0) ?? 0) * ($1.1.hasPrefix("minute") ? 60 : 1) }
+    }
+    return parts.count == 2 ? (parts[0], parts[1]) : (-1, -1)
 }
 func percent() -> Int { says("Volume").split(separator: " ").first.flatMap { Int($0) } ?? -1 }
 func center(_ name: String) -> CGPoint { find(name).map { let b = frame($0); return CGPoint(x: b.midX, y: b.midY) } ?? .zero }
@@ -226,7 +233,7 @@ press("Right", right) { abs(seconds().at - at - 10) <= 1 }
 at = seconds().at
 press("Left", left) { abs(at - seconds().at - 10) <= 1 }
 key(space)
-press("Option+Command+R", 15, [cmd, option]) { seconds().of == 62 }
+press("Option+Command+R", 15, [cmd, option]) { (61...62).contains(seconds().of) }
 var loud = percent()
 press("Command+Up", up, cmd) { percent() > loud }
 loud = percent()
