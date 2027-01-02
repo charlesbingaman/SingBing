@@ -147,7 +147,7 @@ private struct PlaylistRow: View {
             }.font(DS.Font.number).frame(width: 34, alignment: .leading)
             CoverArt(cover: track.cover, name: track.coverName, size: .row).frame(width: DS.Size.thumb)
             VStack(alignment: .leading, spacing: 1) {
-                Text(track.title).wholeName(track.title, DS.Font.row).foregroundStyle(isNow ? accentText : DS.Ink.primary)
+                Text(track.title).wholeName(track.title, DS.Font.row).foregroundStyle(isNow && !state.isSelected ? accentText : DS.Ink.primary)
                 Text(track.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             // What it is sorted by can be seen.

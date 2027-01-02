@@ -135,7 +135,7 @@ struct AppleSongRow: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(song.song.title).font(DS.Font.row).foregroundStyle(!canPlay ? DS.Ink.off : isNow ? accentText : DS.Ink.primary)
+                    Text(song.song.title).font(DS.Font.row).foregroundStyle(!canPlay ? DS.Ink.off : isNow && !isPicked ? accentText : DS.Ink.primary)
                     if song.isExplicit { ExplicitSign() }
                 }
                 if style == .cover || song.song.artist != song.albumArtist { Text(song.song.artist).font(DS.Font.small).foregroundStyle(canPlay ? DS.Ink.secondary : DS.Ink.off) }

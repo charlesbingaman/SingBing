@@ -117,7 +117,7 @@ struct AppleHitRow: View {
                     .overlay { if isNow || isStarting { RoundedRectangle(DS.Radius.item).fill(.black.opacity(0.45)).overlay { if isStarting { StartingDots() } else { NowBars(isOnCover: true) } } } }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text(hit.title).font(DS.Font.row).foregroundStyle(isNow ? accentText : canPlay ? DS.Ink.primary : DS.Ink.off)
+                        Text(hit.title).font(DS.Font.row).foregroundStyle(isNow && !isSelected ? accentText : canPlay ? DS.Ink.primary : DS.Ink.off)
                         if hit.isExplicit { ExplicitSign() }
                     }
                     Text(hit.detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
