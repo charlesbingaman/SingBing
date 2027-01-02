@@ -295,6 +295,8 @@ enum Shaders {
         color += u.accent.rgb * 0.10 * amount * pow(lit, 8) * high;
         // A glint where the lamp meets the slope.
         color += u.accent.rgb * 0.30 * (u.sound.w - 1) * amount * pow(lit, 60) * high;
+        // Light too faint to see would only keep an OLED screen's points on.
+        color = max(float3(0), color - 0.0008);
 
         float n = (f + 0.42 - 0.05 * sin(t * 0.9)) / 0.082, level = round(n), steep = length(slope) / 0.082 / u.screen.y;
         float away = abs(n - level) / max(steep, 1e-5);
