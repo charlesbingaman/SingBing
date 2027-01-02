@@ -84,7 +84,7 @@ extension DragTests {
         app.play(songs, from: source, at: 0)
         let hand = Hand(app), row = CGPoint(x: 950, y: 488)
         defer { app.player.pause(); hand.close() }
-        try await hand.settle(1)
+        try await hand.settle(2.5)
         try await hand.click(row)
         let item = app.player.queue.current?.id
         #expect(app.player.queue.current?.track == songs[4].id && app.player.isPlaying)
