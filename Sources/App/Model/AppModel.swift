@@ -58,13 +58,17 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     static let log = Logger(subsystem: "SingBing", category: "app")
 
+    /// The Mac's volume, which the roller turns while an Apple Music song plays. Nil in demos and tests.
+    private let macVolume: MacVolume?
+
     init(storage: Storage, folder: MusicFolder, isDemo: Bool, measurer: SongMeasuring? = nil) throws {
+        macVolume = isDemo ? nil : MacVolume()
         (self.storage, self.folder, self.isDemo) = (storage, folder, isDemo)
         settings = Settings(storage: storage)
         library = try Library(storage: storage)
         covers = Covers(library.covers)
         let index = index
-        player = Player(source: folder, storage: storage, protected: nil, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        player = Player(source: folder, storage: storage, protected: isDemo ? nil : CatalogPlayer(engine: AppleCatalog(storage: storage)) { $0.track }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
@@ -216,6 +220,27 @@ import UniformTypeIdentifiers
         }
     }
 
+    // MARK: Volume
+
+    private var turnsTheMac: Bool { macVolume != nil && player.current?.access == .protected }
+    /// What the roller shows. Apple's player has no volume of its own, so during its songs it is the Mac's.
+    var volume: Volume {
+        guard turnsTheMac, let macVolume else { return player.volume }
+        return Volume(level: macVolume.level ?? 1, isMuted: macVolume.isMuted)
+    }
+    func turnVolume(_ body: (inout Volume) -> Void) {
+        guard turnsTheMac, let macVolume else { return body(&player.volume) }
+        let old = volume
+        var new = old
+        body(&new)
+        if new.isMuted != old.isMuted {
+            if macVolume.canMute { macVolume.mute(new.isMuted) } else if new.level == old.level { say("These speakers can't be muted from the Mac.") }
+        }
+        if new.level != old.level {
+            if macVolume.level == nil { say("The volume of these speakers can only be changed on the speakers.") } else { macVolume.set(new.level) }
+        }
+    }
+
     // MARK: Queue, with one undo for it and the playlists
 
     func play(_ tracks: [Track], from source: QueueSource, at start: Int? = nil) {
@@ -239,21 +264,20 @@ import UniformTypeIdentifiers
     /// - Returns: whether anything was added, for a drop.
     @discardableResult
     func queue(_ tracks: [Track], _ place: String, _ body: (inout PlayQueue, [Track], Double) -> Void) -> Bool {
-        let some = playable(tracks), left = tracks.count { $0.access == .protected }
+        let some = playable(tracks), left = tracks.count - some.count
         guard !some.isEmpty else { return false }
         change { body(&$0, some, $1) }
-        say((some.count == 1 ? "Added to \(place): \(some[0].title)" : "Added \(some.count) songs to \(place)") + without(left))
+        say((some.count == 1 ? "Added to \(place): \(some[0].title)" : "Added \(some.count) songs to \(place)") + (left == 0 ? "" : ". \(left) can't be played on a Mac"))
         return true
     }
-    /// The songs that SingBing can play itself. Says why if there are none.
+    /// The songs that can be played. Says why if there are none.
     private func playable(_ tracks: [Track]) -> [Track] {
         let some = tracks.filter(\.canPlay)
         if some.isEmpty, !tracks.isEmpty { sayWhyNot(tracks) }
         return some
     }
     private func sayWhyNot(_ tracks: [Track]) {
-        guard tracks.contains(where: { $0.access == .protected }) else { return say("The Mac can't play this kind of file.") }
-        say(tracks.count == 1 ? "\(tracks[0].title) is an Apple Music download. Only Apple's Music app can play it." : "These are Apple Music downloads. Only Apple's Music app can play them.")
+        say(tracks.count == 1 ? "The Mac can't play this kind of file: \(tracks[0].title)" : "The Mac can't play these kinds of files.")
     }
     func change(playing: Bool = false, _ body: (inout PlayQueue, Double) -> Void) { note(.queue); player.edit(playing: playing, body) }
 
@@ -309,7 +333,7 @@ import UniformTypeIdentifiers
     /// The person's own files among these, for a playlist. Says so if there are none.
     private func own(_ songs: [TrackID]) -> [TrackID]? {
         let some = songs.filter { index[$0]?.access != .protected }
-        if some.isEmpty, !songs.isEmpty { say("Your playlists are for songs you own. \(songs.count == 1 ? "This is an Apple Music download" : "These are Apple Music downloads").") }
+        if some.isEmpty, !songs.isEmpty { say("Your playlists are for songs you own. \(songs.count == 1 ? "This is an Apple Music download" : "These are Apple Music downloads"), so add \(songs.count == 1 ? "it" : "them") to the queue instead.") }
         return some.isEmpty ? nil : some
     }
     private func without(_ left: Int) -> String { left == 0 ? "" : left == 1 ? ". 1 Apple Music download was left out" : ". \(left) Apple Music downloads were left out" }

@@ -163,7 +163,7 @@ private struct PlaylistRow: View {
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             // What it is sorted by can be seen.
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: 220, alignment: .trailing) }
-            if track.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).help("Only Apple's Music app can play this song") }
+            if track.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).help("An Apple Music song. Apple's own player streams it.") }
             else if !canPlay { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).help("The Mac can't play this format") }
             if isHovered, isMovable { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).help("Drag to another place") }
             else { Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }

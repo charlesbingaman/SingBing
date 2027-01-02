@@ -69,11 +69,11 @@ import Shared
 
     /// - Parameters:
     ///   - track: finds a song in the library.
-    ///   - protected: plays Apple Music downloads. Without it they are skipped.
+    ///   - protected: plays Apple Music songs. Without it they are skipped.
     ///   - restoresNow: false if the library isn't in memory yet. Then call `restore()` once it is.
     ///   - storage: remembers the queue and the place in the song. Nil in tests and demos.
     public init(source: any AudioSource, storage: Storage?, files: any SongPlayer = FilePlayer(),
-                protected: (any SongPlayer)? = ProtectedPlayer(), restoresNow: Bool = true, track: @escaping (TrackID) -> Track?) {
+                protected: (any SongPlayer)? = nil, restoresNow: Bool = true, track: @escaping (TrackID) -> Track?) {
         (self.source, self.storage, self.files, self.protected, self.track) = (source, storage, files, protected, track)
         let (stream, orders) = AsyncStream.makeStream(of: (@MainActor @Sendable () async -> Void).self)
         self.orders = orders
@@ -329,9 +329,7 @@ import Shared
         let isProtected = track.access == .protected
         if isProtected, protected == nil { throw SourceError.protected }
         let url = try source.address(of: track)
-        // A lossless Apple Music package. Its key is only for Apple's Music app, and opening it makes macOS want to write beside it.
-        if url.pathExtension.lowercased() == "movpkg" { throw SourceError.protected }
-        return (Sound(item: item.id, url: url, gain: isProtected ? 1 : gain(track)), isProtected)
+        return (Sound(item: item.id, url: url, track: track, gain: isProtected ? 1 : gain(track)), isProtected)
     }
 
     /// Only ever down: turning a song up could push its peaks over the limit, and a wrong tag can't make it

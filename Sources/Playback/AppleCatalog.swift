@@ -1,0 +1,127 @@
+import Combine
+import Foundation
+// Apple's player is made for the main thread but not marked so.
+@preconcurrency import MusicKit
+import Shared
+
+/// Apple's catalog and player, by way of MusicKit. Needs macOS's permission, an Apple Music subscription and an
+/// app ID that is registered for MusicKit. Without them every song fails with its reason, and nothing is asked
+/// of Apple before the first such song is played.
+///
+/// It only searches and plays. Nothing is added to the Apple Music library.
+@MainActor public final class AppleCatalog: CatalogEngine {
+    public var onChange: (@MainActor () -> Void)?
+    private let storage: Storage?
+    /// Which catalog song belongs to which of ours, so that each is searched for once.
+    private var matches: [String: CatalogSong]
+    private var songs: [String: Song] = [:]
+    private var isAllowed = false
+    private var isLoaded = false
+    /// The names of the song that is heard and the one after it. Apple's player gives its entries new names once it has
+    /// loaded them, so their places in its queue count, and `place` is where the current one is.
+    private var current: String?
+    private var next: String?
+    private var place = 0
+    private var names = 0
+    private var watches: [AnyCancellable] = []
+    private lazy var player = ApplicationMusicPlayer.shared
+    private nonisolated static let file = "playback/catalog"
+
+    /// - Parameter storage: remembers the matches. Nil in tests and demos.
+    public init(storage: Storage?) {
+        self.storage = storage
+        matches = storage?.load([String: CatalogSong].self, Self.file) ?? [:]
+    }
+
+    public var heard: String? {
+        guard isLoaded, let entry = player.queue.currentEntry,
+              let now = player.queue.entries.firstIndex(where: { $0.id == entry.id }) else { return nil }
+        return now > place ? next : current
+    }
+    public var seconds: Double { isLoaded && player.playbackTime.isFinite ? player.playbackTime : 0 }
+    public var isPlaying: Bool { isLoaded && player.state.playbackStatus == .playing }
+
+    public func find(_ track: Shared.Track) async throws -> CatalogSong? {
+        try await allow()
+        let key = track.id.description
+        // Corrected song info asks again.
+        if let known = matches[key], CatalogMatch.score(known, track) != nil {
+            if songs[known.id] != nil { return known }
+            let request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID(known.id))
+            if let song = try await request.response().items.first {
+                songs[known.id] = song
+                return known
+            }
+        }
+        var request = MusicCatalogSearchRequest(term: CatalogMatch.term(track), types: [Song.self])
+        request.limit = 25
+        let found = try await request.response().songs.filter { $0.playParameters != nil }
+        let offers = found.map {
+            CatalogSong(id: $0.id.rawValue, title: $0.title, artist: $0.artistName, album: $0.albumTitle ?? "", seconds: $0.duration ?? 0)
+        }
+        let best = CatalogMatch.best(offers, for: track)
+        if let best { songs[best.id] = found.first { $0.id.rawValue == best.id } }
+        if matches[key] != best {
+            matches[key] = best
+            if let storage {
+                let all = matches
+                Task.detached(priority: .utility) { try? storage.save(all, Self.file) }
+            }
+        }
+        return best
+    }
+
+    public func load(_ song: CatalogSong, at seconds: Double) async throws -> String {
+        guard let item = songs[song.id] else { throw CatalogFault.notFound }
+        player.queue = ApplicationMusicPlayer.Queue([MusicPlayer.Queue.Entry(item)])
+        let name = newName()
+        (current, next, place, isLoaded) = (name, nil, 0, true)
+        player.state.repeatMode = MusicPlayer.RepeatMode.none
+        player.state.shuffleMode = .off
+        watch()
+        try await player.prepareToPlay()
+        if seconds > 0 { player.playbackTime = seconds }
+        return name
+    }
+
+    public func follow(with song: CatalogSong?) async throws -> String? {
+        guard isLoaded else { return nil }
+        if let next, heard == next { (current, self.next, place) = (next, nil, place + 1) }
+        next = nil
+        if player.queue.entries.count > place + 1 { player.queue.entries.removeSubrange((place + 1)...) }
+        guard let song, let item = songs[song.id] else { return nil }
+        try await player.queue.insert(MusicPlayer.Queue.Entry(item), position: .afterCurrentEntry)
+        next = newName()
+        return next
+    }
+
+    private func newName() -> String {
+        names += 1
+        return String(names)
+    }
+
+    public func play() async throws { if isLoaded { try await player.play() } }
+    public func pause() { if isLoaded { player.pause() } }
+    public func seek(to seconds: Double) { if isLoaded { player.playbackTime = seconds } }
+    public func stop() {
+        guard isLoaded else { return }
+        player.stop()
+        (isLoaded, current, next, watches) = (false, nil, nil, [])
+    }
+
+    private func allow() async throws {
+        guard !isAllowed else { return }
+        // Without this text macOS would end the app instead of asking.
+        guard Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") != nil else { throw CatalogFault.notAllowed }
+        guard await MusicAuthorization.request() == .authorized else { throw CatalogFault.notAllowed }
+        guard try await MusicSubscription.current.canPlayCatalogContent else { throw CatalogFault.noSubscription }
+        isAllowed = true
+    }
+
+    /// Both tell just before something changes, so the look at it comes a moment later.
+    private func watch() {
+        watches = [player.state.objectWillChange, player.queue.objectWillChange].map { changes in
+            changes.sink { [weak self] _ in Task { @MainActor in self?.onChange?() } }
+        }
+    }
+}

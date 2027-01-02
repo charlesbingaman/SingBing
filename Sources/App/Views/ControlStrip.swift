@@ -37,7 +37,7 @@ struct ControlStrip: View {
                 if space.size.width > 940 { modes }
                 HStack(spacing: 14) {
                     if !isTight { level }
-                    LevelLamps(volume: app.player.volume).frame(height: DS.Size.rollerHeight)
+                    LevelLamps(volume: app.volume).frame(height: DS.Size.rollerHeight)
                     roller.frame(width: isTight ? 120 : DS.Size.rollerWidth, height: DS.Size.rollerHeight)
                 }
             }
@@ -56,10 +56,10 @@ struct ControlStrip: View {
                 UprightProgress()
                 if space.size.height > 600 { modes }
                 HStack(spacing: 12) {
-                    LevelLamps(volume: app.player.volume)
+                    LevelLamps(volume: app.volume)
                     roller
                 }.frame(height: isLow ? 70 : DS.Size.rollerHeight)
-                Text("\(app.player.volume.percent)").font(DS.Font.time).monospacedDigit().foregroundStyle(DS.Ink.primary)
+                Text("\(app.volume.percent)").font(DS.Font.time).monospacedDigit().foregroundStyle(DS.Ink.primary)
             }
             .padding(.horizontal, 14).padding(.vertical, isLow ? DS.Space.n : DS.Space.l).padding(.top, lights ? 20 : 0)
             .frame(maxWidth: .infinity)
@@ -109,11 +109,11 @@ struct ControlStrip: View {
     private var level: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text("Volume").labelStyle()
-            Text("\(app.player.volume.percent)").font(DS.Font.level).monospacedDigit().foregroundStyle(DS.Ink.primary.opacity(app.player.volume.isMuted ? 0.38 : 1))
+            Text("\(app.volume.percent)").font(DS.Font.level).monospacedDigit().foregroundStyle(DS.Ink.primary.opacity(app.volume.isMuted ? 0.38 : 1))
         }.frame(width: 76, alignment: .trailing)
     }
     private var roller: some View {
-        VolumeRoller(volume: app.player.volume, travel: app.settings.choices.volumeTravel, roll: { app.player.volume.roll(by: $0) }, mute: { app.player.volume.isMuted.toggle() })
+        VolumeRoller(volume: app.volume, travel: app.settings.choices.volumeTravel, roll: { part in app.turnVolume { $0.roll(by: part) } }, mute: { app.turnVolume { $0.isMuted.toggle() } })
     }
 }
 

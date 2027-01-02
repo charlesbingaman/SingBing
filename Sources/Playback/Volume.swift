@@ -30,10 +30,10 @@ public struct Volume: Codable, Sendable, Equatable {
 
     public mutating func set(_ new: Double) { set(new, isLouder: new > level) }
 
-    /// One press of a key: sixteen steps from silent to full, as the Mac's own keys. It lands on whole steps.
+    /// One press of a key: 32 steps from silent to full, twice as fine as the Mac's own keys. It lands on whole steps.
     public mutating func step(up: Bool) {
-        let place = level * 16
-        set((up ? (place + 0.01).rounded(.down) + 1 : (place - 0.01).rounded(.up) - 1) / 16, isLouder: up)
+        let place = level * 32
+        set((up ? (place + 0.01).rounded(.down) + 1 : (place - 0.01).rounded(.up) - 1) / 32, isLouder: up)
     }
 
     private mutating func set(_ new: Double, isLouder: Bool) {

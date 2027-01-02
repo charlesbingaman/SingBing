@@ -1,0 +1,161 @@
+import Foundation
+import QuartzCore
+import Shared
+
+/// Apple's music player, as far as SingBing needs it. Tests put a pretend one here, because the real one needs
+/// a subscription and makes sound.
+@MainActor public protocol CatalogEngine: AnyObject {
+    /// Told after anything changed: playing, pausing, another song.
+    var onChange: (@MainActor () -> Void)? { get set }
+    /// The name that `load` or `follow` gave the song that is heard. Nil when nothing is.
+    var heard: String? { get }
+    var seconds: Double { get }
+    var isPlaying: Bool { get }
+    /// Nil if the catalog doesn't have the song.
+    func find(_ track: Track) async throws -> CatalogSong?
+    func load(_ song: CatalogSong, at seconds: Double) async throws -> String
+    /// What follows the song that is heard, in place of anything that was lined up.
+    func follow(with song: CatalogSong?) async throws -> String?
+    func play() async throws
+    func pause()
+    func seek(to seconds: Double)
+    func stop()
+}
+
+/// Plays Apple Music downloads through Apple's own player, by finding the same song in Apple's catalog.
+/// The downloads themselves are never opened. There is no sound data, so no visualizer samples and no leveling.
+@MainActor public final class CatalogPlayer: SongPlayer {
+    public nonisolated let events: AsyncStream<PlayerEvent>
+    private let report: AsyncStream<PlayerEvent>.Continuation
+    private let engine: any CatalogEngine
+    private let track: (Sound) -> Track?
+    private struct Loaded { let sound: Sound, song: CatalogSong, name: String }
+    private var current: Loaded?
+    private var next: Loaded?
+    /// Counts up with every order that replaces the one before, so that a slow answer can't overtake a newer one.
+    private var turn = 0
+    private var wantsToPlay = false
+    /// Apple's player tells its state up to a third of a second late. Only what comes after it was seen playing
+    /// can be an ending.
+    private var hasPlayed = false
+    private var clock = SongClock()
+
+    /// - Parameter track: the song behind a sound, for its title, artist, album and length.
+    public init(engine: any CatalogEngine, track: @escaping (Sound) -> Track?) {
+        (events, report) = AsyncStream.makeStream()
+        (self.engine, self.track) = (engine, track)
+        engine.onChange = { [weak self] in self?.changed() }
+    }
+
+    isolated deinit { report.finish() }
+
+    public func start(_ sound: Sound, at seconds: Double, playing: Bool) async {
+        turn += 1
+        let mine = turn
+        engine.stop()
+        (current, next, wantsToPlay, hasPlayed) = (nil, nil, playing, false)
+        do {
+            guard let track = track(sound) else { throw CatalogFault.unknown }
+            guard let song = try await engine.find(track) else { throw CatalogFault.notFound }
+            guard turn == mine else { return }
+            let name = try await engine.load(song, at: seconds)
+            guard turn == mine else { return }
+            current = Loaded(sound: sound, song: song, name: name)
+            if wantsToPlay { try await engine.play() }
+            if turn == mine { changed() }
+        } catch {
+            guard turn == mine else { return }
+            (current, next, wantsToPlay) = (nil, nil, false)
+            report.yield(.failed(sound.item, Self.reason(error)))
+        }
+    }
+
+    public func lineUp(_ sound: Sound?) async {
+        guard current != nil, next?.sound != sound else { return }
+        let mine = turn
+        next = nil
+        // A song that can't be found isn't lined up. When its turn comes, starting it says why.
+        let song: CatalogSong? = if let sound, let track = track(sound) { try? await engine.find(track) } else { nil }
+        guard turn == mine, current != nil else { return }
+        do {
+            let name = try await engine.follow(with: song)
+            if turn == mine, let sound, let song, let name { next = Loaded(sound: sound, song: song, name: name) }
+        } catch {}
+    }
+
+    public func play() async {
+        guard let current else { return }
+        (wantsToPlay, hasPlayed) = (true, false)
+        let mine = turn
+        do { try await engine.play() } catch {
+            guard turn == mine else { return }
+            wantsToPlay = false
+            report.yield(.failed(current.sound.item, Self.reason(error)))
+        }
+    }
+
+    public func pause() async {
+        wantsToPlay = false
+        engine.pause()
+        tellClock()
+    }
+
+    public func seek(to seconds: Double) async {
+        guard let current, seconds.isFinite else { return }
+        engine.seek(to: max(0, seconds))
+        // The player's own answer would still be the old place.
+        clock = SongClock(item: current.sound.item, seconds: max(0, seconds), isRunning: wantsToPlay && engine.isPlaying)
+        report.yield(.clock(clock))
+    }
+
+    public func stop() async {
+        turn += 1
+        (current, next, wantsToPlay, hasPlayed) = (nil, nil, false, false)
+        engine.stop()
+    }
+
+    /// Apple's player has no volume of its own.
+    public func setGain(_ gain: Float) async {}
+    /// It always uses the Mac's own choice of speakers.
+    public func setOutput(_ device: String?) async {}
+    public nonisolated func soundNow(_ count: Int, at time: Double) -> SoundNow? { nil }
+
+    private func changed() {
+        guard let current else { return }
+        if let after = next, engine.heard == after.name {
+            (self.current, next) = (after, nil)
+            report.yield(.movedOn(from: current.sound.item, to: after.sound.item))
+        } else if wantsToPlay, hasPlayed, !engine.isPlaying, engine.heard == nil || isNearEnd(current.song) {
+            // At the end it stops by itself, and may say so as a pause at the start of the song.
+            (self.current, next, wantsToPlay, hasPlayed) = (nil, nil, false, false)
+            report.yield(.ended(current.sound.item))
+            return
+        }
+        if wantsToPlay, engine.isPlaying { hasPlayed = true }
+        tellClock()
+    }
+
+    private func isNearEnd(_ song: CatalogSong) -> Bool { song.seconds > 0 && clock.seconds() >= song.seconds - 2 }
+
+    private func tellClock() {
+        guard let current else { return }
+        clock = SongClock(item: current.sound.item, seconds: max(0, engine.seconds), isRunning: wantsToPlay && engine.isPlaying)
+        report.yield(.clock(clock))
+    }
+
+    private static func reason(_ error: any Error) -> String {
+        (error as? CatalogFault)?.words ?? "Apple Music couldn't play this song: " + error.localizedDescription
+    }
+}
+
+public enum CatalogFault: Error, Equatable {
+    case unknown, notFound, notAllowed, noSubscription
+    var words: String {
+        switch self {
+        case .unknown: "The song isn't in the library any more."
+        case .notFound: "Apple Music doesn't have this song any more."
+        case .notAllowed: "SingBing may not use Apple Music. You can allow it in System Settings, under Privacy & Security, Media & Apple Music."
+        case .noSubscription: "This song needs an Apple Music subscription."
+        }
+    }
+}

@@ -31,7 +31,7 @@ public enum Manual {
         Topic(id: "start", title: "Your music folder", paragraphs: [
             "SingBing plays the music in a folder you choose. It reads that folder and never changes anything in it. Covers, corrected names, play counts and playlists are kept in SingBing's own storage.",
             "New and changed files are noticed while SingBing is open. You can also ask it to look again.",
-            "Songs downloaded from Apple Music are locked by Apple. Only Apple's Music app can play them. SingBing shows them a little dimmer and leaves them out when you play an album or a playlist.",
+            "Songs downloaded from Apple Music are locked by Apple. SingBing finds the same song in Apple Music and lets Apple's own player stream it, so these songs need the internet and your subscription. Apple doesn't hand out their sound, so they have a plain progress bar, no visualizer that follows the beat and a short gap between songs.",
         ], commands: [.chooseFolder, .rescan, .settings]),
         Topic(id: "search", title: "Search and commands", paragraphs: [
             "One field finds music and controls the app. Type a name to look through your library, or type what you want to happen. Small typing mistakes and a different word order are fine.",
@@ -51,7 +51,7 @@ public enum Manual {
             "Going back returns to the start of the song first. Do it again right away to reach the song before it.",
         ], commands: [.playPause, .next, .previous, .back10, .forward10, .playAlbumAgain]),
         Topic(id: "volume", title: "Volume", paragraphs: [
-            "The volume is a roller. Swipe up or down on it, scroll with the pointer over it, or grab it and drag. This is SingBing's own volume, so other apps keep theirs.",
+            "The volume is a roller. Swipe up or down on it, scroll with the pointer over it, or grab it and drag. This is SingBing's own volume, so other apps keep theirs. Only while an Apple Music song plays does it turn the whole Mac's volume, because Apple's player has none of its own.",
         ], commands: [.volumeUp, .volumeDown, .mute]),
         Topic(id: "queue", title: "The queue", paragraphs: [
             "Playing a song in an album queues the rest of that album. Add to Up Next puts songs right after the playing one, and then the album goes on where it was. Add to Queue puts them at the very end.",
@@ -65,13 +65,13 @@ public enum Manual {
             "The music can stop after this song, after this album, or after a while. For another length of time, open the search field and type “sleep” with the minutes.",
         ], commands: [.stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff]),
         Topic(id: "lists", title: "Playlists and favorites", paragraphs: [
-            "Make as many playlists as you like from songs you own. Use the plus button in the side menu, choose Add to Playlist on a song, or drag songs onto a playlist or onto the word Playlists. They live in SingBing and don't touch your music files. Apple Music downloads can't be in them.",
+            "Make as many playlists as you like from songs you own. Use the plus button in the side menu, choose Add to Playlist on a song, or drag songs onto a playlist or onto the word Playlists. They live in SingBing and don't touch your music files. Apple Music downloads can't be in them, but they can go in the queue.",
             "Every playlist can be sorted by name, artist, album, date added, release year or length, and SingBing remembers it. Its own order stays as it was: choose Playlist order to see it again, and to drag songs to another place. Playing a playlist queues it in the order you see.",
             "Mark songs you love as favorites to find them again quickly.",
         ], commands: [.newPlaylist, .addToPlaylist, .favorite]),
         Topic(id: "import", title: "Playlists from Apple Music", paragraphs: [
             "In the Music app, choose File, then Library, then Export Library, and save the file. It holds all your playlists and no music. Export Playlist, in the same menu, saves a single one: choose XML as its format. Then import that file here and pick the lists you want.",
-            "Apple Music playlists can be looked at and sorted here, but not changed. Playing one plays the songs in it that are your own files, and you can put those in any order in the queue. Later changes in Apple Music don't arrive by themselves: save a new file and import it again to update them.",
+            "Apple Music playlists can be looked at and sorted here, but not changed. Once one plays, you can put its songs in any order in the queue. Later changes in Apple Music don't arrive by themselves: save a new file and import it again to update them.",
             "Only songs in your music folder can be in a playlist. Songs that were never downloaded to this Mac are left out, and SingBing lists them when the import is done. Playlists from other players work too, if they are saved as M3U or M3U8. Those become your own, and you can edit them.",
         ], commands: [.importPlaylists]),
         Topic(id: "layouts", title: "Now Playing layouts", paragraphs: [

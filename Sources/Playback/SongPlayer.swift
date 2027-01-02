@@ -1,15 +1,18 @@
 import AVFAudio
 import Foundation
 import QuartzCore
+import Shared
 
 /// One song, ready to be played.
 public struct Sound: Sendable, Equatable {
     /// The number of its place in the queue.
     public let item: Int
     public let url: URL
+    /// For the player that finds the song by its name instead of opening the file.
+    public let track: Track?
     /// For loudness leveling. 1 leaves the song as it is.
     public var gain: Float
-    public init(item: Int, url: URL, gain: Float = 1) { (self.item, self.url, self.gain) = (item, url, gain) }
+    public init(item: Int, url: URL, track: Track? = nil, gain: Float = 1) { (self.item, self.url, self.track, self.gain) = (item, url, track, gain) }
 }
 
 /// Where the song is, for any moment. Nobody has to ask the player again and again: a view works the place
@@ -44,7 +47,7 @@ public struct SoundNow: Sendable, Equatable {
     public let sampleRate: Double
 }
 
-/// Something that makes sound. One plays ordinary files, one what only the system may open.
+/// Something that makes sound. One plays ordinary files, one the Apple Music songs.
 public protocol SongPlayer: Sendable {
     /// Read by one listener, for as long as the player lives.
     var events: AsyncStream<PlayerEvent> { get }

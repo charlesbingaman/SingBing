@@ -43,9 +43,9 @@ struct HardwareTests {
         return (nanoseconds / 1e9, info.ri_interrupt_wkups + info.ri_pkg_idle_wkups)
     }
 
-    enum Kind: String, CaseIterable, Sendable { case files, system }
+    enum Kind: String, CaseIterable, Sendable { case files }
     func make(_ kind: Kind) async -> any SongPlayer {
-        let player: any SongPlayer = switch kind { case .files: FilePlayer(); case .system: ProtectedPlayer() }
+        let player: any SongPlayer = switch kind { case .files: FilePlayer() }
         await player.setGain(0)
         return player
     }
@@ -87,10 +87,10 @@ struct HardwareTests {
 
         // The same wave, and as loud as in the file although the volume is at zero.
         if let sound = player.soundNow(2048, at: CACurrentMediaTime()) {
-            #expect(kind == .files && abs(sound.samples.map(abs).max()! - 0.25) < 0.01)
+            #expect(abs(sound.samples.map(abs).max()! - 0.25) < 0.01)
             let wave = (0..<2047).filter { sound.samples[$0] < 0 && sound.samples[$0 + 1] >= 0 }.count
             #expect(abs(Double(wave) - 441 * 2048 / sound.sampleRate) <= 1)
-        } else { #expect(kind == .system) }
+        } else { Issue.record("No sound") }
 
         var slowest = 0.0
         for target in [5.0, 2, 7, 9] {

@@ -39,7 +39,7 @@ extension AppModel {
         on(c8)
         if queueIsShown { c.active.insert(.toggleQueue) }
         if panel == .appearance { c.active.insert(.toggleAppearance) }
-        if player.volume.isMuted { c.active.insert(.mute) }
+        if volume.isMuted { c.active.insert(.mute) }
         if now.isFavorite { c.active.insert(.favorite) }
         if player.sleepsAt != nil { c.active.insert(.sleep30) }
         if visualizerIsFull { c.active.insert(.fullScreenVisualizer) }
@@ -97,9 +97,9 @@ extension AppModel {
         case .back10: player.seek(to: player.position - 10)
         case .forward10: player.seek(to: player.position + 10)
         case .playAlbumAgain: if let track = player.current { play(now.album, from: QueueSource(kind: .album, name: track.album, key: track.albumID.value), at: 0) }
-        case .volumeUp: player.volume.step(up: true)
-        case .volumeDown: player.volume.step(up: false)
-        case .mute: player.volume.isMuted.toggle()
+        case .volumeUp: turnVolume { $0.step(up: true) }
+        case .volumeDown: turnVolume { $0.step(up: false) }
+        case .mute: turnVolume { $0.isMuted.toggle() }
         case .shuffleOff: change { $0.setShuffle(.off, position: $1) }
         case .shuffleSongs: change { $0.setShuffle(.songs, position: $1) }
         case .shuffleAlbums: change { $0.setShuffle(.albums, position: $1) }
@@ -175,7 +175,7 @@ extension AppModel {
     func perform(_ command: TypedCommand) {
         switch command {
         case .app(let command): perform(command)
-        case .volume(let percent): player.volume.set(Double(percent) / 100)
+        case .volume(let percent): turnVolume { $0.set(Double(percent) / 100) }
         case .sleep(let minutes): sleep(minutes)
         case .skip(let seconds): player.seek(to: seconds)
         case .play(let text): find(text) { self.play($0, from: $1) }

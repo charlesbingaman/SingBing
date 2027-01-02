@@ -506,7 +506,7 @@ struct SongRow: View {
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 if style == .wide, app.windowSize.width > 1300 { Text(track.album).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading) }
                 if track.access == .protected {
-                    Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize().help("Only Apple's Music app can play this song")
+                    Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize().help("An Apple Music song. Apple's own player streams it.")
                 } else if track.access == .unsupported { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).help("The Mac can't play this format") }
                 Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }
@@ -530,7 +530,7 @@ struct SongRow: View {
             if meant.count > 1 { Button("Add \(meant.count) Songs to Playlist…") { app.pickPlaylist(for: meant.map(\.id)) } } else { SongPlaces(track: track) }
             if let remove { Divider(); Button("Remove from Playlist", action: remove) }
         }
-        .accessibilityLabel("\(track.title), \(track.artist)").accessibilityHint(track.access == .protected ? "Only Apple's Music app can play this song" : "")
+        .accessibilityLabel("\(track.title), \(track.artist)")
     }
     private var bars: some View {
         HStack(alignment: .bottom, spacing: 3) { ForEach([10.0, 17, 12], id: \.self) { Capsule().fill(scheme.accentColor).frame(width: 3.5, height: $0) } }
