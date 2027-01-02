@@ -292,13 +292,14 @@ private struct Follow: Equatable { var clock: SongClock; var track: TrackID?; va
 struct LyricLine: View {
     var font = DS.Font.lyricNow
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var line: Int?
     var body: some View {
         let lines = app.now.lyrics?.lines ?? []
         // Not a Group: with nothing in it, its task would never start.
         ZStack(alignment: .leading) {
             if let line, lines.indices.contains(line), !lines[line].text.isEmpty {
-                Text(lines[line].text).font(font).foregroundStyle(DS.Ink.primary).lineLimit(2).id(line).transition(.opacity)
+                Text(lines[line].text).font(font).foregroundStyle(DS.Ink.primary).lineLimit(2).id(line).transition(.line(isStill: isStill))
             }
         }
         .animation(DS.Motion.swap, value: line)

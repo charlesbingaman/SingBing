@@ -102,7 +102,7 @@ private struct WordsView: View {
                     next(lines[at].text)
                 } else {
                     SungLine(line: lines[at], clock: clock, size: size).id(at)
-                        .transition(.asymmetric(insertion: .offset(y: isStill ? 0 : 18).combined(with: .opacity).animation(DS.Motion.select), removal: .opacity.animation(DS.Motion.swap)))
+                        .transition(.line(isStill: isStill))
                     if at + 1 < lines.count { next(lines[at + 1].text) }
                 }
             }

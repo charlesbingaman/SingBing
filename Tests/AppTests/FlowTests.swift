@@ -21,7 +21,7 @@ extension OneApp {
             #expect(app.notice?.text == "Something else")
             app.dismissNotice()
             app.hint(.find)
-            #expect(app.notice?.text == "⌘K finds anything.")
+            #expect(app.notice?.text == "⌘K finds anything")
             app.dismissNotice()
             app.hint(.find)
             #expect(app.notice == nil)
@@ -62,7 +62,7 @@ extension OneApp {
             #expect(!app.hasEnded)
             app.player.seek(to: song.seconds - 0.7)
             try await AppTests.until("the end") { app.hasEnded }
-            try await AppTests.until("the words") { app.notice?.text == "That's everything." }
+            try await AppTests.until("the words") { app.notice?.text == "That's everything" }
             app.pressNotice()
             #expect(!app.hasEnded && app.player.isPlaying && app.player.current?.id == song.id)
             // Songs that were added one by one have no beginning to go back to.

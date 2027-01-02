@@ -195,7 +195,7 @@ private struct GapView: View {
     var body: some View {
         switch style {
         case .black: Color.black
-        case .desktop: if isOpaque { Color.black } else { DesktopFrost() }
+        case .desktop: if isOpaque { DS.Ink.plainGap } else { DesktopFrost() }
         case .scheme:
             ZStack {
                 Color(.sRGB, red: 0.04, green: 0.04, blue: 0.047)

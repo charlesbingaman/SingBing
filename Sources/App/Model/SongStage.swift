@@ -420,7 +420,16 @@ enum VoiceAmount {
     /// body. Where the stage ends there or another body is in the way, it goes below, or to the free side closest to the first.
     private func reading(_ i: Int, _ ground: CGSize) -> StagePoint {
         let at = bodies.bodies[i].at, others = bodies.bodies.indices.filter { $0 != i && !bodies.isAway($0) }
-        func off(_ way: StagePoint) -> StagePoint { way * (bodies.reach(i) + 16 + abs(way.x) * ground.width / 2 + abs(way.y) * ground.height / 2) }
+        /// As near as its closest point is 16 points off the ring. Its corners may reach into the curve.
+        func off(_ way: StagePoint) -> StagePoint {
+            let clear = bodies.reach(i) + 16
+            var near = 0.0, far = clear + ground.width / 2 + ground.height / 2
+            for _ in 0..<20 {
+                let middle = (near + far) / 2, p = way * middle
+                if StagePoint(max(0, abs(p.x) - ground.width / 2), max(0, abs(p.y) - ground.height / 2)).size < clear { near = middle } else { far = middle }
+            }
+            return way * far
+        }
         func fits(_ p: StagePoint) -> Bool { abs(at.x + p.x) + ground.width / 2 <= bodies.half.x && abs(at.y + p.y) + ground.height / 2 <= bodies.half.y }
         /// How far the drawings of the others are from it. Below zero it lies on one.
         func room(_ p: StagePoint) -> Double {

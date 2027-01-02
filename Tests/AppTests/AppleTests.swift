@@ -211,7 +211,7 @@ extension OneApp {
         // With nothing else to play, it waits and can be tried again.
         app.play(streams, from: QueueSource(kind: .songs, name: "Songs"))
         try await until("the stop") { !app.player.isPlaying && app.notice?.action?.title == "Try again" }
-        #expect(app.player.current?.id == streams[0].id && app.notice?.text == "Apple Music needs the internet.")
+        #expect(app.player.current?.id == streams[0].id && app.notice?.text == "Apple Music needs the internet")
         pretend.fault = nil
         app.pressNotice()
         try await until("the sound") { pretend.isPlaying && app.player.isPlaying && app.player.current?.id == streams[0].id }

@@ -36,7 +36,7 @@ extension AppTests {
         #expect(app.player.queue.upNext.isEmpty && app.notice == nil && app.redoName == "Add 2 Songs to Up Next")
         #expect(app.commandContext.title(of: .redoQueue) == "Redo Add 2 Songs to Up Next")
         app.perform(.redoQueue)
-        #expect(app.player.queue.upNext.count == 2 && app.notice?.text == "Redid: Add 2 Songs to Up Next")
+        #expect(app.player.queue.upNext.count == 2 && app.notice?.text == "Redid adding 2 songs to Up Next")
         app.undo(isSeen: true)
         #expect(app.player.queue.upNext.isEmpty && app.notice == nil, "Where the list itself answers, no notice is needed")
         app.redo()
@@ -86,7 +86,7 @@ extension AppTests {
         app.sort(list, by: .title, descending: true)
         try await Self.until("the sort") { app.undoName == "Sort Porch Light" }
         app.undo()
-        try await Self.until("the old order") { app.notice?.text == "Undid: Sort Porch Light" }
+        try await Self.until("the old order") { app.notice?.text == "Undid sorting Porch Light" }
         #expect(try await app.library.playlist(list.id)?.sort == list.sort)
         app.undo()
         try await Self.until("no list") { !app.browser.playlists.contains { $0.id == list.id } && app.redoName == "New Playlist Porch Light" }
@@ -122,7 +122,7 @@ extension AppTests {
         (summary.added, summary.missing) = (0, 2); #expect(AppModel.words(for: summary) == "2 songs gone.")
         let app = try await Self.app()
         #expect(await app.lookForNewMusic() == "The library is up to date.")
-        #expect(app.notice?.text == "The library is up to date." && app.reading == nil && !app.isLookingForMusic)
+        #expect(app.notice?.text == "The library is up to date" && app.reading == nil && !app.isLookingForMusic)
     }
 
     /// The folder is renamed, as if its disk were pulled out.
@@ -211,5 +211,22 @@ extension AppTests {
         #expect(tiles.cursor == places[7], "On the way back the ring is where Return was pressed")
         tiles.withdraw(places); tiles.offer(places, columns: 3) { _ in }
         #expect(tiles.cursor == nil, "Only once")
+    }
+
+    @Test func whatWasUndoneIsSaidInASentence() {
+        func said(_ name: String) -> String { UndoStep(name: name, what: .queue).said }
+        #expect(said("Add 6 Songs to Up Next") == "adding 6 songs to Up Next")
+        #expect(said("Add Song to Songs for Ada") == "adding a song to Songs for Ada", "The name of a playlist stays as it is")
+        #expect(said("Play 3 Songs Now") == "playing 3 songs" && said("Play Brass Weather") == "playing Brass Weather")
+        #expect(said("Move Song") == "moving a song" && said("Clear 1,204 Songs") == "clearing 1,204 songs")
+        #expect(said("Shuffle Albums") == "shuffling albums" && said("Something Else") == "the last change")
+        #expect(UndoStep(name: "New Playlist Evening", what: .made(PlaylistID())).said == "the new playlist Evening")
+        #expect(UndoStep(name: "Gaps", what: .look(Choices(), isReset: false)).said == "the change to the look")
+    }
+
+    @Test func aNoticeOfOneSentenceHasNoFullStop() async throws {
+        let app = try await Self.app()
+        app.say("There are no songs here."); #expect(app.notice?.text == "There are no songs here")
+        app.say("It stopped. Your folder is away."); #expect(app.notice?.text == "It stopped. Your folder is away.")
     }
 }

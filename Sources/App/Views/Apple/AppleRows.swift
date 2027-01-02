@@ -59,7 +59,7 @@ struct QueueKeys: View {
     var body: some View {
         HStack(spacing: DS.Size.rowKeyGap) {
             key("text.line.first.and.arrowtriangle.forward", "Add to Up Next", "⌘↩", EdgeInsets(top: Self.around, leading: Self.outer, bottom: Self.around, trailing: Self.inner), next)
-            key("text.append", "Add to Queue", "⌥↩", EdgeInsets(top: Self.around, leading: Self.inner, bottom: Self.around, trailing: Self.outer), last)
+            key("text.badge.plus", "Add to Queue", "⌥↩", EdgeInsets(top: Self.around, leading: Self.inner, bottom: Self.around, trailing: Self.outer), last)
         }
         // So that the row leaves the clicks on them alone.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).insetBy(dx: -Self.outer, dy: -Self.around) } action: { RowKeys.places[id] = $0 }

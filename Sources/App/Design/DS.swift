@@ -14,7 +14,7 @@ enum DS {
         /// The line of a lit ring.
         static let ring = 2.0
         /// Up Next and Queue in a row: how large they look, the space between them, and how wide a row has to be to have room for them.
-        static let rowKey = 32.0, rowKeyGap = 4.0, rowWithKeys = 440.0
+        static let rowKey = 32.0, rowKeyGap = 12.0, rowWithKeys = 440.0
         static let topBar = 62.0, songHead = 64.0, rail = 250.0, queue = 466.0, stageCover = 432.0, thumb = 52.0, row = 54.0
         /// A song with its cover, or with its number alone, and the space between two songs.
         static let songRow = 66.0, numberRow = 52.0, rowGap = 2.0, field = 46.0
@@ -74,6 +74,8 @@ enum DS {
         /// Over the window while a panel is open.
         static let veil = Color.black.opacity(0.45)
         static let stripTop = Color(.sRGB, red: 0x19 / 255, green: 0x1A / 255, blue: 0x1F / 255), stripBottom = Color(.sRGB, red: 0x0B / 255, green: 0x0C / 255, blue: 0x0F / 255)
+        /// Between the pieces in a window, where the Mac is set to reduce transparency.
+        static let plainGap = Color(.sRGB, red: 0x17 / 255, green: 0x17 / 255, blue: 0x17 / 255)
         static let stripEdge = white(0.13, 0.7), solid = Color(.sRGB, red: 0x14 / 255, green: 0x16 / 255, blue: 0x1C / 255)
         static let ridge = Color(.sRGB, red: 0x4A / 255, green: 0x4C / 255, blue: 0x55 / 255), groove = Color(.sRGB, red: 0x17 / 255, green: 0x18 / 255, blue: 0x1C / 255)
         static let warn = Color(.sRGB, red: 1, green: 0xB0 / 255, blue: 0x20 / 255), error = Color(.sRGB, red: 1, green: 0x6B / 255, blue: 0x6B / 255)
@@ -106,6 +108,8 @@ enum DS {
         static let shortestPress = Duration.milliseconds(140)
         /// One thing in place of another.
         static let swap = Animation.easeInOut(duration: 0.16)
+        /// A line of the lyrics: the old one is gone before the new one comes up, so the two are never read on top of each other.
+        static let lineOut = Animation.easeOut(duration: 0.12), lineIn = Animation.easeOut(duration: 0.2).delay(0.12), lineRise = 8.0
         /// How long a finger rests on something, in seconds: until a row can be carried, until the menu of what can't be carried opens, and until the menu of a row opens.
         static let holdLift = 0.25, hold = 0.4, holdRow = 0.6
         static let stillAfter = 4.0, fadeAway = Animation.easeOut(duration: 0.3)
@@ -210,5 +214,13 @@ extension NSOpenPanel {
         let panel = NSOpenPanel()
         panel.appearance = NSAppearance(named: .darkAqua)
         return panel
+    }
+}
+
+extension AnyTransition {
+    /// For one line of the lyrics in place of another.
+    @MainActor static func line(isStill: Bool) -> AnyTransition {
+        if isStill { return .identity }
+        return .asymmetric(insertion: .offset(y: DS.Motion.lineRise).combined(with: .opacity).animation(DS.Motion.lineIn), removal: .opacity.animation(DS.Motion.lineOut))
     }
 }

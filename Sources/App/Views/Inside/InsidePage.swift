@@ -117,6 +117,7 @@ struct InsideButton: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var spread = 0.0
+    private let side = 36.0
     var body: some View {
         let can = app.canGoInside
         Button { app.perform(.insideTheSong) } label: {
@@ -126,9 +127,10 @@ struct InsideButton: View {
                     Circle().fill(DS.Ink.primary).frame(width: 7, height: 7).offset(x: way.0 * far, y: way.1 * far)
                 }
             }
-            .frame(width: DS.Size.touch, height: DS.Size.touch).opacity(can ? 1 : 0.38).shadow(color: .black.opacity(0.6), radius: 6)
+            .scaleEffect(0.85).opacity(can ? 1 : 0.38)
+            .frame(width: side, height: side).background(.black.opacity(0.35), in: .circle).overlay(Circle().strokeBorder(DS.Ink.edge, lineWidth: 1))
         }
-        .buttonStyle(PressStyle(shape: AnyShape(Circle())))
+        .buttonStyle(PressStyle(shape: AnyShape(Circle()), reach: EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)))
         .tip(can ? "Inside the Song" : "Only for songs on this Mac", shortcut: can ? app.key(of: .insideTheSong)?.symbol : nil)
         .accessibilityLabel("Inside the Song")
         // Until somebody has been inside, it parts for a moment every nine seconds.
@@ -156,7 +158,7 @@ struct InsideDoor: View {
         HoldPad(canOpen: app.canGoInside) { app.perform(.insideTheSong) } refuse: { if app.player.current != nil { app.perform(.insideTheSong) } } double: { if opensFullScreen { app.perform(.fullScreenVisualizer) } }
             .overlay(alignment: .topTrailing) {
                 if app.player.current != nil {
-                    InsideButton().padding(DS.Space.m).opacity(isHidden ? 0 : 1).allowsHitTesting(!isHidden).animation(isHidden ? DS.Motion.fadeAway : DS.Motion.hover, value: isHidden)
+                    InsideButton().padding(DS.Space.n).opacity(isHidden ? 0 : 1).allowsHitTesting(!isHidden).animation(isHidden ? DS.Motion.fadeAway : DS.Motion.hover, value: isHidden)
                 }
             }
             .task { if fades { await stillness.watch(app.mainWindow) } }

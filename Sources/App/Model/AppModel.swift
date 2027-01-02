@@ -447,6 +447,8 @@ import UniformTypeIdentifiers
     ///   - action: a button in the notice.
     func say(_ text: String, isProblem: Bool = false, seconds: Double? = nil, action: Notice.Action? = nil) {
         notices += 1
+        // One sentence stands without a full stop, like a title. Two need it between them.
+        let text = text.hasSuffix(".") && !text.dropLast().contains(#/[.?!]\s/#) ? String(text.dropLast()) : text
         passing = Notice(id: notices, text: text, action: action, isProblem: isProblem)
         announce(text)
         noticeTask?.cancel()
@@ -606,7 +608,7 @@ import UniformTypeIdentifiers
         slid = nil
         func done(_ opposite: UndoStep.What) {
             self[keyPath: to].append(UndoStep(name: step.name, what: opposite))
-            if isSeen { passing = nil } else { say("\(isBack ? "Undid" : "Redid"): \(step.name)") }
+            if isSeen { passing = nil } else { say("\(isBack ? "Undid" : "Redid") \(step.said)") }
         }
         switch step.what {
         case .queue:
@@ -825,7 +827,10 @@ import UniformTypeIdentifiers
     }
 
     var edge: Edge { isFullScreen ? settings.choices.fullScreenEdge : settings.choices.edge }
-    var gap: GapStyle { isFullScreen ? settings.choices.fullScreenGap : settings.choices.windowGap }
+    var gap: GapStyle {
+        // Nothing is behind the app in full screen.
+        isFullScreen ? (settings.choices.fullScreenGap == .desktop ? .black : settings.choices.fullScreenGap) : settings.choices.windowGap
+    }
 
     func quit() {
         player.saveNow()

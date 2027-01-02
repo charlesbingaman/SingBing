@@ -664,11 +664,12 @@ struct HeadButtons: View {
     }
     private func row(_ words: Words) -> some View {
         let isBare = words == .play || words == .none, isShort = words != .all
+        // The two that add have all of their words or none.
         return HStack(spacing: isShort ? 8 : 10) {
             ActionButton(title: isPlaying ? "Pause" : "Play", short: words == .none ? "" : nil, symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, help: isPlaying ? "Pause" : isHere ? "Go on playing" : "Play from the start", why: why, action: play)
             ActionButton(title: "Shuffle", short: isBare ? "" : nil, symbol: "shuffle", isOn: isShuffled, help: "Play in a random order", why: why, action: shuffle)
-            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song", why: why, tries: next) {}
-            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else", why: why, tries: last) {}
+            ActionButton(title: "Add to Up Next", short: isShort ? "" : nil, symbol: isShort ? "text.line.first.and.arrowtriangle.forward" : nil, done: "Added", help: "Plays right after this song", why: why, tries: next) {}
+            ActionButton(title: "Add to Queue", short: isShort ? "" : nil, symbol: isShort ? "text.badge.plus" : nil, done: "Added", help: "Plays after everything else", why: why, tries: last) {}
         }
     }
 }

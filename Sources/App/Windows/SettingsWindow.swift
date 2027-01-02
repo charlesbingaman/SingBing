@@ -262,7 +262,7 @@ private struct AppearancePane: View {
             ChoiceRow(title: "Control strip in a window", options: edges, selected: $choices.edge)
             ChoiceRow(title: "Control strip in full screen", options: edges, selected: $choices.fullScreenEdge)
             ChoiceRow(title: "Space between in a window", options: gaps, selected: $choices.windowGap)
-            ChoiceRow(title: "Space between in full screen", options: gaps, selected: $choices.fullScreenGap)
+            ChoiceRow(title: "Space between in full screen", options: Array(gaps.prefix(2)), selected: $choices.fullScreenGap)
             SliderRow(title: "Width", value: $choices.gapWidth, range: 8...24, stops: [Choices().gapWidth]) { "\(Int($0)) pt" }
         }
         WindowCard(title: "Color and glass") {
