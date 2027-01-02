@@ -100,6 +100,22 @@ extension OneApp {
             #expect(app.player.position > 18 && app.player.isPlaying, "A click goes on from that line: \(app.player.position)")
         }
 
+        /// Words without times move evenly with the song, and a hand keeps those too.
+        @Test func wordsWithoutTimes() async throws {
+            let (app, hand, close) = try await Self.open(.reading), timed = app.now.lyrics
+            defer { app.now.lyrics = timed; close() }
+            app.now.lyrics = Lyrics(lines: (1...40).map { .init(start: nil, text: "Line \($0) of a song without times") }, source: "Test")
+            app.player.seek(to: 20); try await hand.settle(1)
+            let list = try #require(Self.list(in: hand.view), "no list"), first = list.contentView.bounds.minY
+            try hand.picture("words-untimed")
+            try await hand.settle(2)
+            let second = list.contentView.bounds.minY
+            #expect(second > first + 10, "They move with the song: from \(first) to \(second)")
+            app.player.seek(to: (app.now.track?.seconds ?? 0) - 0.5); app.player.pause(); try await hand.settle(1)
+            let rest = (list.documentView?.frame.height ?? 0) - list.contentView.bounds.maxY
+            #expect(abs(rest) < 40, "The end of the words meets the end of the song: \(rest) are left")
+        }
+
         @Test func pictures() async throws {
             guard ProcessInfo.processInfo.environment["SINGBING_PICTURES"] != nil else { return }
             for layout in [CardLayout.reading, .stage] {

@@ -116,7 +116,7 @@ extension DragTests {
         defer { menu.close(); hand.close(); app.browser.sort = old }
         try await hand.settle(1)
         let all = Array(stride(from: 700.0, to: 1240, by: 20))
-        for x in all.reversed() where !menu.isOpen { try await hand.click(CGPoint(x: x, y: 132)) }
+        for x in all.reversed() where !menu.isOpen { try await hand.click(CGPoint(x: x, y: 96)) }
         #expect(menu.levels.first?.items.contains { $0.isChecked } == true)
         try hand.picture("own-popup")
     }

@@ -13,6 +13,8 @@ struct WordRows: Equatable {
         /// When each word is sung, if somebody knows.
         var words: [Word] = []
 
+        /// From here on all of it is lit.
+        var lastLight: Double { words.last.map { $0.start + min(max($0.end - $0.start, 0.08), 1.5) } ?? max(sung, start + 0.3) }
         /// How many of its letters are lit at a place in the song. The last one is lit in part.
         func lit(at seconds: Double) -> Double {
             guard let text else { return 0 }

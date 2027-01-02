@@ -13,7 +13,7 @@ import SongInfo
     private(set) var analysis: SongAnalysis?
     /// A song that never gets an analysis, such as an Apple Music download.
     private(set) var isUnmeasurable = false
-    private(set) var lyrics: Lyrics?
+    var lyrics: Lyrics?
     private(set) var credits: [Credit] = []
     private(set) var aboutAlbum: Article?
     private(set) var aboutArtist: Article?

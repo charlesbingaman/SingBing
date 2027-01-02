@@ -95,16 +95,24 @@ private struct LitLetters: TextRenderer {
     }
 }
 
-/// The light on the line that is sung. It moves with the song, so it is drawn for as long as the line is sung, and no longer.
+/// The light on the line that is sung. It moves with the song, so it is drawn anew until the last word is lit, and no longer.
 private struct LitWords<Letters: View>: View {
     let row: WordRows.Row
     let text: Letters
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    @State private var isFull = false
     var body: some View {
         let clock = app.player.clock
-        TimelineView(.animation(paused: !clock.isRunning || !app.isVisible)) { _ in
+        TimelineView(.animation(paused: !clock.isRunning || !app.isVisible || isFull)) { _ in
             text.foregroundStyle(.white).textRenderer(LitLetters(front: row.lit(at: clock.seconds()), color: scheme.accentColor))
+        }
+        .task(id: clock) {
+            isFull = false
+            let rest = row.lastLight - clock.seconds() + 0.1
+            guard clock.isRunning else { return }
+            if rest > 0 { guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return } }
+            isFull = true
         }
         .modifier(Glow(isOn: true)).allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -327,7 +335,8 @@ struct TimedWords: View {
             }
             .onChange(of: ListFocus.shared.taken) { isFocused = false }
             .onDisappear { if isFocused { ListFocus.shared.isOn = false; ButtonFocus.count -= 1 } }
-            .accessibilityHidden(true)
+            .accessibilityElement().accessibilityLabel("Lyrics").accessibilityValue((cursor ?? spot.now).flatMap { rows.rows[$0].text } ?? "")
+            .accessibilityHint("The arrow keys choose a line, Return plays from there")
     }
     /// The row itself, or the line before it if it is a pause.
     private func near(_ id: Int) -> Int? { rows.rows.last { $0.id <= id && $0.text != nil }?.id ?? rows.rows.first { $0.text != nil }?.id }

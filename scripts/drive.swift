@@ -331,6 +331,13 @@ do {
     print("WORDS after the click:", says("Progress"))
     picture("words after a click on a line")
     click("Stage"); picture("the words on the stage", after: 1.5)
+    // Over the brightest pictures the words still have to be read.
+    press("Option+Command+A for the words", 0, [cmd, option]) { has("Chosen for this cover") }
+    for style in ["Halftone", "Strings"] {
+        click(style); click("Vivid"); wait(0.5)
+        key(0, [cmd, option]); picture("the words over \(style)", after: 1.5); key(0, [cmd, option]); wait(0.5)
+    }
+    click("Reset"); wait(0.5); key(0, [cmd, option]); wait(0.5)
     click("Reading")
 }
 

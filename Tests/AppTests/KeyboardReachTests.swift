@@ -67,8 +67,10 @@ extension DragTests {
             ["AXButton", "AXCheckBox"].contains(one.role) && one.isEnabled && one.name != "Volume" && !([52, 66].contains(one.box.height) && one.name.contains(", ")) && one.box.minY < 850
         }
         #expect(controls.count > 15)
+        // The arrow keys choose a line of the lyrics, too.
+        let lyrics = way.first { $0.name == "Lyrics" && $0.box.height > 100 }?.box ?? .null
         // Some can be touched farther above them than below, so the two places aren't quite the same.
-        for one in controls { #expect(way.contains { isSame($0.box, one.box) || one.box.insetBy(dx: -4, dy: -4).contains($0.box) }, "\(name): Tab gets to \(one.name) \(one.box)") }
+        for one in controls where lyrics.isNull || abs(one.box.minX - lyrics.minX) > 5 || abs(one.box.width - lyrics.width) > 5 { #expect(way.contains { isSame($0.box, one.box) || one.box.insetBy(dx: -4, dy: -4).contains($0.box) }, "\(name): Tab gets to \(one.name) \(one.box)") }
 
         let menu = hand.view.bounds.width - app.menuWidth, queue = way.first { $0.name.isEmpty }?.box.minX ?? .infinity
         func part(_ box: CGRect) -> Part {
