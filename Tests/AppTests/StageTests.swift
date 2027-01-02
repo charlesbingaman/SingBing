@@ -84,6 +84,25 @@ struct FixedShares: PartsSplitting {
         #expect(b.hit(.zero) == nil && b.hit(StagePoint(600, 300)) == nil)
     }
 
+    /// The window gets another size, or the queue opens beside the stage.
+    @Test func theFourFollowTheSizeOfTheStage() {
+        let b = inside()
+        b.half = StagePoint(880, 322)
+        for i in 0..<4 { #expect((b.bodies[i].at - b.home(i)).size < 0.01 && b.sound(i) == .init(level: 1, angle: b.sound(i).angle, placing: 0)) }
+        // Two that were placed, one nearer and one farther, sound the same from the same side.
+        b.down(1, b.home(1), clock); b.move(1, StagePoint(30, 100), clock + 0.2); b.up(1, StagePoint(30, 100), clock + 0.5)
+        b.down(2, b.home(2), clock); b.move(2, StagePoint(-330, 40), clock + 0.2); b.up(2, StagePoint(-330, 40), clock + 0.5)
+        b.sendAway(3); run(b, 1)
+        let before = (0..<4).map { (b.decibels($0), b.angle($0)) }
+        b.half = StagePoint(520, 430)
+        for i in 0..<3 { #expect(abs(b.decibels(i) - before[i].0) < 0.01 && abs(b.angle(i) - before[i].1) < 0.01, "\(i)") }
+        #expect(abs(b.bodies[3].spark.x - (520 - 26)) < 0.01 && b.isAway(3))
+        // What is held stays under its finger.
+        b.down(4, b.bodies[1].at, clock); let at = b.bodies[1].at
+        b.half = StagePoint(700, 400)
+        #expect(b.bodies[1].at == at)
+    }
+
     @Test func aPressShowsAtOnceAndTheShowingGivesWay() {
         let b = Bodies(); b.half = StagePoint(720, 380); b.goInside()
         var t = 0.0

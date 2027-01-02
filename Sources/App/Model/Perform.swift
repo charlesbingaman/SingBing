@@ -109,8 +109,11 @@ extension AppModel {
         case .visualizerContour: settings.choices.visualizer = .contour
         case .visualizerStrings: settings.choices.visualizer = .strings
         case .fullScreenVisualizer:
-            if settings.choices.visualizer == nil { settings.choices.visualizer = .halftone }
-            withAnimation(DS.Motion.calm()) { if songView != nil { (songView, visualizerIsFull) = (nil, true) } else { visualizerIsFull.toggle() } }
+            withAnimation(DS.Motion.calm()) {
+                // In the same step: after a change without this animation, SwiftUI could miss the one that follows, and the page stayed over the visualizer.
+                if settings.choices.visualizer == nil { settings.choices.visualizer = .halftone }
+                if songView != nil { (songView, visualizerIsFull) = (nil, true) } else { visualizerIsFull.toggle() }
+            }
         case .fullScreen: mainWindow?.toggleFullScreen(nil)
         case .presetCalm: settings.choices.use(.calm)
         case .presetStandard: settings.choices.use(.standard)

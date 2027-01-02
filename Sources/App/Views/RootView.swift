@@ -67,7 +67,7 @@ struct RootView: View {
         case .folder: app.show(.useFolder(url))
         case .firstFolder: app.use(folder: url)
         case .sameFolder: app.say("“\(url.lastPathComponent)” is your music folder already.")
-        case .playlists: playlistFile = url; app.show(.importPlaylists)
+        case .playlists: withAnimation(DS.Motion.calm()) { playlistFile = url; app.panel = .importPlaylists }
         case .other: app.say("Drop a music folder or a playlist file. Single songs can't be added."); return false
         }
         return true

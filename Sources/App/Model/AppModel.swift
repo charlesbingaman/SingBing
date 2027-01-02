@@ -776,13 +776,15 @@ import UniformTypeIdentifiers
     // MARK: Going somewhere
 
     func open(_ place: Place) {
-        browser.move {
-            page = if case .playlist = place { .playlists } else { .library }
-            browser.open(place)
+        func go() {
+            browser.move {
+                page = if case .playlist = place { .playlists } else { .library }
+                browser.open(place)
+            }
+            visualizerIsFull = false
         }
-        visualizerIsFull = false
-        // A menu in ⌘K leads here too, and the place would lie behind it.
-        if panel == .search { closePanel() }
+        // A menu in ⌘K leads here too, and the place would lie behind it. Both in one step: see `fullScreenVisualizer`.
+        if panel == .search { withAnimation(DS.Motion.calm()) { go(); panel = nil } } else { go() }
     }
 
     /// The way back and forward through the pages and the library.

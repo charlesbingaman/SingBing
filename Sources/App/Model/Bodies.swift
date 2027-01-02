@@ -32,7 +32,7 @@ extension StagePoint { var size: Double { (x * x + y * y).squareRoot() } }
     var hovered: Int?
     /// The voice gliding closer and back by itself, to show what can be done: seconds since it began.
     private var showing: Double?
-    var half = StagePoint(600, 400)
+    var half = StagePoint(600, 400) { didSet { if half != oldValue { follow(from: oldValue) } } }
     var reduceMotion = false
     var R: Double { min(half.x, half.y) }
     /// Fades back to the original while the song closes.
@@ -52,6 +52,25 @@ extension StagePoint { var size: Double { (x * x + y * y).squareRoot() } }
         let R = min(half.x, half.y), d = at.size, ring = 0.6 * R
         if d <= ring { return min(6, (0.6 - d / R) * 30) }
         return max(-24, -24 * (d - ring) / (end(at, half) - ring))
+    }
+    /// The stage got another size. Every body keeps its direction and how loud it is, so the four stay on their ring.
+    /// A body that is held stays under its finger.
+    private func follow(from old: StagePoint) {
+        let edge = half - 20, inner = half - 26, was = old - 26
+        func moved(_ p: StagePoint) -> StagePoint {
+            let R = min(old.x, old.y), new = min(half.x, half.y), d = p.size
+            guard R > 0, d > 0 else { return p }
+            let ring = 0.6 * R
+            let far = d <= ring ? d / R * new : 0.6 * new + (d - ring) / (Self.end(p, old) - ring) * (Self.end(p, half) - 0.6 * new)
+            let goal = p / d * far
+            return StagePoint(min(edge.x, max(-edge.x, goal.x)), min(edge.y, max(-edge.y, goal.y)))
+        }
+        for i in bodies.indices {
+            if case .held = bodies[i].place {} else if bodies[i].place != .flying, bodies[i].place != .away { bodies[i].at = moved(bodies[i].at) }
+            bodies[i].goal = bodies[i].goal.map(moved)
+            bodies[i].before = moved(bodies[i].before)
+            if was.x > 0, was.y > 0 { bodies[i].spark = bodies[i].spark / was * inner }
+        }
     }
     private static func end(_ at: StagePoint, _ half: StagePoint) -> Double {
         let R = min(half.x, half.y), way = at / max(1e-9, at.size), edge = half - 58

@@ -105,9 +105,12 @@ struct PopItem {
     private func openChildren(of line: Int, in at: Int) {
         guard let frame = lines[levels[at].id]?[line] else { return }
         if levels.count > at + 1, levels[at + 1].anchor == frame { return }
-        closeBeside(at)
-        light(line, in: at)
-        withAnimation(DS.Motion.hover) { levels.append(Level(items: levels[at].items[line].children, anchor: frame, isBeside: true, isTouch: levels[at].isTouch)) }
+        // In one step: see `fullScreenVisualizer`.
+        withAnimation(DS.Motion.hover) {
+            closeBeside(at)
+            light(line, in: at)
+            levels.append(Level(items: levels[at].items[line].children, anchor: frame, isBeside: true, isTouch: levels[at].isTouch))
+        }
     }
 
     // MARK: Keys
