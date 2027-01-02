@@ -202,6 +202,7 @@ struct TimedWords: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows.rows) { row in
                     line(row).onGeometryChange(for: CGRect.self) { $0.frame(in: .named("words")) } action: { places.rows[row.id] = $0 }
+                        .offset(y: push(row.id)).animation(isStill ? DS.Motion.still : DS.Words.light, value: spot.now)
                 }
                 Text("Lyrics: \(source)").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).padding(.vertical, DS.Space.l)
             }
@@ -262,6 +263,11 @@ struct TimedWords: View {
             Dots(lit: isNow ? spot.lit : 0, size: 8, gap: 10, rest: DS.Words.past).frame(height: DS.Words.height).padding(.vertical, DS.Words.gap / 2)
         }
     }
+    /// The large line needs more room the more rows it has. What stands around it makes way, and nothing is laid out anew.
+    private func push(_ id: Int) -> Double {
+        guard !isStill, let now = spot.now, id != now, rows.rows[now].text != nil, let place = places.rows[now] else { return 0 }
+        return (place.height - DS.Words.gap) * (DS.Words.grown - 1) / (id > now ? 2 : -2)
+    }
     /// One chip for all lines. It glides from one to the next.
     @ViewBuilder private var under: some View {
         let isByKeys = isFocused && cursor != nil, at = isByKeys ? cursor : chip
@@ -269,7 +275,7 @@ struct TimedWords: View {
             let row = rows.rows[at], box = chipBox(at, place)
             Chip(time: box.hasTime ? row.start : nil, isPressed: isPressed, hasRing: isByKeys && Keyboard.shared.isUsed)
                 .frame(width: box.width, height: place.height - DS.Words.gap + DS.Words.chipEnds * 2)
-                .offset(x: -DS.Words.chipSides, y: place.minY + DS.Words.gap / 2 - DS.Words.chipEnds)
+                .offset(x: -DS.Words.chipSides, y: place.minY + push(at) + DS.Words.gap / 2 - DS.Words.chipEnds)
                 .transition(.opacity)
         }
     }
