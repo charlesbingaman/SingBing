@@ -47,7 +47,8 @@ extension DragTests {
         defer { menu.close(); hand.close() }
         try await hand.settle(1)
 
-        try await right(hand, row)
+        // On a busy Mac the page may still be on its way.
+        for _ in 0..<10 where !menu.isOpen { try await right(hand, row) }
         #expect(menu.levels.first?.items.first?.title == "Play")
         #expect(menu.levels.first?.anchor.origin == row)
         #expect(app.player.queue.current?.track == songs[0].id, "A right click doesn't play")

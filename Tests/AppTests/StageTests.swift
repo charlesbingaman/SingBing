@@ -292,14 +292,20 @@ extension OneApp {
             func point(_ p: StagePoint) -> CGPoint { CGPoint(x: frame.minX + room.midX + p.x, y: hand.view.bounds.height - frame.maxY + room.midY + p.y) }
             for i in 0..<4 {
                 let from = stage.bodies.home(i), to = from * 0.4 + StagePoint(40, 20)
-                hand.send(.leftMouseDown, point(from)); run(0.1)
+                // Only some Macs show a fault here, so the message says all of the way.
+                var way: [String] = []
+                func note(_ what: String) { way.append("\(what): \(stage.bodies.bodies[i].place) at \(stage.bodies.bodies[i].at), frame \(frame), room \(room), half \(stage.bodies.half), view \(hand.view.bounds.size)") }
+                note("before")
+                hand.send(.leftMouseDown, point(from)); note("pressed"); run(0.1); note("held")
                 #expect(stage.bodies.heldCount == 1, "Body \(i) at \(from)")
                 try hand.picture("inside-held-\(i)")
                 for k in 1...10 { hand.send(.leftMouseDragged, point(from + (to - from) * (Double(k) / 10))); run(0.02) }
+                note("moved")
                 // Held still before it is let go, or it would fly on.
                 try await Task.sleep(for: .milliseconds(400))
-                hand.send(.leftMouseUp, point(to)); run(1)
-                #expect((stage.bodies.bodies[i].at - to).size < 30 && stage.bodies.sound(i).level > 1, "Body \(i) at \(stage.bodies.bodies[i].at), not \(to), \(stage.bodies.sound(i).level)")
+                note("waited")
+                hand.send(.leftMouseUp, point(to)); note("let go"); run(1)
+                #expect((stage.bodies.bodies[i].at - to).size < 30 && stage.bodies.sound(i).level > 1, "Body \(i) at \(stage.bodies.bodies[i].at), not \(to), \(stage.bodies.sound(i).level). \(way.joined(separator: "; "))")
                 #expect(app.songView == .inside)
                 _ = stage.takes(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))); run(1)
             }
