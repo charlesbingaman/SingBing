@@ -17,9 +17,14 @@ import SongParts
         /// Apple gives no sound data for its songs.
         case apple
         case failed
+        /// It would need gigabytes.
+        case tooLong
         /// This copy of SingBing was built without the model.
         case missing
+        var isImpossible: Bool { switch self { case .apple, .failed, .tooLong, .missing: true; case .idle, .working, .ready: false } }
     }
+    /// Seconds. A song of this length takes about two gigabytes while it is split.
+    static let longest = 1800.0
     private(set) var state = State.idle
     /// How much of the playing song is done.
     private(set) var progress = 0.0
@@ -62,16 +67,18 @@ import SongParts
         guard isWanted else { return leave() }
         leaving?.cancel(); leaving = nil
         var new: [Job] = []
-        for track in [now, next].compactMap({ $0 }) where track.access == .open && !track.isStream && !new.contains(where: { $0.track.id == track.id }) {
+        for track in [now, next].compactMap({ $0 }) where track.access == .open && !track.isStream && track.seconds <= Self.longest && !new.contains(where: { $0.track.id == track.id }) {
             if let old = jobs.first(where: { $0.track.id == track.id }) { new.append(old) } else if let address = try? find(track) { new.append(Job(track, address)) }
         }
         jobs = new
         isApple = now.map { $0.access != .open || $0.isStream } ?? false
+        isTooLong = now.map { $0.seconds > Self.longest } ?? false
         playing = now?.id
         feed(); tell(); run()
     }
     @ObservationIgnored private var playing: TrackID?
     @ObservationIgnored private var isApple = false
+    @ObservationIgnored private var isTooLong = false
     private var job: Job? { jobs.first { $0.track.id == playing } }
 
     func tryAgain() {
@@ -106,7 +113,7 @@ import SongParts
         let done = job?.song?.progress ?? 0
         if progress != done { progress = done }
         if !isAwake, let song = job?.song, song.has(seconds: min(place(), song.seconds - 0.1)) { isAwake = true }
-        let new: State = playing == nil ? .idle : isApple ? .apple : job == nil || job?.hasFailed == true ? .failed : job?.song?.isReady == true ? .ready : isMissing ? .missing : .working
+        let new: State = playing == nil ? .idle : isApple ? .apple : isTooLong ? .tooLong : job == nil || job?.hasFailed == true ? .failed : job?.song?.isReady == true ? .ready : isMissing ? .missing : .working
         if state != new { state = new }
     }
 

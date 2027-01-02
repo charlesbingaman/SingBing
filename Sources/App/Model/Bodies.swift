@@ -195,7 +195,7 @@ extension StagePoint { var size: Double { (x * x + y * y).squareRoot() } }
 
     var isMoving: Bool {
         !fingers.isEmpty || closing < 1 || (isInside ? apart < 0.999 : apart > 0.001)
-            || bodies.contains { b in b.place != .free || b.speed.size > 1 || b.label > 0.01 || (b.press > 0.01 && b.press < 1) || (b.hover > 0.01 && b.hover < 0.99) } || showing != nil
+            || bodies.indices.contains { i in let b = bodies[i]; return b.place == .springing || b.place == .flying || b.speed.size > 1 || (isInside && picked == i ? b.label < 0.99 : b.label > 0.01) || (b.press > 0.01 && b.press < 1) || (b.hover > 0.01 && b.hover < 0.99) } || showing != nil
     }
 
     func step(_ dt: Double, _ time: Double) {

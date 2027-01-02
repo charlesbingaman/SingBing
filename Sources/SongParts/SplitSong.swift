@@ -33,6 +33,9 @@ public final class SplitSong: @unchecked Sendable {
         let file = mkstemp(&name)
         guard file >= 0 else { throw PartsTrouble.unreadable }
         unlink(name); defer { close(file) }
+        // The room is taken at once. A disk that gets full later would otherwise end the app in the middle of a song.
+        var room = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: off_t(length), fst_bytesalloc: 0)
+        guard fcntl(file, F_PREALLOCATE, &room) != -1 else { throw PartsTrouble.unreadable }
         guard ftruncate(file, off_t(length)) == 0, let map = mmap(nil, length, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0), map != MAP_FAILED else { throw PartsTrouble.unreadable }
         self.map = map
         parts = map.assumingMemoryBound(to: Int16.self)

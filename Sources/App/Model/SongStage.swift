@@ -104,8 +104,10 @@ enum VoiceAmount {
     @ObservationIgnored private var address: URL?
     @ObservationIgnored private var closing: Task<Void, Never>?
     @ObservationIgnored private var wishes: [PartsCore.Wish] = []
-    /// Coming from karaoke without a voice, it waits at the edge.
-    @ObservationIgnored private var voiceIsGone = false
+    /// The singer's level in karaoke, which holds until its body stands where that is heard.
+    @ObservationIgnored private var voiceCarried: Float?
+    /// Another song plays, and nobody has moved anything in it yet.
+    @ObservationIgnored private var startsWhole = false
     /// When the black came up. The closed knot is seen for a moment before it opens.
     @ObservationIgnored private var shownAt = -1.0
 
@@ -124,13 +126,14 @@ enum VoiceAmount {
         hold = nil
         bodies.hovered = nil
         if old == .inside {
+            voiceCarried = nil
             // The singer takes its level along to the bar.
             if new == .karaoke { amount = isApart ? VoiceAmount.amount(min(1, bodies.sound(0).level)) : 1 }
             bodies.goTogether()
             isApart = false
         }
         if old == .karaoke {
-            if new == .inside { voiceIsGone = amount <= 0 }
+            voiceCarried = new == .inside && amount < 1 ? VoiceAmount.level(amount) : nil
             amount = 1
         }
         view = new
@@ -161,8 +164,8 @@ enum VoiceAmount {
     private func comeApart() {
         bodies.goInside()
         isApart = true
-        if voiceIsGone { bodies.sendAway(0) }
-        voiceIsGone = false
+        startsWhole = false
+        if let level = voiceCarried { if level <= 0 { bodies.sendAway(0) } else { bodies.nearer(0, 20 * log10(Double(level))) } }
         (cameIn, stepDoneAt) = (time, time)
         showsOnce = seen.visits < 3
         seen.visits += 1
@@ -189,7 +192,7 @@ enum VoiceAmount {
     }
     func goneOrBack() { jumpAmount(to: amount > 0 ? 0 : beforeGone) }
     /// Nothing of the singer can be changed yet, or at all.
-    var isLocked: Bool { !shop.isAwake || shop.state == .apple || shop.state == .failed || shop.state == .missing }
+    var isLocked: Bool { !shop.isAwake || shop.state.isImpossible }
 
     // MARK: Fingers
 
@@ -279,6 +282,8 @@ enum VoiceAmount {
         return true
     }
     func letGo(_ event: NSEvent) { if view == .inside, event.charactersIgnoringModifiers?.lowercased() == "s" { bodies.hearAlone(nil); wake() } }
+    /// The key may be let go in another app, which doesn't tell.
+    func letGoOfKeys() { bodies.hearAlone(nil); wake() }
     func toggleAway(_ i: Int) { bodies.isAway(i) ? bodies.bringBack(i) : bodies.sendAway(i); wake() }
     /// For VoiceOver.
     func step(_ i: Int, louder: Bool) { if bodies.isAway(i) { if louder { bodies.bringBack(i) } } else { bodies.nearer(i, louder ? 1.5 : -1.5) }; wake() }
@@ -303,6 +308,7 @@ enum VoiceAmount {
             address = shop.address
             // Another song starts whole, and comes apart by itself as soon as it can.
             if isApart { bodies.goTogether(); isApart = false }
+            (startsWhole, voiceCarried) = (true, nil)
         }
         if view == .inside, !isApart, shop.isAwake, bodies.apart < 0.05, isStill || time - shownAt > 0.18 { comeApart() }
         if let h = hold {
@@ -358,16 +364,19 @@ enum VoiceAmount {
         shownAmount += (amount - shownAmount) * (1 - exp(-dt / 0.06))
         if abs(shownAmount - amount) < 0.001 { shownAmount = amount }
         scene.amount = shownAmount
-        scene.light = shop.state == .apple || shop.state == .failed || shop.state == .missing ? 0.62 : 1
+        scene.light = shop.state.isImpossible ? 0.62 : 1
     }
 
     /// Tells the sound where everything is.
     private func send(now: Bool) {
         guard view != nil else { return }
         var new = [PartsCore.Wish](repeating: .init(), count: PartsCore.partCount)
-        for (i, body) in bodies.bodies.enumerated() where isApart || bodies.apart > 0.001 {
+        for (i, body) in bodies.bodies.enumerated() where isApart || bodies.apart > 0.001 && !startsWhole {
             let sound = bodies.sound(i)
             new[body.part.rawValue] = .init(level: sound.level, angle: sound.angle, placing: sound.placing)
+        }
+        if let level = voiceCarried {
+            if isApart, bodies.bodies[0].place != .springing { voiceCarried = nil } else { new[SongPart.voice.rawValue].level = level }
         }
         if view == .karaoke { new[SongPart.voice.rawValue] = .init(level: VoiceAmount.level(amount)) }
         // Karaoke goes on with the next song. Inside, the next song starts whole, without a gap between the two.

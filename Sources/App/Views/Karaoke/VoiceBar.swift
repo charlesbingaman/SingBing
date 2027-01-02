@@ -79,6 +79,7 @@ struct VoiceBar: View {
         case .idle: nil
         case .apple: "The voice can't be turned down on Apple Music songs. Songs on this Mac can."
         case .failed: "The voice could not be taken out of this song."
+        case .tooLong: "The voice stays in songs over 30 minutes."
         case .missing: "This copy of SingBing came without the part that takes the voice out."
         case .working, .ready: !stage.shop.isAwake ? "Taking the voice out." : saysReady ? "Ready." : nil
         }

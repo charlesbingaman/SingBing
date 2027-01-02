@@ -65,8 +65,10 @@ final class StageCanvasView: NSView {
         link = displayLink(target: self, selector: #selector(frame(_:)))
         link?.add(to: .main, forMode: .common)
         NotificationCenter.default.addObserver(self, selector: #selector(wake), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        NotificationCenter.default.addObserver(self, selector: #selector(letGoOfKeys), name: NSWindow.didResignKeyNotification, object: window)
     }
     func stop() { link?.invalidate(); link = nil; NotificationCenter.default.removeObserver(self) }
+    @objc private func letGoOfKeys() { stage.letGoOfKeys() }
     @objc func wake() { if let link, link.isPaused { last = 0; link.isPaused = false } }
 
     @objc private func frame(_ link: CADisplayLink) {
@@ -114,7 +116,15 @@ final class StageCanvasView: NSView {
         }
         wake()
     }
-    override func touchesBegan(with event: NSEvent) { each(event, .began) { stage.down($0, $1, now) } }
+    private var tap = (at: StagePoint.zero, time: -10.0)
+    override func touchesBegan(with event: NSEvent) {
+        each(event, .began) { id, p in
+            let isSecond = now - tap.time < NSEvent.doubleClickInterval && (p - tap.at).size < 40
+            tap = (p, isSecond ? -10 : now)
+            if isSecond, stage.doubleTap(p) { return }
+            stage.down(id, p, now)
+        }
+    }
     override func touchesMoved(with event: NSEvent) { each(event, .moved) { stage.move($0, $1, now) } }
     override func touchesEnded(with event: NSEvent) { each(event, .ended) { stage.up($0, $1, now) } }
     override func touchesCancelled(with event: NSEvent) { each(event, .cancelled) { id, _ in stage.forget(id) } }

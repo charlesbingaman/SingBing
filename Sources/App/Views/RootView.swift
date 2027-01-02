@@ -281,7 +281,11 @@ private struct NoticeLayer: View {
         func side(_ one: Edge) -> Double {
             frame + DS.Space.n + (edge == one ? (edge.isUpright ? DS.Size.stripUpright : DS.Size.strip) + gap : 0) + (app.menuIsOpen && app.menuEdge == one ? app.menuWidth + gap : 0)
         }
-        return EdgeInsets(top: side(.top), leading: side(.left), bottom: side(.bottom), trailing: side(.right))
+        return EdgeInsets(top: side(.top), leading: side(.left), bottom: side(.bottom) + lift, trailing: side(.right))
+    }
+    /// Above the one bar of karaoke, and above the line that tells what can be done inside a song.
+    private var lift: Double {
+        switch app.songView { case .karaoke: SongStage.barHeight; case .inside: DS.Size.touch + DS.Space.xs; case .equalizer, nil: 0 }
     }
 }
 

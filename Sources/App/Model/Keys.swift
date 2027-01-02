@@ -51,7 +51,7 @@ import Commands
         // The menu's own item for this has another key, so this one is answered here, also while somebody types.
         if let press = KeyPress(event), press == app.key(of: .fullScreen), !press.yieldsToTyping { app.perform(.fullScreen); return true }
         // Minus, equals and 0 in karaoke, and the keys that move the parts of a song.
-        if !isTyping, app.panel == nil, app.stageIsOpen, ButtonFocus.count == 0, !SliderFocus.isOn, app.stage.takes(event) { return true }
+        if !isTyping, app.panel == nil, app.stageIsOpen, app.songView == .karaoke || (ButtonFocus.count == 0 && !SliderFocus.isOn), app.stage.takes(event) { return true }
         // The arrow keys belong to the slider the keyboard is on.
         if SliderFocus.isOn, (123...126).contains(event.keyCode) { return false }
         // The queue and the playlists answer the arrow keys, Return and Escape themselves while the keyboard is in them.

@@ -45,7 +45,8 @@ struct HoldPad: NSViewRepresentable {
             (draw.fromValue, draw.toValue, draw.duration) = (0, part, Self.wait * part)
             ring.add(draw, forKey: "draw")
             hold = Task { [weak self] in
-                guard (try? await Task.sleep(for: .seconds(Self.wait * part))) != nil, let self else { return }
+                // The full wait also where the ring stops early, or an ordinary click would already count as a hold.
+                guard (try? await Task.sleep(for: .seconds(Self.wait))) != nil, let self else { return }
                 self.hide()
                 self.canOpen ? self.open() : self.refuse()
             }

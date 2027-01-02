@@ -30,6 +30,8 @@ public struct SongSound: Sendable {
         } else {
             guard let converter = AVAudioConverter(from: format, to: goal), let out = AVAudioPCMBuffer(pcmFormat: goal, frameCapacity: 65536) else { throw PartsTrouble.unreadable }
             converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+            // As it is played, or what sits in the middle of six channels would be missing from the parts.
+            converter.downmix = format.channelCount > goal.channelCount
             nonisolated(unsafe) let source = whole
             while true {
                 var problem: NSError?

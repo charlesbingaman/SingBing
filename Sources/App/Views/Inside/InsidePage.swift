@@ -27,6 +27,7 @@ struct InsidePage: View {
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
                 if stage.isApart { Spoken(stage: stage) }
+                StageMessage()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // The bodies stay above the line that tells what can be done.
@@ -63,21 +64,40 @@ struct StageRoom: ViewModifier {
 private struct StageLine: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        let stage = app.stage, state = stage.shop.state
-        HStack(spacing: DS.Space.m) {
-            if let text = text(stage) { Text(text).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).multilineTextAlignment(.center).id(text).transition(.opacity) }
-            if state == .failed { TryAgain() }
+        let text = text(app.stage)
+        ZStack {
+            if let text { Text(text).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).multilineTextAlignment(.center).id(text).transition(.opacity) }
         }
-        .frame(minHeight: DS.Size.touch).animation(DS.Motion.swap, value: text(stage)).allowsHitTesting(state == .failed)
+        .frame(minHeight: DS.Size.touch).animation(DS.Motion.swap, value: text).allowsHitTesting(false)
     }
     private func text(_ stage: SongStage) -> String? {
         switch stage.shop.state {
+        case .working where !stage.isApart: "Taking this song apart."
+        case .working, .ready: stage.hint
+        case .idle, .apple, .failed, .tooLong, .missing: nil
+        }
+    }
+}
+
+/// Where nothing can come apart, the reason stands where the song would be.
+private struct StageMessage: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        let state = app.stage.shop.state, text = text(state)
+        VStack(spacing: DS.Space.s) {
+            if let text { Text(text).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).multilineTextAlignment(.center).frame(maxWidth: 560).id(text).transition(.opacity) }
+            if state == .failed { TryAgain() }
+        }
+        .padding(DS.Space.l).animation(DS.Motion.swap, value: text).allowsHitTesting(state == .failed)
+    }
+    private func text(_ state: PartsShop.State) -> String? {
+        switch state {
         case .idle: app.player.current == nil ? "Play a song, and it comes apart here." : nil
         case .apple: "Apple Music songs can't be opened. Songs on this Mac can."
         case .failed: "This song could not be taken apart."
+        case .tooLong: "This song is too long to take apart. Up to 30 minutes works."
         case .missing: "This copy of SingBing came without the part that takes songs apart."
-        case .working where !stage.isApart: "Taking this song apart."
-        case .working, .ready: stage.hint
+        case .working, .ready: nil
         }
     }
 }
@@ -131,7 +151,7 @@ struct InsideDoor: View {
     @State private var stillness = Stillness()
     var body: some View {
         let isHidden = fades && stillness.isStill
-        HoldPad(canOpen: app.canGoInside) { app.perform(.insideTheSong) } refuse: { app.perform(.insideTheSong) } double: { if opensFullScreen { app.perform(.fullScreenVisualizer) } }
+        HoldPad(canOpen: app.canGoInside) { app.perform(.insideTheSong) } refuse: { if app.player.current != nil { app.perform(.insideTheSong) } } double: { if opensFullScreen { app.perform(.fullScreenVisualizer) } }
             .overlay(alignment: .topTrailing) {
                 if app.player.current != nil {
                     InsideButton().padding(DS.Space.m).opacity(isHidden ? 0 : 1).allowsHitTesting(!isHidden).animation(isHidden ? DS.Motion.fadeAway : DS.Motion.hover, value: isHidden)

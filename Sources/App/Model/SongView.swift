@@ -36,25 +36,29 @@ extension AppModel {
 /// Whether nobody has touched or moved anything for four seconds. It watches only while a song view asks it to.
 @MainActor @Observable final class Stillness {
     private(set) var isStill = false
-    @ObservationIgnored private var monitor: Any?
+    /// One song view's watch ends after the next one's has begun, so what they share is put back by the last.
+    @ObservationIgnored private var watchers = 0
+    @ObservationIgnored private var heardBefore: Bool?
     @ObservationIgnored private var last = ContinuousClock.now
     @ObservationIgnored private var wait: Task<Void, Never>?
 
     /// Until the task that calls it is cancelled.
     func watch(_ window: NSWindow?) async {
-        let heard = window?.acceptsMouseMovedEvents
+        if watchers == 0 { heardBefore = window?.acceptsMouseMovedEvents }
+        watchers += 1
         window?.acceptsMouseMovedEvents = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .scrollWheel, .keyDown, .directTouch]) { [weak self] event in
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .scrollWheel, .keyDown, .directTouch]) { [weak self] event in
             MainActor.assumeIsolated { self?.moved() }
             return event
         }
         moved()
         while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
         monitor.map(NSEvent.removeMonitor)
-        monitor = nil
+        watchers -= 1
+        guard watchers == 0 else { return }
         wait?.cancel()
         isStill = false
-        if let heard { window?.acceptsMouseMovedEvents = heard }
+        if let heard = heardBefore { window?.acceptsMouseMovedEvents = heard }
     }
     /// One task waits for all of the movements, and not a new one for each.
     func moved() {

@@ -37,23 +37,32 @@ public enum SongListener {
             }
             return words
         }
-        try await analyzer.start(inputSequence: stream)
-        let size = 44100
-        for start in stride(from: 0, to: sound.count, by: size) {
-            let n = min(size, sound.count - start)
-            guard let a = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: AVAudioFrameCount(n)), let b = AVAudioPCMBuffer(pcmFormat: goal, frameCapacity: AVAudioFrameCount(Double(n) * goal.sampleRate / 44100) + 64) else { continue }
-            a.frameLength = AVAudioFrameCount(n)
-            sound.withUnsafeBufferPointer { a.floatChannelData![0].update(from: $0.baseAddress! + start, count: n) }
-            nonisolated(unsafe) var given = false
-            nonisolated(unsafe) let piece = a
-            converter.convert(to: b, error: nil) { _, status in
-                if given { status.pointee = .noDataNow; return nil }
-                given = true; status.pointee = .haveData; return piece
+        func listen() async throws -> [SungWords.Word] {
+            try await analyzer.start(inputSequence: stream)
+            let size = 44100
+            for start in stride(from: 0, to: sound.count, by: size) {
+                try Task.checkCancellation()
+                let n = min(size, sound.count - start)
+                guard let a = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: AVAudioFrameCount(n)), let b = AVAudioPCMBuffer(pcmFormat: goal, frameCapacity: AVAudioFrameCount(Double(n) * goal.sampleRate / 44100) + 64) else { continue }
+                a.frameLength = AVAudioFrameCount(n)
+                sound.withUnsafeBufferPointer { a.floatChannelData![0].update(from: $0.baseAddress! + start, count: n) }
+                nonisolated(unsafe) var given = false
+                nonisolated(unsafe) let piece = a
+                converter.convert(to: b, error: nil) { _, status in
+                    if given { status.pointee = .noDataNow; return nil }
+                    given = true; status.pointee = .haveData; return piece
+                }
+                if b.frameLength > 0 { feed.yield(AnalyzerInput(buffer: b)) }
             }
-            if b.frameLength > 0 { feed.yield(AnalyzerInput(buffer: b)) }
+            feed.finish()
+            try Task.checkCancellation()
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
+            return try await collect.value
         }
-        feed.finish()
-        try await analyzer.finalizeAndFinishThroughEndOfInput()
-        return try await collect.value
+        do { return try await withTaskCancellationHandler { try await listen() } onCancel: { collect.cancel(); feed.finish() } } catch {
+            collect.cancel(); feed.finish()
+            await analyzer.cancelAndFinishNow()
+            throw error
+        }
     }
 }

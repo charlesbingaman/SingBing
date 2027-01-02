@@ -336,7 +336,7 @@ private final class FaderView: NSView, TakesKeys {
 
     override func becomeFirstResponder() -> Bool { ring.isHidden = NSApp.currentEvent?.type != .keyDown; return true }
     override func resignFirstResponder() -> Bool { ring.isHidden = true; return true }
-    func takes(_ event: NSEvent) -> Bool { event.modifierFlags.isDisjoint(with: [.command, .control, .option]) && ([125, 126].contains(event.keyCode) || event.charactersIgnoringModifiers == "0") }
+    func takes(_ event: NSEvent) -> Bool { !isOff && event.modifierFlags.isDisjoint(with: [.command, .control, .option]) && ([125, 126].contains(event.keyCode) || event.charactersIgnoringModifiers == "0") }
     override func keyDown(with event: NSEvent) {
         guard takes(event) else { return super.keyDown(with: event) }
         ring.isHidden = false

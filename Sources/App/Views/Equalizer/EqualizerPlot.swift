@@ -410,7 +410,7 @@ final class EqualizerPlotView: NSView, TakesKeys {
     override func becomeFirstResponder() -> Bool { desk.isKeyed = NSApp.currentEvent?.type == .keyDown; return true }
     override func resignFirstResponder() -> Bool { desk.isKeyed = false; return true }
     func takes(_ event: NSEvent) -> Bool {
-        event.modifierFlags.isDisjoint(with: [.command, .control, .option]) && ([123, 124, 125, 126].contains(event.keyCode) || ["-", "+", "=", "_", "0"].contains(event.charactersIgnoringModifiers))
+        !desk.isLocked && event.modifierFlags.isDisjoint(with: [.command, .control, .option]) && ([123, 124, 125, 126].contains(event.keyCode) || ["-", "+", "=", "_", "0"].contains(event.charactersIgnoringModifiers))
     }
     override func keyDown(with event: NSEvent) {
         guard takes(event), !desk.isLocked else { return super.keyDown(with: event) }
