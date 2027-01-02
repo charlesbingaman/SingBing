@@ -32,6 +32,9 @@ extension OneApp {
             return (app, hand, { hand.close(); app.player.pause(); (app.settings.choices.layout, app.wordsTab) = before; app.page = .library })
         }
 
+        /// macOS moves no scroll view while the Mac's screen is off, neither in a test nor in the app.
+        nonisolated private static var screenIsOn: Bool { CGDisplayIsAsleep(CGMainDisplayID()) == 0 }
+
         /// A test that plays must never answer the media keys in place of the app that somebody listens to.
         @Test func testsLeaveTheMediaKeysAlone() async throws { #expect(try await AppTests.app().takesMediaKeys == false) }
 
@@ -111,7 +114,7 @@ extension OneApp {
             #expect(again.heard == nil && again.isWaiting, "Other words have to be listened for anew")
         }
 
-        @Test func theWordsGlide() async throws {
+        @Test(.enabled(if: screenIsOn, "The Mac's screen is off")) func theWordsGlide() async throws {
             let (app, hand, close) = try await Self.open(.reading)
             defer { close() }
             app.player.seek(to: 12.5); try await hand.settle(1.5)
@@ -132,7 +135,7 @@ extension OneApp {
         }
 
         /// Whoever scrolls reads in peace: the words stay for four seconds and glide back.
-        @Test func aHandKeepsThem() async throws {
+        @Test(.enabled(if: screenIsOn, "The Mac's screen is off")) func aHandKeepsThem() async throws {
             let (app, hand, close) = try await Self.open(.reading)
             defer { close() }
             app.player.seek(to: 20.5); try await hand.settle(1)
@@ -191,7 +194,7 @@ extension OneApp {
         }
 
         /// Words without times move evenly with the song, and a hand keeps those too.
-        @Test func wordsWithoutTimes() async throws {
+        @Test(.enabled(if: screenIsOn, "The Mac's screen is off")) func wordsWithoutTimes() async throws {
             let (app, hand, close) = try await Self.open(.reading), timed = app.now.lyrics
             defer { app.now.lyrics = timed; close() }
             app.now.lyrics = Lyrics(lines: (1...40).map { .init(start: nil, text: "Line \($0) of a song without times") }, source: "Test")
