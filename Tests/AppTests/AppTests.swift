@@ -203,6 +203,11 @@ extension OneApp {
         try await Self.until("seven songs") { if case .playlist(_, let e) = app.browser.content { e.count == 7 } else { false } }
         try await Self.until("the notice to leave") { app.notice == nil }
         try await draw(app, "playlist-own", big); try await draw(app, "playlist-own-small", CGSize(width: 1080, height: 700))
+        // The page with all of them: the person's own, then those of Apple Music.
+        app.perform(.showPlaylists)
+        #expect(app.browser.path == [.playlists] && app.page == .playlists)
+        try await draw(app, "playlists-both", big); try await draw(app, "playlists-both-small", CGSize(width: 1080, height: 700))
+        app.settings.choices.albumView = .list; try await draw(app, "playlists-both-list", big); app.settings.choices.albumView = .grid
         // Without any list, the page says how to begin.
         for list in app.browser.playlists { app.delete(list) }
         try await Self.until("no lists") { app.browser.playlists.isEmpty }
@@ -256,7 +261,8 @@ extension OneApp {
         app.open(.section(.artists)); try await draw(app, "artists", big)
         app.open(.section(.songs)); try await draw(app, "songs", big)
         app.open(.artist(album.artist)); try await draw(app, "artist", big)
-        app.perform(.showPlaylists); try await draw(app, "playlist", big)
+        app.perform(.showPlaylists); #expect(app.browser.place == .playlists); try await draw(app, "playlists", big)
+        if let first = app.browser.playlists.first { app.open(.playlist(first.id)); try await draw(app, "playlist", big) }
         for (command, name) in [(AppCommand.layoutReading, "reading"), (.layoutStage, "stage"), (.layoutParty, "party")] { app.perform(command); try await draw(app, name, big) }
         app.perform(.layoutReading); #expect(app.now.analysis != nil); #expect(app.now.line(at: 40) != nil)
         try await draw(app, "reading-small", small)

@@ -6,14 +6,20 @@ import Observation
     /// Where the arrow keys are. It has a ring.
     private(set) var cursor: Place?
     @ObservationIgnored private var places: [Place] = []
-    @ObservationIgnored private var columns = 1
+    /// Where each row begins. A group, such as the playlists of Apple Music, begins with a new one.
+    @ObservationIgnored private var rows: [Int] = []
     @ObservationIgnored private var open: (Place) -> Void = { _ in }
     /// What Return opened. On the way back the ring is there again, so that the arrow keys go on from it.
     @ObservationIgnored private var opened: Place?
 
     /// They came on the screen, in the order they are read, or the number beside each other changed.
-    func offer(_ new: [Place], columns: Int, open: @escaping (Place) -> Void) {
-        (self.columns, self.open) = (max(1, columns), open)
+    func offer(_ new: [Place], columns: Int, open: @escaping (Place) -> Void) { offer([new], columns: columns, open: open) }
+    func offer(_ groups: [[Place]], columns: Int, open: @escaping (Place) -> Void) {
+        let new = Array(groups.joined())
+        self.open = open
+        rows = []
+        var start = 0
+        for group in groups { rows += stride(from: start, to: start + group.count, by: max(1, columns)); start += group.count }
         guard new != places else { return }
         places = new
         // Another page begins without a ring. A list that only got longer keeps it.
@@ -22,7 +28,7 @@ import Observation
     }
     func withdraw(_ old: [Place]) {
         guard places == old else { return }
-        offer([], columns: 1) { _ in }
+        offer([[]] as [[Place]], columns: 1) { _ in }
     }
     func clear() { if cursor != nil { cursor = nil } }
 
@@ -34,12 +40,17 @@ import Observation
             self.cursor = step == .down ? places.first : places.last
             return true
         }
+        // From a full row to the end of a shorter one.
+        func beside(_ by: Int) -> Int {
+            let row = rows.lastIndex { $0 <= at } ?? 0, next = row + by
+            guard rows.indices.contains(next) else { return at }
+            return min(rows[next] + at - rows[row], (rows.indices.contains(next + 1) ? rows[next + 1] : places.count) - 1)
+        }
         let to = switch step {
         case .left: at - 1
         case .right: at + 1
-        case .up: at - columns
-        // From the last full row to the end of a shorter one.
-        case .down: at / columns < (places.count - 1) / columns ? min(at + columns, places.count - 1) : at
+        case .up: beside(-1)
+        case .down: beside(1)
         }
         if places.indices.contains(to) { self.cursor = places[to] }
         return true

@@ -88,9 +88,9 @@ import Shared
     @ObservationIgnored private var depths: [Spot: Double] = [:]
     func depth(at spot: Spot) -> Double { depths[spot] ?? 0 }
     func keep(_ depth: Double, at spot: Spot) { depths[spot] = depth > 1 ? depth : nil }
-    /// Sections and playlists are always kept. An album or an artist only for as long as the way back or forward leads there.
+    /// Sections and playlists, and the page with all of them, are always kept. An album or an artist only for as long as the way back or forward leads there.
     func forgetDepths(outside path: [Place]) {
-        depths = depths.filter { spot, _ in switch spot.place { case .section, .playlist: true; default: path.contains(spot.place) } }
+        depths = depths.filter { spot, _ in switch spot.place { case .section, .playlist, .playlists: true; default: path.contains(spot.place) } }
     }
 
     // MARK: What the library says about songs and albums

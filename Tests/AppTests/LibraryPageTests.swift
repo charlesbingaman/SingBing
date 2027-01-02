@@ -153,6 +153,67 @@ extension DragTests {
         }
     }
 
+    /// Playlists in the top bar and the word beside a playlist's name lead to the page with all of them.
+    @Test func playlistsHaveAPageOfTheirOwn() async throws {
+        let app = try await AppTests.app(), choices = app.settings.choices, songs = try await app.library.tracks(sort: .title)
+        var made: [Playlist] = []
+        for i in 0..<24 { made.append(try await app.library.createPlaylist(named: "Porch \(i + 10)", with: songs.dropFirst(i).prefix(i % 5 * 3).map(\.id))) }
+        try await AppTests.until("the lists") { app.browser.playlists.count >= 24 }
+        app.settings.choices.albumView = .grid
+        app.perform(.showLibrary)
+        let hand = Hand(app, CGSize(width: 1400, height: 800)), sort = app.browser.listSort
+        defer { hand.close(); app.browser.listSort = sort; app.settings.choices = choices; for one in made { app.delete(one) }; app.perform(.showLibrary); app.open(.section(.albums)) }
+        try await hand.settle(0.8)
+        app.perform(.showPlaylists); try await hand.settle(0.8)
+        #expect(app.page == .playlists && app.browser.path == [.playlists])
+        try hand.picture("playlists-page")
+        try await scroll(hand, to: 300)
+        app.open(.playlist(made[7].id)); try await hand.settle(0.8)
+        #expect(app.page == .playlists && app.browser.path == [.playlists, .playlist(made[7].id)])
+        try hand.picture("playlists-inside")
+        // The top bar, although Playlists is already chosen there.
+        try await hand.click(Self.tab); try await hand.settle(0.6)
+        #expect(app.browser.path == [.playlists])
+        try expect(hand, at: 300)
+        // The same place is no second step on the way back.
+        try await hand.click(Self.tab); try await hand.settle(0.4)
+        app.perform(.goBack); #expect(app.browser.place == .playlist(made[7].id))
+        app.browser.back(to: 0); try await hand.settle(0.8)
+        #expect(app.browser.place == .playlists && app.page == .playlists)
+        try expect(hand, at: 300)
+        // Another order begins at its top.
+        app.browser.listSort = .songs; try await hand.settle(0.8)
+        try expect(hand, at: 0)
+        let sorted = PlaylistsSort.songs.sorted(app.browser.playlists)
+        #expect(zip(sorted, sorted.dropFirst()).allSatisfy { $0.trackCount >= $1.trackCount })
+        _ = app.tiles.step(.down); #expect(app.tiles.cursor == .playlist(sorted[0].id))
+        try await hand.settle(0.3); try hand.picture("playlists-ring")
+        #expect(app.tiles.openCursor()); try await hand.settle(0.6)
+        // From inside a playlist that goes away, the page with the others is next.
+        let open = try #require(app.browser.openPlaylist)
+        let list = try #require(app.browser.playlists.first { $0.id == open })
+        app.leave(list.id); #expect(app.browser.path == [.playlists])
+        app.settings.choices.albumView = .list; try await hand.settle(0.8); try hand.picture("playlists-list")
+        // The library doesn't keep a playlist.
+        app.perform(.showLibrary); #expect(app.browser.path == [.section(.albums)])
+    }
+    /// The middle of Playlists in the top bar.
+    private static let tab = CGPoint(x: 226, y: 35)
+
+    /// What an older version kept, and the page to start with.
+    @Test func playlistsAfterARestart() async throws {
+        let app = try await AppTests.app(), id = PlaylistID()
+        var last = LastPlace(); (last.page, last.path) = (.playlists, [.playlist(id)])
+        func path(_ start: Page? = nil) -> [Place] { Browser(app.library, last: last, start: start).path }
+        #expect(path() == [.playlists, .playlist(id)], "It goes on in the one that was open")
+        #expect(path(.playlists) == [.playlists])
+        #expect(path(.library) == [.section(.albums)])
+        last.path = [.section(.songs)]
+        #expect(path() == [.playlists] && path(.library) == [.section(.songs)])
+        let old = Data(#"{"page":"library","path":[{"section":{"_0":"songs"}}],"sort":"title","isDescending":false,"albumSort":"artist"}"#.utf8)
+        #expect(try JSONDecoder().decode(LastPlace.self, from: old).listSort == nil, "An older file can still be read")
+    }
+
     @Test func favoritesAreAddedAndRemoved() async throws {
         let app = try await AppTests.app(), all = try await app.library.tracks(sort: .title), two = [all[30].id, all[31].id]
         app.perform(.showLibrary); app.open(.section(.favorites))

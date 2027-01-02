@@ -26,7 +26,8 @@ struct PlaylistOptions: View {
         Button { app.sort(list, by: list.sort, descending: !list.isDescending) } label: {
             Image(systemName: list.isDescending ? "arrow.down" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch)
         }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip("Turn the order around").accessibilityLabel("Turn the order around")
-        ActionButton(title: "New playlist", short: app.isNarrow ? "" : app.roomWidth < 1300 ? "New" : nil, symbol: "plus", help: "New playlist of your own songs") { app.perform(.newPlaylist) }
+        // Where there is little room, the way back to all playlists is worth more. The plus is in the side menu.
+        if !app.isNarrow { NewPlaylistButton() }
     }
 }
 
@@ -34,14 +35,6 @@ struct PlaylistOptions: View {
 struct NoPlaylists: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        Group {
-            // Until the lists were read, nobody knows whether there are any. If there are, the first one opens.
-            if app.browser.shown == nil || !app.browser.playlists.isEmpty { LoadingRows() } else { words }
-        }
-        // When the app opens on this page, the lists arrive a moment later.
-        .task(id: app.browser.playlists.first?.id) { if let first = app.browser.playlists.first { app.browser.replace(with: .playlist(first.id)) } }
-    }
-    private var words: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
             Text("No playlists yet").font(DS.Font.titleSmall).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
             Text("Make one from songs you own, or bring in your playlists from Apple Music to sort and play them here.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)

@@ -157,7 +157,7 @@ import UniformTypeIdentifiers
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
         pictures = CatalogPictures(lookups)
         let last = storage.load(LastPlace.self, LastPlace.file) ?? LastPlace()
-        browser = Browser(library, origin: settings.choices.origin, last: last, page: settings.choices.start ?? last.page)
+        browser = Browser(library, origin: settings.choices.origin, last: last, start: settings.choices.start)
         levels = Levels(player)
         coverBook = CoverBook(storage)
         filler = InfoFiller(library: library, lookups: lookups, apple: { [coverBook] track in
@@ -292,7 +292,7 @@ import UniformTypeIdentifiers
     }
 
     private var lastPlace: LastPlace {
-        LastPlace(page: page, path: browser.path, sort: browser.sort, isDescending: browser.isDescending, albumSort: browser.albumSort, wordsTab: wordsTab)
+        LastPlace(page: page, path: browser.path, sort: browser.sort, isDescending: browser.isDescending, albumSort: browser.albumSort, listSort: browser.listSort, wordsTab: wordsTab)
     }
     @ObservationIgnored private var savedPlace: LastPlace?
     private func savePlace() {
@@ -843,7 +843,7 @@ import UniformTypeIdentifiers
     func open(_ place: Place) {
         func go() {
             browser.move {
-                page = if case .playlist = place { .playlists } else { .library }
+                page = place.isList ? .playlists : .library
                 browser.open(place)
             }
             visualizerIsFull = false

@@ -39,7 +39,7 @@ public enum Manual {
             "Begin with > to see only commands. An empty field shows what is useful at the moment.",
         ], commands: [.commandSearch]),
         Topic(id: "pages", title: "Pages", paragraphs: [
-            "Library holds your albums, artists, songs, genres and composers. Playlists holds your lists. Now Playing shows the song with its cover, lyrics, facts and queue. The tabs are at the top left, and you can also tap the small cover in the control strip to open Now Playing.",
+            "Library holds your albums, artists, songs, genres and composers. Playlists shows all your lists, and opens one when you click it. Now Playing shows the song with its cover, lyrics, facts and queue. The tabs are at the top left, and you can also tap the small cover in the control strip to open Now Playing.",
             "From the playing song you can jump to its album or its artist. Back returns to where you were, also with the side buttons of a mouse.",
         ], commands: [.showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .goToAlbum, .goToArtist]),
         Topic(id: "origin", title: "Local files and Apple Music", paragraphs: [
@@ -66,6 +66,7 @@ public enum Manual {
         ], commands: [.stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff]),
         Topic(id: "lists", title: "Playlists and favorites", paragraphs: [
             "Make as many playlists as you like from songs you own. Use the plus button in the side menu, choose Add to Playlist on a song, or drag songs onto a playlist or onto the word Playlists. They live in SingBing and don't touch your music files. Apple Music downloads can't be in them, but they can go in the queue.",
+            "Playlists at the top always leads to the page with all of them. From inside one, the word Playlists beside its name leads there too. That page can be sorted by name, last change, age, number of songs or length.",
             "Every playlist can be sorted by name, artist, album, date added, release year or length, and SingBing remembers it. Its own order stays as it was: choose Playlist order to see it again, and to drag songs to another place. Playing a playlist queues it in the order you see.",
             "Mark songs you love as favorites to find them again quickly.",
         ], commands: [.newPlaylist, .addToPlaylist, .favorite]),

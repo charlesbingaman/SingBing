@@ -211,6 +211,12 @@ extension AppTests {
         #expect(tiles.cursor == places[7], "On the way back the ring is where Return was pressed")
         tiles.withdraw(places); tiles.offer(places, columns: 3) { _ in }
         #expect(tiles.cursor == nil, "Only once")
+        // A second group begins with a new row: 0 1 2, 3, then 4 5 6, 7.
+        tiles.offer([Array(places[..<4]), Array(places[4...])], columns: 3) { _ in }
+        _ = tiles.step(.down); _ = tiles.step(.right); _ = tiles.step(.down); #expect(tiles.cursor == places[3])
+        _ = tiles.step(.down); #expect(tiles.cursor == places[4])
+        _ = tiles.step(.right); _ = tiles.step(.right); _ = tiles.step(.up); #expect(tiles.cursor == places[3])
+        _ = tiles.step(.up); #expect(tiles.cursor == places[0])
     }
 
     @Test func whatWasUndoneIsSaidInASentence() {

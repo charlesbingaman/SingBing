@@ -183,6 +183,8 @@ struct LastPlace: Codable, Equatable {
     var sort = TrackSort.title
     var isDescending = false
     var albumSort = AlbumSort.artist
+    /// Nil in what an older version kept.
+    var listSort: PlaylistsSort?
     /// The open tab beside the cover in Now Playing. Nil lets the song decide.
     var wordsTab: String?
     static let file = "place"

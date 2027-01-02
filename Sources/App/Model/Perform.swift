@@ -85,7 +85,8 @@ extension AppModel {
         case .redoQueue: if !textEditing(Selector(("redo:"))) { if equalizerIsOpen { equalizer.redo() } else { redo() } }
         case .clearUpNext: change { $0.clear(.upNext, position: $1) }
         case .showLibrary: show(.library)
-        case .showPlaylists: show(.playlists)
+        // Always all of them, also from inside one.
+        case .showPlaylists: browser.move { show(.playlists); browser.open(.playlists) }
         case .showNowPlaying: show(.nowPlaying)
         case .goBack: if songView != nil { leaveSongView() } else { goBack() }
         case .goForward: goForward()
@@ -249,11 +250,10 @@ extension AppModel {
         settings.choices.origin = origin
         if page != .library { show(.library) }
     }
-    /// Playlists show the first list, and the library leaves a playlist that is open.
+    /// Playlists show all of them, and the library leaves the playlists.
     func enter(_ new: Page) {
-        let isList = if case .playlist = browser.place { true } else { false }
-        if new == .playlists, !isList, let first = browser.playlists.first { browser.open(.playlist(first.id)) }
-        if new == .library, isList { browser.open(.section(.albums)) }
+        if new == .playlists, !browser.place.isList { browser.open(.playlists) }
+        if new == .library, browser.place.isList { browser.open(.section(.albums)) }
     }
     private func use(_ layout: CardLayout) { withAnimation(DS.Motion.calm()) { settings.choices.layout = layout; page = .nowPlaying } }
     func dock(_ edge: Edge) { withAnimation(DS.Motion.calm()) { if isFullScreen { settings.choices.fullScreenEdge = edge } else { settings.choices.edge = edge } } }
@@ -339,7 +339,7 @@ extension AppModel {
         case .playlist(let id):
             guard let entries = try? await library.entries(of: id), let list = (try? await library.playlist(id)) ?? nil else { return nil }
             return (entries.map(\.track), QueueSource(kind: .playlist, name: list.name, key: id.value.uuidString))
-        case .section, .apple: return nil
+        case .section, .apple, .playlists: return nil
         }
     }
 

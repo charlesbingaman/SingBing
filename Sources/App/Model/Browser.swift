@@ -19,9 +19,13 @@ enum LibrarySection: String, Codable, CaseIterable, Hashable {
 /// A place in the library. The way back is a list of them.
 enum Place: Hashable, Codable {
     case section(LibrarySection), album(AlbumID), artist(String), genre(String), composer(String), playlist(PlaylistID)
+    /// The page with all playlists. Each of them lies under it.
+    case playlists
     /// In Apple's catalog, and not in the library.
     case apple(ApplePlace)
     var isApple: Bool { if case .apple = self { true } else { false } }
+    /// It belongs to the page called Playlists, and not to the library.
+    var isList: Bool { switch self { case .playlist, .playlists: true; default: false } }
 }
 
 enum BrowserContent: Equatable {
@@ -33,6 +37,8 @@ enum BrowserContent: Equatable {
     case group(title: String, kind: LibrarySection, albums: [Album], songs: [Track])
     case album(Album, [Track], more: [Album], moreTitle: String)
     case playlist(Playlist, [PlaylistEntry])
+    /// The page takes them from `Browser.playlists`.
+    case playlists
     /// The page asks Apple itself.
     case apple(ApplePlace)
 }
@@ -59,15 +65,25 @@ struct Stand: Equatable { var page: Page; var path: [Place] }
     var origin: TrackOrigin { didSet { if origin != oldValue { selection = []; reload() } } }
     var albumSort: AlbumSort { didSet { if albumSort != oldValue { reload() } } }
 
+    /// Of the page with all playlists, which sorts them itself.
+    var listSort: PlaylistsSort
+
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loader: Task<Void, Never>?
-    init(_ library: Library, origin: TrackOrigin = .all, last: LastPlace = LastPlace(), page: Page = .library) {
+    init(_ library: Library, origin: TrackOrigin = .all, last: LastPlace = LastPlace(), start: Page? = nil) {
         (self.library, self.origin) = (library, origin)
-        let path = last.path.isEmpty ? [.section(.albums)] : last.path
+        let page = start ?? last.page
+        var path = last.path.isEmpty ? [.section(.albums)] : last.path
+        // Once a playlist had nothing above it.
+        if case .playlist = path[0] { path.insert(.playlists, at: 0) }
+        // Somebody who starts with Playlists sees all of them. Otherwise it goes on in the one that was open.
+        if page == .playlists, start != nil || path.last?.isList != true { path = [.playlists] }
+        if page == .library, path.last?.isList == true { path = [.section(.albums)] }
         stand = Stand(page: page, path: path)
         // After a restart Back still leads out of what was open.
-        behind = (1..<path.count).map { Stand(page: .library, path: Array(path.prefix($0))) }
+        behind = (1..<path.count).map { Stand(page: path[$0 - 1].isList ? .playlists : .library, path: Array(path.prefix($0))) }
         (sort, isDescending, albumSort) = (last.sort, last.isDescending, last.albumSort)
+        listSort = last.listSort ?? .name
     }
 
     var place: Place { path.last ?? .section(.albums) }
@@ -76,20 +92,28 @@ struct Stand: Equatable { var page: Page; var path: [Place] }
 
     func open(_ new: Place) {
         guard new != place else { return }
-        let isTop = switch new { case .section, .playlist: true; default: false }
-        move { stand.path = isTop ? [new] : path + [new] }
+        move { stand.path = Self.way(to: new) ?? path + [new] }
+    }
+    /// From the top, for what always lies at the same place. Nil for what is opened from anywhere.
+    private static func way(to new: Place) -> [Place]? {
+        switch new { case .section, .playlists: [new]; case .playlist: [.playlists, new]; default: nil }
     }
     /// The app opens it by itself, in place of what was there, so Back doesn't lead there again.
     func replace(with new: Place) {
         guard new != place else { return }
         isMoving = true
         defer { isMoving = false }
-        stand.path = [new]
+        stand.path = Self.way(to: new) ?? [new]
         arrive()
     }
     func back() { if let last = behind.popLast() { ahead.append(stand); go(last) } }
     func forward() { if let next = ahead.popLast() { behind.append(stand); go(next) } }
-    func back(to index: Int) { move { stand.path = Array(path.prefix(index + 1)) } }
+    func back(to index: Int) {
+        move {
+            stand.path = Array(path.prefix(index + 1))
+            stand.page = place.isList ? .playlists : .library
+        }
+    }
     /// A playlist that is gone is no longer on the way.
     func forget(_ place: Place) {
         behind.removeAll { $0.path.contains(place) }
@@ -130,7 +154,7 @@ struct Stand: Equatable { var page: Page; var path: [Place] }
     private static func exists(_ place: Place, _ library: Library) async -> Bool {
         func has(_ filter: TrackFilter) async -> Bool { ((try? await library.tracks(filter, limit: 1)) ?? []).isEmpty == false }
         return switch place {
-        case .section, .apple: true
+        case .section, .apple, .playlists: true
         case .album(let id): await has(TrackFilter(album: id))
         case .artist(let name): await has(TrackFilter(artist: name))
         case .genre(let name): await has(TrackFilter(genre: name))
@@ -192,6 +216,7 @@ struct Stand: Equatable { var page: Page; var path: [Place] }
         case .playlist(let id):
             guard let list = try await library.playlist(id) else { return .empty }
             return .playlist(list, try await library.entries(of: id))
+        case .playlists: return .playlists
         case .apple(let place): return .apple(place)
         }
     }

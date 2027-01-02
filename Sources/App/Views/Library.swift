@@ -16,7 +16,7 @@ struct LibraryPage: View {
                 // Beside the customization menu in the smallest window there is no room for it.
                 if space.size.width > 520 { SideMenu().frame(width: isNarrow ? 196 : DS.Size.rail).focusSection() }
                 VStack(alignment: .leading, spacing: DS.Space.n) {
-                    if app.page == .playlists, app.browser.openPlaylist == nil { NoPlaylists() } else { Crumbs(); ContentView() }
+                    Crumbs(); ContentView()
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 // A lifted cover and its ring reach a little beyond the list.
@@ -51,13 +51,13 @@ private struct SideMenu: View {
                 if app.index.protected > 0 || app.settings.choices.origin != .all { OriginBar().padding(.bottom, 10) }
                 ForEach(LibrarySection.main, id: \.self) { item($0.title, .section($0)) }
                 HStack {
-                    Text("Playlists").labelStyle()
-                    Spacer()
+                    let isOpen = app.browser.place == .playlists
+                    Button { app.open(.playlists) } label: { Text("Playlists").labelStyle().padding(.leading, 14).frame(maxWidth: .infinity, minHeight: DS.Size.touch, alignment: .leading) }
+                        .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isOpen)).tip("All playlists").accessibilityLabel("All playlists").accessibilityAddTraits(isOpen ? .isSelected : [])
                     Button { app.perform(.newPlaylist) } label: { Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch) }
-                        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).padding(.vertical, -DS.Space.xs).tip("New playlist", shortcut: app.key(of: .newPlaylist)?.symbol).accessibilityLabel("New playlist")
+                        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip("New playlist", shortcut: app.key(of: .newPlaylist)?.symbol).accessibilityLabel("New playlist")
                         .popMenu(isRow: false, light: .circle) { PopItem("New Playlist…") { app.perform(.newPlaylist) }; PopItem("Import Playlists…") { app.perform(.importPlaylists) } }
                 }
-                .padding(.leading, 14)
                 .background(RoundedRectangle(DS.Radius.row).fill(isNewTarget ? DS.Ink.fillStrong : .clear))
                 .takesSongs($isNewTarget) { songs in app.startPlaylist(with: songs.map(\.id)) }
                 .padding(.top, 12)
@@ -79,27 +79,12 @@ private struct SideMenu: View {
         .animation(DS.Motion.calm(), value: app.reading == nil).glassPanel()
     }
     private func playlist(_ list: Playlist) -> some View {
-        func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: .playlist(list.id)) { use(songs, source) } } }
-        return item(list.name, .playlist(list.id), isTarget: target == list.id)
-            .popMenu(isRow: true) {
-                PopItem("Play") { with { app.play($0, from: $1) } }
-                PopItem("Add to Up Next") { with { songs, _ in app.playNext(songs) } }
-                PopItem("Add to Queue") { with { songs, _ in app.playLast(songs) } }
-                PopItem.divider
-                if list.isAppleMusic {
-                    PopItem("New Playlist from My Songs in It…") { with { songs, _ in app.startPlaylist(with: songs.map(\.id)) } }
-                    PopItem("Import Playlists…") { app.perform(.importPlaylists) }
-                    PopItem("Remove from SingBing", isDestructive: true) { app.delete(list) }
-                } else {
-                    PopItem("Rename…") { app.show(.rename(list)) }
-                    PopItem("Delete Playlist", isDestructive: true) { app.delete(list) }
-                }
-            }
+        item(list.name, .playlist(list.id), isTarget: target == list.id)
+            .popMenu(isRow: true) { app.menu(of: list) }
             .takesSongs(Binding { target == list.id } set: { target = $0 ? list.id : target == list.id ? nil : target }, accepts: !list.isAppleMusic) { songs in app.add(songs.map(\.id), to: list) }
     }
     private func item(_ title: String, _ place: Place, _ count: Int? = nil, isTarget: Bool = false) -> some View {
-        // The Playlists page without a playlist shows no place of the library.
-        let isOpen = app.browser.path.first == place && !app.browser.place.isApple && !(app.page == .playlists && app.browser.openPlaylist == nil)
+        let isOpen = app.browser.path.contains(place) && !app.browser.place.isApple
         return Button { app.open(place) } label: {
             HStack {
                 Text(title).font(DS.Font.row).lineLimit(1)
@@ -127,9 +112,9 @@ private struct OriginBar: View {
 }
 
 extension AppModel {
-    /// Before a playlist goes away, another one takes its place on the page.
+    /// Before a playlist goes away, the page with all of them takes its place.
     func leave(_ list: PlaylistID) {
-        if browser.place == .playlist(list) { browser.replace(with: browser.playlists.first { $0.id != list }.map { .playlist($0.id) } ?? .section(.albums)) }
+        if browser.place == .playlist(list) { browser.replace(with: .playlists) }
         browser.forget(.playlist(list))
     }
     func delete(_ list: Playlist) {
@@ -152,11 +137,13 @@ private struct Crumbs: View {
             let start = browser.place.isApple ? (browser.path.lastIndex { !$0.isApple } ?? -1) + 1 : 0
             if browser.place.isApple { Text("Apple Music").font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(1) }
             ForEach(Array(browser.path.enumerated().dropFirst(start)), id: \.offset) { i, place in
-                if i > 0 { Text("›").foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true) }
+                if i > 0, !hidesName(place) { Text("›").foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true) }
                 let isLast = i == browser.path.count - 1
                 // Where one is already leads nowhere, so it is a heading and no button.
                 if isLast { if !hidesName(place) { Text(name(place)).font(DS.Font.row).foregroundStyle(DS.Ink.primary).lineLimit(1).frame(minHeight: DS.Size.touch).accessibilityAddTraits(.isHeader) } } else {
                     Button { browser.back(to: i) } label: { Text(name(place)).font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link))
+                        // A long name beside it gets shorter first.
+                        .layoutPriority(place == .playlists ? 1 : 0).tip(place == .playlists ? "All playlists" : "")
                 }
             }
             Spacer()
@@ -184,6 +171,7 @@ private struct Crumbs: View {
             }
             SegmentBar(options: [(AlbumView.grid, "Grid"), (.list, "List")], selected: app.settings.choices.albumView, isGlass: false, isSmall: true) { app.settings.choices.albumView = $0 }
         case .playlist(let list, _): PlaylistOptions(list: list)
+        case .playlists: PlaylistsOptions()
         default: EmptyView()
         }
     }
@@ -198,6 +186,7 @@ private struct Crumbs: View {
             let title: String? = if case .album(let album, _, _, _) = app.browser.content, album.id == id { album.title } else { app.picks.titles[id] }
             return title.map { $0.isEmpty ? "No album" : $0 } ?? (app.browser.shown == place ? "Album" : "…")
         case .playlist(let id): return app.browser.playlists.first { $0.id == id }?.name ?? "Playlist"
+        case .playlists: return Page.playlists.title
         case .apple(let place): return place.name
         }
     }
@@ -206,6 +195,14 @@ private struct Crumbs: View {
 private struct ContentView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
+        // Two of them for the moment in which one goes and the other comes.
+        ZStack(alignment: .topLeading) {
+            page.id(app.browser.shown).transition(.opacity)
+        }
+        .animation(app.browser.shown?.isList == true ? DS.Motion.swap : nil, value: app.browser.shown)
+    }
+    /// Each place is a page of its own, which begins at its top or where it was left.
+    private var page: some View {
         Group {
             if app.browser.shown == nil { LoadingRows() } else {
                 switch app.browser.content {
@@ -216,12 +213,11 @@ private struct ContentView: View {
                 case .group(let title, let kind, let albums, let songs): if songs.isEmpty { Blank() } else { Group_(title: title, kind: kind, albums: albums, songs: songs) }
                 case .album(let album, let songs, let more, let moreTitle): AlbumPage(album: album, songs: songs, more: more, moreTitle: moreTitle)
                 case .playlist(let list, let entries): PlaylistPage(list: list, entries: entries)
+                case .playlists: PlaylistsPage()
                 case .apple(let place): ApplePageView(place: place)
                 }
             }
         }
-        // Each place is a page of its own, which begins at its top or where it was left.
-        .id(app.browser.shown)
     }
 }
 
@@ -367,6 +363,8 @@ private struct PlaceKeeper: ViewModifier {
         var place: Place?
         /// Where it still has to go.
         var wanted: Double?
+        /// Another order came, and nobody has scrolled in it yet.
+        var beginsAtTop = false
         let finder = ScrollFinder()
     }
     func body(content: Content) -> some View {
@@ -376,7 +374,7 @@ private struct PlaceKeeper: ViewModifier {
                 if let place = way.place, way.wanted == nil { app.picks.keep(now, at: .init(place: place, order: order)) }
             }
             // Whoever scrolls is not pulled back.
-            .onScrollPhaseChange { _, phase in if phase == .interacting || phase == .tracking { way.wanted = nil } }
+            .onScrollPhaseChange { _, phase in if phase == .interacting || phase == .tracking { (way.wanted, way.beginsAtTop) = (nil, false) } }
             .opacity(isGoing ? 0 : 1)
             .onAppear {
                 way.place = app.browser.shown
@@ -384,7 +382,7 @@ private struct PlaceKeeper: ViewModifier {
                 aim(order)
                 isGoing = way.wanted != nil
             }
-            .onChange(of: order) { _, new in aim(new); if way.wanted == nil { way.finder.scroll(to: 0) } }
+            .onChange(of: order) { _, new in aim(new); way.beginsAtTop = way.wanted == nil; if way.beginsAtTop { way.finder.scroll(to: 0) } }
             .task(id: order) {
                 // A long list knows its height only once some of its rows are made, so this takes a few frames.
                 for _ in 0..<12 {
@@ -394,6 +392,12 @@ private struct PlaceKeeper: ViewModifier {
                 }
                 way.wanted = nil
                 if isGoing { isGoing = false }
+                // While its tiles change places, a grid can move a little by itself.
+                for _ in 0..<6 where way.beginsAtTop {
+                    guard (try? await Task.sleep(for: .milliseconds(16))) != nil else { return }
+                    if way.beginsAtTop { way.finder.scroll(to: 0) }
+                }
+                way.beginsAtTop = false
             }
     }
     private func aim(_ order: String) {
@@ -439,8 +443,8 @@ let rowInset = 8.0
 /// Room around a list for what grows under the pointer or wears a ring, without moving anything.
 private enum Lift { static let room = 8.0 }
 extension View {
-    fileprivate func insideRoom() -> some View { padding([.horizontal, .top], Lift.room) }
-    fileprivate func withRoom() -> some View { padding([.horizontal, .top], -Lift.room) }
+    func insideRoom() -> some View { padding([.horizontal, .top], Lift.room) }
+    func withRoom() -> some View { padding([.horizontal, .top], -Lift.room) }
 }
 
 // MARK: Tiles
@@ -469,7 +473,7 @@ private struct Albums: View {
     }
 }
 
-private struct AlbumGrid: View {
+struct AlbumGrid: View {
     static let gap = 20.0
     let all: [Album]
     @Environment(AppModel.self) private var app
@@ -785,9 +789,11 @@ extension View {
     func followsPicks() -> some View { modifier(PickFollower()) }
     /// Lets the arrow keys walk among covers or names, and scrolls along.
     /// - Parameter least: the smallest width of one, if there are several beside each other.
-    fileprivate func walks<One: Identifiable & Equatable>(_ all: [One], least: Double?, gap: Double, place: @escaping (One) -> Place) -> some View { modifier(Walking(all: all, least: least, gap: gap, place: place)) }
+    func walks<One: Identifiable & Equatable>(_ all: [One], least: Double?, gap: Double, place: @escaping (One) -> Place) -> some View { walks([all], least: least, gap: gap, place: place) }
+    /// Groups below each other, each with rows of its own.
+    func walks<One: Identifiable & Equatable>(_ all: [[One]], least: Double?, gap: Double, place: @escaping (One) -> Place) -> some View { modifier(Walking(all: all, least: least, gap: gap, place: place)) }
     /// The ring of the row that the arrow keys are on.
-    fileprivate func ringed(_ isOn: Bool) -> some View { overlay { if isOn { RoundedRectangle(DS.Radius.row).stroke(.white, lineWidth: 2).padding(-1).allowsHitTesting(false) } } }
+    func ringed(_ isOn: Bool) -> some View { overlay { if isOn { RoundedRectangle(DS.Radius.row).stroke(.white, lineWidth: 2).padding(-1).allowsHitTesting(false) } } }
 }
 private struct Picking: ViewModifier {
     let songs: [Track]
@@ -802,7 +808,7 @@ private struct Picking: ViewModifier {
     }
 }
 private struct Walking<One: Identifiable & Equatable>: ViewModifier {
-    let all: [One], least: Double?, gap: Double
+    let all: [[One]], least: Double?, gap: Double
     let place: (One) -> Place
     @Environment(AppModel.self) private var app
     @State private var width = 0.0
@@ -811,13 +817,13 @@ private struct Walking<One: Identifiable & Equatable>: ViewModifier {
         let columns = least.map { max(1, Int((width - 2 * Lift.room + gap) / ($0 + gap))) } ?? 1
         ScrollViewReader { reader in
             content
-                .onChange(of: app.tiles.cursor) { _, cursor in if let cursor, let one = all.first(where: { place($0) == cursor }) { reader.scrollTo(one.id) } }
+                .onChange(of: app.tiles.cursor) { _, cursor in if let cursor, let one = all.joined().first(where: { place($0) == cursor }) { reader.scrollTo(one.id) } }
         }
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
-        .onAppear { offer(all, columns) }.onDisappear { app.tiles.withdraw(all.map(place)) }
+        .onAppear { offer(all, columns) }.onDisappear { app.tiles.withdraw(all.joined().map(place)) }
         .onChange(of: all) { _, new in offer(new, columns) }.onChange(of: columns) { _, new in offer(all, new) }
     }
-    private func offer(_ all: [One], _ columns: Int) { app.tiles.offer(all.map(place), columns: columns) { [app] in app.open($0) } }
+    private func offer(_ all: [[One]], _ columns: Int) { app.tiles.offer(all.map { $0.map(place) }, columns: columns) { [app] in app.open($0) } }
 }
 private struct PickFollower: ViewModifier {
     @Environment(AppModel.self) private var app
