@@ -17,12 +17,21 @@ import SongInfo
     private(set) var credits: [Credit] = []
     private(set) var aboutAlbum: Article?
     private(set) var aboutArtist: Article?
+    /// At least the song itself.
     private(set) var album: [Track] = []
+    /// Whether the library has the song's album and its artist. An Apple Music song without a file may have neither.
+    private(set) var albumIsHere = false
+    private(set) var artistIsHere = false
     private(set) var isFavorite = false
     private(set) var isLooking = false
+    /// The lookups go one after the other, and the words come first.
+    private(set) var isLookingForLyrics = false
+    /// The service for lyrics couldn't be reached, which isn't the same as a song without words.
+    private(set) var lyricsAreOutOfReach = false
     private(set) var scheme: Scheme
 
-    @ObservationIgnored private unowned let app: AppModel
+    /// They hold each other, and that's fine: there is one app for as long as it runs, and a lookup may still be on its way at the end.
+    @ObservationIgnored private let app: AppModel
     @ObservationIgnored private var loader: Task<Void, Never>?
 
     init(_ app: AppModel) {
@@ -36,6 +45,9 @@ import SongInfo
         track = new
         loader?.cancel()
         if !isSame { (analysis, lyrics, credits, aboutAlbum, aboutArtist, isUnmeasurable, isFavorite) = (nil, nil, [], nil, nil, false, false) }
+        // A file always has both. For a song without one they are looked up below.
+        if !isSame || new?.isStream != true { (albumIsHere, artistIsHere) = (new.map { !$0.isStream && !$0.album.isEmpty } ?? false, new.map { !$0.isStream && !$0.shownAlbumArtist.isEmpty } ?? false) }
+        if !isSame { (isLookingForLyrics, lyricsAreOutOfReach) = (new != nil, false) }
         guard let new else { album = []; return }
         loader = Task { await load(new) }
     }
@@ -43,20 +55,26 @@ import SongInfo
     private func load(_ track: Track) async {
         let library = app.library, lookups = app.lookups
         await readAnalysis()
-        album = track.album.isEmpty ? [track] : (try? await library.tracks(TrackFilter(album: track.albumID), sort: .album)) ?? [track]
+        let found = track.album.isEmpty ? [] : (try? await library.tracks(TrackFilter(album: track.albumID), sort: .album)) ?? []
+        let looksForArtist = track.isStream && !track.shownAlbumArtist.isEmpty
+        let knowsArtist = looksForArtist ? ((try? await library.tracks(TrackFilter(artist: track.shownAlbumArtist), limit: 1)) ?? []).isEmpty == false : false
         guard !Task.isCancelled else { return }
+        album = found.isEmpty ? [track] : found
+        if track.isStream { (albumIsHere, artistIsHere) = (!found.isEmpty, knowsArtist) }
         await compose()
         if app.isDemo { (lyrics, credits, aboutAlbum, aboutArtist) = Demo.words(for: track) }
         isFavorite = (try? await library.details(of: track.id))??.isFavorite ?? false
         let own = (try? await library.lyrics(for: track.id)) ?? nil
         guard !Task.isCancelled else { return }
         if own != nil { lyrics = own }
-        guard !app.isDemo else { return }
+        guard !app.isDemo else { isLookingForLyrics = false; return }
         isLooking = true
         defer { if !Task.isCancelled { isLooking = false } }
         // Words with times are better than words without, so plain ones from the file don't end the search.
         if own?.isSynced != true, let found = await lookups.lyrics(for: track), !Task.isCancelled, own == nil || found.isSynced { lyrics = found }
+        let isOut = await lookups.rest(of: [.lrclib]) != nil
         guard !Task.isCancelled else { return }
+        (isLookingForLyrics, lyricsAreOutOfReach) = (false, isOut)
         let credits = await lookups.credits(for: track)
         guard !Task.isCancelled else { return }
         self.credits = credits
@@ -93,8 +111,17 @@ import SongInfo
 
     func toggleFavorite() {
         guard let track else { return }
-        isFavorite.toggle()
-        Task { [isFavorite, library = app.library] in try? await library.setFavorite([track.id], isFavorite) }
+        let new = !isFavorite
+        isFavorite = new
+        Task {
+            do {
+                try await app.library.setFavorite([track.id], new)
+                app.say("\(track.title) \(new ? "is in" : "left") Favorites")
+            } catch {
+                if self.track?.id == track.id { isFavorite = !new }
+                app.say("The favorite couldn't be saved.", isProblem: true)
+            }
+        }
     }
 
     /// The line being sung, for lyrics that have times.

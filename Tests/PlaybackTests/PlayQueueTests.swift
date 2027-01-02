@@ -25,6 +25,24 @@ func album(_ letter: String, _ count: Int) -> [Track] { (1...count).map { song(l
     }
     func now(_ queue: PlayQueue, _ extra: [Track] = []) -> String { names([queue.current].compactMap { $0 }, extra).first ?? "-" }
 
+    @Test func changesAreCountedAndStopsAreFound() {
+        var queue = PlayQueue(seed: 1)
+        queue.play(a, from: source, startingAt: 0, shuffle: .off)
+        #expect(queue.edits == 1 && queue.stopItem == nil)
+        queue.move(Set(queue.rest.prefix(2).map(\.id)), to: .rest, before: nil)
+        #expect(queue.edits == 2 && queue.undoable == .move && queue.undoableCount == 2)
+        queue.setShuffle(.off)
+        #expect(queue.edits == 2)
+        let later = queue.rest[1].id
+        queue.stop(after: later); #expect(queue.stopItem == later)
+        queue.stopAfterAlbum(); #expect(queue.stopItem == queue.rest.last?.id)
+        // Shuffle and a new start are one step for undo.
+        queue.play(b, from: source, startingAt: 0, shuffle: .songs)
+        #expect(queue.edits == 3 && queue.shuffle == .songs)
+        queue.undo()
+        #expect(queue.shuffle == .off && queue.edits == 3)
+    }
+
     @Test func songInAlbumQueuesTheRest() {
         var queue = PlayQueue(seed: 1)
         queue.play(a, from: source, startingAt: 2)

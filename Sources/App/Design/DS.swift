@@ -1,3 +1,4 @@
+import AppKit
 import LivingColor
 import SwiftUI
 
@@ -29,6 +30,7 @@ enum DS {
         static let body = SwiftUI.Font.system(size: 17, weight: .medium)
         static let strong = SwiftUI.Font.system(size: 16, weight: .semibold)
         static let small = SwiftUI.Font.system(size: 14.5, weight: .medium)
+        static let caption = SwiftUI.Font.system(size: 12.5, weight: .medium)
         static let label = SwiftUI.Font.system(size: 13, weight: .semibold, design: .monospaced)
         static let tiny = SwiftUI.Font.system(size: 10, weight: .bold, design: .monospaced)
         static let number = SwiftUI.Font.system(size: 14.5, weight: .medium, design: .monospaced)
@@ -39,18 +41,30 @@ enum DS {
         static let search = SwiftUI.Font.system(size: 26, weight: .regular)
     }
     enum Ink {
-        static let primary = Color.white, secondary = Color.white.opacity(0.82), tertiary = Color.white.opacity(0.62), off = Color.white.opacity(0.38)
-        static let line = Color.white.opacity(0.14), edge = Color.white.opacity(0.22)
+        /// The second number is for Increase Contrast. The Mac asks for it again when that is switched.
+        private static func white(_ part: Double, _ strong: Double) -> Color { shade(NSColor(white: 1, alpha: part), NSColor(white: 1, alpha: strong)) }
+        /// The Mac makes a high contrast appearance only while that is switched on, so tests say it here.
+        nonisolated(unsafe) static var strongForTests = false
+        private static func shade(_ normal: NSColor, _ strong: NSColor) -> Color {
+            Color(nsColor: NSColor(name: nil) { look in
+                let isStrong = look.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]).map { $0 == .accessibilityHighContrastAqua || $0 == .accessibilityHighContrastDarkAqua } ?? false
+                return isStrong || strongForTests ? strong : normal
+            })
+        }
+        static let primary = Color.white, secondary = white(0.82, 1), tertiary = white(0.62, 0.9), off = white(0.38, 0.6)
+        static let line = white(0.14, 0.5), edge = white(0.22, 0.75)
         /// What a control wears at rest. How it answers the pointer is in `Light`.
         static let fill = Color.white.opacity(0.14), fillFaint = Color.white.opacity(0.07), fillStrong = Color.white.opacity(0.22)
         /// The opaque ground of what is being dragged: #1E2026 with 8% white over it.
         static let lifted = Color(.sRGB, red: 48 / 255, green: 50 / 255, blue: 55 / 255)
         /// Selected text, a tooltip's ground, and a scroll bar at rest and under the pointer.
         static let selection = Color.white.opacity(0.28), tip = Color.black.opacity(0.88), bar = Color.white.opacity(0.3), barLit = Color.white.opacity(0.45)
-        static let lampOff = Color.white.opacity(0.2), waveRest = Color.white.opacity(0.3)
-        static let scrim = Color(.sRGB, red: 10 / 255, green: 12 / 255, blue: 18 / 255, opacity: 0.55)
+        static let lampOff = white(0.2, 0.45), waveRest = white(0.3, 0.55), waveLit = white(0.48, 0.75)
+        static let scrim = shade(NSColor(srgbRed: 10 / 255, green: 12 / 255, blue: 18 / 255, alpha: 0.55), NSColor(srgbRed: 10 / 255, green: 12 / 255, blue: 18 / 255, alpha: 0.85))
+        /// Over the window while a panel is open.
+        static let veil = Color.black.opacity(0.45)
         static let stripTop = Color(.sRGB, red: 0x19 / 255, green: 0x1A / 255, blue: 0x1F / 255), stripBottom = Color(.sRGB, red: 0x0B / 255, green: 0x0C / 255, blue: 0x0F / 255)
-        static let stripEdge = Color.white.opacity(0.13), solid = Color(.sRGB, red: 0x14 / 255, green: 0x16 / 255, blue: 0x1C / 255)
+        static let stripEdge = white(0.13, 0.7), solid = Color(.sRGB, red: 0x14 / 255, green: 0x16 / 255, blue: 0x1C / 255)
         static let ridge = Color(.sRGB, red: 0x4A / 255, green: 0x4C / 255, blue: 0x55 / 255), groove = Color(.sRGB, red: 0x17 / 255, green: 0x18 / 255, blue: 0x1C / 255)
         static let warn = Color(.sRGB, red: 1, green: 0xB0 / 255, blue: 0x20 / 255), error = Color(.sRGB, red: 1, green: 0x6B / 255, blue: 0x6B / 255)
     }
@@ -78,12 +92,18 @@ enum DS {
         /// Seconds that the pointer rests before a tooltip or a submenu, and that a scroll bar stays.
         static let tipWait = 0.6, submenuWait = 0.15, barStay = 0.8
         static let move = Animation.spring(response: 0.35, dampingFraction: 0.85)
+        /// Work whose end nobody knows: how long the light takes across, and how long nothing shows, because most of it is over by then.
+        static let sweep = 1.4, sweepWait = 0.3
+        /// How long the roller shows its number after it was turned.
+        static let numberStay = 1.2
     }
 }
 
 extension EnvironmentValues {
     @Entry var scheme = Scheme.resting
     @Entry var glassStyle = GlassStyle.clear
+    /// A panel lies over it. It can't be used, but it also isn't switched off, so it keeps its look.
+    @Entry var isCovered = false
 }
 
 extension RoundedRectangle {
@@ -96,7 +116,6 @@ struct GlassPanel<S: InsettableShape>: ViewModifier {
     var isInteractive = false
     @Environment(\.glassStyle) private var style
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let style = isOpaque ? .solid : style
@@ -104,7 +123,7 @@ struct GlassPanel<S: InsettableShape>: ViewModifier {
         content
             .background(style == .clear ? DS.Ink.scrim : style == .solid ? DS.Ink.solid : .clear, in: shape)
             .glassEffect(style == .solid ? .identity : style == .clear ? .clear.interactive(isInteractive) : .regular.interactive(isInteractive), in: shape)
-            .overlay(shape.strokeBorder(contrast == .increased ? .white.opacity(0.7) : DS.Ink.edge, lineWidth: 1))
+            .overlay(shape.strokeBorder(DS.Ink.edge, lineWidth: 1))
     }
 }
 
@@ -129,6 +148,10 @@ extension Edge {
 }
 
 extension View {
+    /// What lies behind an open panel: no click, no key, no Tab and no VoiceOver gets there.
+    func covered(_ isCovered: Bool) -> some View { disabled(isCovered).environment(\.isCovered, isCovered).accessibilityHidden(isCovered) }
+    /// Switched off, at 38 percent, also while a panel lies over it.
+    func unavailable(_ isOff: Bool) -> some View { disabled(isOff).transformEnvironment(\.isCovered) { if isOff { $0 = false } } }
     func glassPanel(_ radius: Double = DS.Radius.panel) -> some View { modifier(GlassPanel(shape: RoundedRectangle(radius))) }
     /// For what lies on top of a page: nearly opaque, because text must never stand on text.
     func overlayPanel(_ radius: Double = DS.Radius.panel) -> some View {

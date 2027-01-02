@@ -96,6 +96,8 @@ public struct PlayQueue: Codable, Sendable {
         var state: State
         /// Whether it put another song in place of the one that was playing.
         var changedSong: Bool
+        /// How many songs it was about.
+        var count: Int
     }
 
     private(set) var state: State
@@ -103,6 +105,8 @@ public struct PlayQueue: Codable, Sendable {
     private var future: [Undoable] = []
     public var repeatMode = RepeatMode.off
     public private(set) var stopPoint = StopPoint.never
+    /// Counts the changes that undo can take back, so that whoever keeps undo steps notes only real ones.
+    public private(set) var edits = 0
 
     static let historyLimit = 500
     static let undoLimit = 100
@@ -123,6 +127,8 @@ public struct PlayQueue: Codable, Sendable {
     public var shuffle: ShuffleMode { state.shuffle }
     public var undoable: Change? { past.last?.change }
     public var redoable: Change? { future.last?.change }
+    /// How many songs `undoable` was about.
+    public var undoableCount: Int { past.last?.count ?? 0 }
     public var isEmpty: Bool { state.current == nil && state.upNext.isEmpty && state.rest.isEmpty }
 
     /// Seconds until it falls silent, or nil if it repeats for good.
@@ -144,15 +150,26 @@ public struct PlayQueue: Codable, Sendable {
         return left
     }
 
+    /// The place after which it stops, for a mark in the list. Nil if it plays on.
+    public var stopItem: Int? {
+        switch stopPoint {
+        case .never: nil
+        case .song(let id): id
+        case .album(let album): (state.upNext + state.rest).last { $0.album == album }?.id ?? state.current?.id
+        }
+    }
+
     // MARK: Playing something
 
     /// A tap on a song in a list: it plays, and the list follows. Whatever was to come before is gone, also what
     /// the person added; undo brings it back. Without a start, a shuffled list starts anywhere and a plain one at its top.
+    /// - Parameter shuffle: a new mode in the same step, or nil to keep the one there is.
     @discardableResult
-    public mutating func play(_ tracks: [Track], from source: QueueSource, startingAt start: Int? = nil, position: Double = 0) -> Step {
+    public mutating func play(_ tracks: [Track], from source: QueueSource, startingAt start: Int? = nil, shuffle: ShuffleMode? = nil, position: Double = 0) -> Step {
         guard !tracks.isEmpty, start.map(tracks.indices.contains) ?? true else { return currentStep }
-        edit(.play) { state in
+        edit(.play, count: tracks.count) { state in
             state.retire()
+            if let shuffle { state.shuffle = shuffle }
             state.upNext = []
             state.source = source
             state.whole = tracks.enumerated().map { slot, track in
@@ -169,7 +186,7 @@ public struct PlayQueue: Codable, Sendable {
     @discardableResult
     public mutating func playNow(_ tracks: [Track], position: Double = 0) -> Step {
         guard !tracks.isEmpty else { return currentStep }
-        edit(.playNow, at: position) { state in
+        edit(.playNow, at: position, count: tracks.count) { state in
             state.retire()
             var items = state.number(tracks, added: true)
             state.current = items.removeFirst()
@@ -191,7 +208,7 @@ public struct PlayQueue: Codable, Sendable {
 
     /// Where they were dropped: before the item with this number, or at the end of the lane.
     public mutating func insert(_ tracks: [Track], in lane: Lane, before target: Int?, position: Double = 0) {
-        add(tracks, .playNext, position) { state, items in
+        add(tracks, lane == .upNext ? .playNext : .playLast, position) { state, items in
             state[lane].insert(contentsOf: items, at: target.flatMap { id in state[lane].firstIndex { $0.id == id } } ?? state[lane].endIndex)
         }
     }
@@ -212,14 +229,14 @@ public struct PlayQueue: Codable, Sendable {
 
     private mutating func add(_ tracks: [Track], _ change: Change, _ position: Double, _ place: (inout State, [QueueItem]) -> Void) {
         guard !tracks.isEmpty else { return }
-        edit(change, at: position) { state in place(&state, state.number(tracks, added: true)) }
+        edit(change, at: position, count: tracks.count) { state in place(&state, state.number(tracks, added: true)) }
     }
 
     // MARK: Arranging
 
     /// Before the item with this number, or at the end of the lane.
     public mutating func move(_ ids: Set<Int>, to lane: Lane, before target: Int? = nil, position: Double = 0) {
-        edit(.move, at: position) { state in
+        edit(.move, at: position, count: ids.count) { state in
             let moving = (state.upNext + state.rest).filter { ids.contains($0.id) }.map { item in
                 var item = item
                 item.isAdded = lane == .upNext || item.slot == nil
@@ -239,12 +256,12 @@ public struct PlayQueue: Codable, Sendable {
 
     /// Removed songs don't come back when the source repeats.
     public mutating func remove(_ ids: Set<Int>, position: Double = 0) {
-        edit(.remove, at: position) { $0.remove { ids.contains($0.id) } }
+        edit(.remove, at: position, count: ids.count) { $0.remove { ids.contains($0.id) } }
     }
 
     public mutating func clear(_ lane: Lane, position: Double = 0) {
         let ids = Set(state[lane].map(\.id))
-        edit(.clear, at: position) { $0.remove { ids.contains($0.id) } }
+        edit(.clear, at: position, count: ids.count) { $0.remove { ids.contains($0.id) } }
     }
 
     /// The library no longer has these songs. Not a change the person made, so there is nothing to undo.
@@ -380,11 +397,12 @@ public struct PlayQueue: Codable, Sendable {
 
     // MARK: Undo
 
-    private mutating func edit(_ change: Change, at position: Double = 0, _ body: (inout State) -> Void) {
+    private mutating func edit(_ change: Change, at position: Double = 0, count: Int = 1, _ body: (inout State) -> Void) {
         let before = state
         body(&state)
         guard state != before else { return }
-        past.append(Undoable(change: change, state: before, changedSong: before.current?.id != state.current?.id))
+        edits += 1
+        past.append(Undoable(change: change, state: before, changedSong: before.current?.id != state.current?.id, count: count))
         if past.count > Self.undoLimit { past.removeFirst() }
         future = []
         dropPassedStopPoint()
@@ -396,7 +414,7 @@ public struct PlayQueue: Codable, Sendable {
 
     private static func step(_ now: inout State, _ from: inout [Undoable], _ to: inout [Undoable]) {
         guard let old = from.popLast() else { return }
-        to.append(Undoable(change: old.change, state: now, changedSong: old.changedSong))
+        to.append(Undoable(change: old.change, state: now, changedSong: old.changedSong, count: old.count))
         var back = old.state
         back.nextID = max(back.nextID, now.nextID)
         // Songs that played stay played.

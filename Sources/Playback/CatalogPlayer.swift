@@ -96,7 +96,11 @@ import Shared
         forgetDoubt()
         (wantsToPlay, hasPlayed) = (true, false)
         let mine = turn
-        do { try await engine.play() } catch {
+        do {
+            try await engine.play()
+            // It may run already, with nothing more to tell.
+            if turn == mine, wantsToPlay, engine.isPlaying { tellClock() }
+        } catch {
             guard turn == mine else { return }
             wantsToPlay = false
             report.yield(.failed(current.sound.item, Self.reason(error)))

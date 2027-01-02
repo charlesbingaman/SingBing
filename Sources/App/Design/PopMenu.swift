@@ -48,6 +48,8 @@ struct PopItem {
     }
     /// The menu, and the one beside it if a line of it has more.
     private(set) var levels: [Level] = []
+    /// The window it was asked from. The others don't show it.
+    private(set) var home = Windows.main
     /// What it was opened from, which stays lit.
     private(set) var owner: UUID?
     /// Where the lines with a menu of their own are.
@@ -61,9 +63,10 @@ struct PopItem {
 
     var isOpen: Bool { !levels.isEmpty }
 
-    func open(_ items: [PopItem], at anchor: CGRect, from owner: UUID, isTouch: Bool = false, width: Double = 0) {
+    func open(_ items: [PopItem], at anchor: CGRect, from owner: UUID, isTouch: Bool = false, width: Double = 0, in home: Windows = .main) {
         guard items.contains(where: { !$0.isDivider }) else { return close() }
         wait?.cancel()
+        self.home = home
         lines = [:]
         typed = ("", 0)
         Tips.shared.stop()
@@ -153,6 +156,8 @@ struct PopItem {
 extension EnvironmentValues {
     /// The menu of this row or cover is open.
     @Entry var menuIsOpen = false
+    /// The window a view is in, so that a menu opens there.
+    @Entry var home = Windows.main
 }
 
 extension View {
@@ -164,17 +169,18 @@ extension View {
 private struct PopMenuOpener: ViewModifier {
     let light: Double?
     let items: @MainActor () -> [PopItem]
+    @Environment(\.home) private var home
     @State private var id = UUID()
     func body(content: Content) -> some View {
         let isOpen = PopMenu.shared.owner == id
         content
             .environment(\.menuIsOpen, isOpen)
             .overlay { if let light { MenuLight(radius: light).environment(\.menuIsOpen, isOpen) } }
-            .overlay { RightClicks { PopMenu.shared.open(items(), at: CGRect(origin: $0, size: .zero), from: id) }.accessibilityHidden(true) }
+            .overlay { RightClicks { PopMenu.shared.open(items(), at: CGRect(origin: $0, size: .zero), from: id, in: home) }.accessibilityHidden(true) }
             // Before the button's own tap, or lifting the finger would also press the button.
             .highPriorityGesture(LongPressGesture(minimumDuration: 0.5, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global, inputKinds: .directTouch)).onChanged { value in
                 guard case .second(true, let touch?) = value, PopMenu.shared.owner != id else { return }
-                PopMenu.shared.open(items(), at: CGRect(origin: touch.startLocation, size: .zero), from: id, isTouch: true)
+                PopMenu.shared.open(items(), at: CGRect(origin: touch.startLocation, size: .zero), from: id, isTouch: true, in: home)
             })
             .accessibilityActions { MenuActions(items: items) }
     }
@@ -227,24 +233,27 @@ extension NSWindow {
 
 // MARK: How it looks
 
-/// The open menu, above everything else in the window.
+/// The open menu, above everything else in the window it was asked from.
 struct PopMenuLayer: View {
     private let menu = PopMenu.shared
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.appearsActive) private var isFront
+    @Environment(\.home) private var home
     var body: some View {
+        let isHere = menu.home == home
         ZStack(alignment: .topLeading) {
-            if menu.isOpen { Outside { menu.close() }.accessibilityHidden(true) }
+            if isHere, menu.isOpen { Outside { menu.close() }.accessibilityHidden(true) }
             Beside {
-                ForEach(menu.levels) { level in
+                ForEach(isHere ? menu.levels : []) { level in
                     MenuPanel(level: level).layoutValue(key: Anchor.self, value: Anchored(frame: level.anchor, isBeside: level.isBeside))
                         .transition(isStill ? .opacity : .scale(scale: 0.96, anchor: .topLeading).combined(with: .opacity))
                 }
             }
         }
-        .onChange(of: isFront) { if !isFront { menu.close() } }
-        .onDisappear { menu.close() }
+        .onChange(of: isFront) { if !isFront { close() } }
+        .onDisappear(perform: close)
     }
+    private func close() { if menu.home == home { menu.close() } }
 }
 
 /// Everything beside the menu: a press closes it, and nothing below it scrolls.
@@ -372,7 +381,10 @@ struct PopUpButton<Value: Hashable>: View {
     let title: String
     let options: [(Value, String)]
     let selected: Value
+    /// A line below the first one, which isn't one of the others but stands for none of them.
+    var setsFirstApart = false
     let choose: (Value) -> Void
+    @Environment(\.home) private var home
     @State private var id = UUID()
     @State private var frame = CGRect.zero
     var body: some View {
@@ -391,6 +403,8 @@ struct PopUpButton<Value: Hashable>: View {
         .accessibilityActions { ForEach(options, id: \.0) { value, name in if value != selected { Button(name) { choose(value) } } } }
     }
     private func open() {
-        PopMenu.shared.open(options.map { value, name in PopItem(name, isChecked: value == selected) { choose(value) } }, at: frame, from: id, width: frame.width)
+        var items = options.map { value, name in PopItem(name, isChecked: value == selected) { choose(value) } }
+        if setsFirstApart, items.count > 1 { items.insert(.divider, at: 1) }
+        PopMenu.shared.open(items, at: frame, from: id, width: frame.width, in: home)
     }
 }

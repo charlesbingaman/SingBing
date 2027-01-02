@@ -74,7 +74,7 @@ private struct Nothing: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
             Text("Nothing is playing").font(DS.Font.title)
-            Text("Pick an album, or search with ⌘K. Space starts a mix of everything.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
+            Text("Pick an album\(app.key(of: .commandSearch).map { ", or search with \($0.symbol)" } ?? "").\(app.key(of: .playPause).map { " \($0.symbol) starts a mix of everything." } ?? "")").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
             ActionButton(title: "Open the library", isMain: true) { app.perform(.showLibrary) }
         }
         .foregroundStyle(DS.Ink.primary).padding(DS.Space.xl).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -86,16 +86,22 @@ private struct LargeCover: View {
     @State private var isHovered = false
     var body: some View {
         if let track = app.player.current {
-            Button { app.perform(.goToAlbum) } label: {
-                CoverArt(cover: track.cover, name: track.coverName, size: .large, radius: DS.Radius.cover)
-                    .overlay(RoundedRectangle(DS.Radius.cover).strokeBorder(.white.opacity(isHovered ? 0.55 : 0.1), lineWidth: isHovered ? 2 : 1))
-                    .shadow(color: .black.opacity(0.6), radius: 30, y: 24)
+            // Without its album in the library there is nowhere to go, so then it is only a picture.
+            Group {
+                if app.now.albumIsHere {
+                    Button { app.perform(.goToAlbum) } label: { picture(track, isLit: isHovered) }
+                        .buttonStyle(PressStyle(depth: 0.985, kind: .bare, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
+                        .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
+                        .tip("Go to the album", shortcut: app.key(of: .goToAlbum)?.symbol).accessibilityLabel("Go to the album")
+                } else { picture(track, isLit: false) }
             }
-            .buttonStyle(PressStyle(depth: 0.985, kind: .bare, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
-            .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
-            .tip("Go to the album").accessibilityLabel("Go to the album")
-                .popMenu(light: DS.Radius.cover) { app.places(of: track) }
+            .popMenu(light: DS.Radius.cover) { app.places(of: track) }
         }
+    }
+    private func picture(_ track: Track, isLit: Bool) -> some View {
+        CoverArt(cover: track.cover, name: track.coverName, size: .large, radius: DS.Radius.cover)
+            .overlay(RoundedRectangle(DS.Radius.cover).strokeBorder(.white.opacity(isLit ? 0.55 : 0.1), lineWidth: isLit ? 2 : 1))
+            .shadow(color: .black.opacity(0.6), radius: 30, y: 24)
     }
 }
 
@@ -107,13 +113,14 @@ private struct SongTitle: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(track.title).font(font).foregroundStyle(DS.Ink.primary).lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    Button { app.perform(.goToArtist) } label: { Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)")
+                    let artist = Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+                    if app.now.artistIsHere { Button { app.perform(.goToArtist) } label: { artist }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)", shortcut: app.key(of: .goToArtist)?.symbol) } else { artist }
                     Button { app.perform(.favorite) } label: {
                         Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
                             .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: app.now.isFavorite)
                     }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).sensoryFeedback(.levelChange, trigger: app.now.isFavorite)
-                        .tip(app.now.isFavorite ? "Remove from favorites (F)" : "Add to favorites (F)").accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
+                        .tip(app.now.isFavorite ? "Remove from favorites" : "Add to favorites", shortcut: app.key(of: .favorite)?.symbol).accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
                 }
             }
         }
@@ -152,24 +159,30 @@ private struct FactsView: View {
 
 /// Lyrics, album and texts, in one card with tabs.
 private struct WordsCard: View {
-    enum Tab: String, CaseIterable { case lyrics = "Lyrics", album = "Album", about = "About" }
+    /// The names are saved, for the next start.
+    enum Tab: String, CaseIterable { case lyrics, album, about; var title: String { rawValue.capitalized } }
     var isSmall = false
     @Environment(AppModel.self) private var app
-    @State private var chosen: Tab?
 
     var body: some View {
         let hasWords = app.now.lyrics?.lines.isEmpty == false
         // A song without words opens on its album.
-        let tab = chosen ?? (hasWords || app.now.isLooking ? .lyrics : .album)
+        let tab = app.wordsTab.flatMap(Tab.init) ?? (hasWords || app.now.isLookingForLyrics ? .lyrics : .album)
         VStack(alignment: .leading, spacing: DS.Space.l) {
-            SegmentBar(options: Tab.allCases.map { ($0, $0.rawValue) }, selected: tab, isGlass: false, isSmall: isSmall) { chosen = $0 }
+            SegmentBar(options: Tab.allCases.map { ($0, $0.title) }, selected: tab, isGlass: false, isSmall: isSmall) { app.wordsTab = $0.rawValue }
             switch tab {
-            case .lyrics: if hasWords { LyricsView() } else { empty(app.now.isLooking ? "Looking for the lyrics…" : "No lyrics for this song.") }
+            case .lyrics: if hasWords { LyricsView() } else { empty(whyNoWords) }
             case .album: albumList
             case .about: about
             }
         }
         .padding(DS.Space.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).glassPanel()
+    }
+    /// The true reason, because "no lyrics" sounds as if somebody had looked.
+    private var whyNoWords: String {
+        if app.now.isLookingForLyrics { return "Looking for the lyrics…" }
+        if !app.settings.choices.services.contains(.lrclib) { return "This song brings no lyrics of its own, and looking them up is switched off in Settings." }
+        return app.now.lyricsAreOutOfReach ? "The lyrics service can't be reached right now." : "No lyrics for this song."
     }
     private func empty(_ text: String) -> some View { Text(text).font(DS.Font.body).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
 
@@ -196,7 +209,7 @@ private struct WordsCard: View {
                     }
                 }
                 if app.now.aboutAlbum == nil && app.now.aboutArtist == nil {
-                    Text(app.now.isLooking ? "Looking it up…" : "Nothing found about this album or artist.").font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
+                    Text(app.now.isLooking ? "Looking it up…" : app.settings.choices.services.contains(.wikipedia) ? "Nothing found about this album or artist." : "Looking up texts is switched off in Settings.").font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.ownScrollBar(outset: DS.Space.l)
@@ -206,6 +219,7 @@ private struct WordsCard: View {
 /// Wakes up only when the next line begins.
 private struct LyricsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var line: Int?
     var body: some View {
         let lyrics = app.now.lyrics
@@ -228,7 +242,7 @@ private struct LyricsView: View {
             .onChange(of: line) { old, new in
                 guard let new else { return }
                 // Opened in the middle of a song, it starts at the right place.
-                if old == nil { return scroll.scrollTo(new, anchor: UnitPoint(x: 0, y: 0.33)) }
+                if old == nil || isStill { return scroll.scrollTo(new, anchor: UnitPoint(x: 0, y: 0.33)) }
                 withAnimation(DS.Motion.move) { scroll.scrollTo(new, anchor: UnitPoint(x: 0, y: 0.33)) }
             }
         }

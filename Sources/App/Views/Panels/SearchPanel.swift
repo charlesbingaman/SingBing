@@ -60,7 +60,8 @@ struct SearchPanel: View {
         VStack(spacing: 0) {
             field
             Rectangle().fill(DS.Ink.line).frame(height: 1)
-            if rows.isEmpty { nothing } else { list(groups, selected) }
+            // Until the library has answered, an empty list isn't an answer yet.
+            if rows.isEmpty { nothing.opacity(foundFor == name ? 1 : 0).accessibilityHidden(foundFor != name) } else { list(groups, selected) }
             Rectangle().fill(DS.Ink.line).frame(height: 1)
             foot(selected)
         }
@@ -162,9 +163,15 @@ struct SearchPanel: View {
     }
 
     private var nothing: some View {
-        Text("Nothing found. Try an artist, a song, or a command such as “strip left”.")
-            .font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
-            .frame(maxWidth: .infinity, minHeight: DS.Size.row * 2, alignment: .leading).padding(.horizontal, DS.Space.l)
+        HStack(spacing: DS.Space.n) {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                Text("Nothing found for “\(text.trimmingCharacters(in: .whitespaces))”").font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(1)
+                Text("Try an artist, a song, or a command such as “strip left”.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
+            }
+            Spacer(minLength: 0)
+            ActionButton(title: "Clear Search") { text = ""; isFocused = true }
+        }
+        .frame(maxWidth: .infinity, minHeight: DS.Size.row * 2, alignment: .leading).padding(.horizontal, DS.Space.l)
     }
 
     private func foot(_ selected: Row?) -> some View {
@@ -241,12 +248,12 @@ struct SearchPanel: View {
     private func close() {
         // The field lets go first. Otherwise Undo would undo the typing.
         NSApp.keyWindow?.makeFirstResponder(nil)
-        withAnimation(DS.Motion.move) { app.panel = nil }
+        app.closePanel()
     }
 
     private func run(_ row: Row, _ use: Use) {
         if case .command(let match) = row {
-            guard match.isAvailable else { return }
+            guard match.isAvailable else { return app.say(whyNot(match)) }
             close()
             return app.perform(match.action)
         }
@@ -267,6 +274,24 @@ struct SearchPanel: View {
             case .next: app.playNext(songs)
             case .last: app.playLast(songs)
             }
+        }
+    }
+
+    /// Return on a dimmed command says why it does nothing.
+    private func whyNot(_ match: CommandMatch) -> String {
+        guard case .app(let command) = match.action else { return "“\(match.title)” can't be used right now." }
+        var can = app.commandContext
+        if !can.hasSong {
+            can.hasSong = true
+            if can.isAvailable(command) { return "“\(match.title)” needs a song. Nothing is playing." }
+        }
+        return switch command {
+        case .undoQueue: "There is nothing to undo."
+        case .redoQueue: "There is nothing to redo."
+        case .clearUpNext: "Up Next is empty."
+        case .rescan where app.isLookingForMusic: "SingBing is still looking."
+        case .sleepOff: "The sleep timer isn't running."
+        default: "“\(match.title)” can't be used right now."
         }
     }
 

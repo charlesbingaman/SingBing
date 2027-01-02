@@ -20,12 +20,14 @@ struct ShortcutsPanel: View {
             HStack {
                 Text("Space and single letters work while no text field is in use.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                 Spacer()
-                ActionButton(title: "Change in Settings…") { app.panel = nil; app.perform(.settings) }
+                ActionButton(title: "Change in Settings…") { app.closePanel(); app.perform(.settings) }
             }
         }
         .padding(DS.Space.l)
         .frame(maxWidth: PanelSize.shortcuts, maxHeight: PanelSize.shortcutsHeight)
         .overlayPanel()
+        // In a small window it keeps away from the edges.
+        .padding(DS.Space.xl)
     }
 
     private func menu(like one: AppCommand) -> some View {

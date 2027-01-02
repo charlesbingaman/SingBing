@@ -59,7 +59,8 @@ struct Choices: Codable, Equatable {
     var largeRows = false
     /// Shortcuts the person changed. Nil means none.
     var keys: [AppCommand: KeyPress?] = [:]
-    var startPage = Page.library
+    /// The page the app opens with. Nil goes on where it was left.
+    var start: Page?
     // Playback
     var isLeveling = false
     // Library and lookups
@@ -70,6 +71,7 @@ struct Choices: Codable, Equatable {
     var skippedPaths: Set<String> = []
 
     init() {}
+    private enum OldKeys: CodingKey { case startPage }
 
     /// A setting that an older version didn't have, or that can't be read, gets its default. The others stay.
     init(from decoder: any Decoder) throws {
@@ -84,7 +86,9 @@ struct Choices: Codable, Equatable {
         take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
         take(.albumView, \.albumView); take(.tileWidth, \.tileWidth); take(.isLeveling, \.isLeveling); take(.services, \.services); take(.skippedPaths, \.skippedPaths)
-        take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.keys, \.keys); take(.startPage, \.startPage); take(.origin, \.origin)
+        take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.keys, \.keys); take(.start, \.start); take(.origin, \.origin)
+        // Once it was always a page, and Library was only what nobody had changed.
+        if let old = try? decoder.container(keyedBy: OldKeys.self).decode(Page.self, forKey: .startPage), old != .library { start = old }
         let known = (try? c.decode(Set<WebService>.self, forKey: .knownServices)) ?? [.musicBrainz, .coverArtArchive, .lrclib, .wikipedia]
         services.formUnion(knownServices.subtracting(known))
         volumeTravel = min(max(volumeTravel, 0.5), 2)
@@ -116,6 +120,34 @@ struct Choices: Codable, Equatable {
         (pageOrder, layout, edge, fullScreenEdge) = (other.pageOrder, other.layout, other.edge, other.fullScreenEdge)
         (fullScreenGap, windowGap, gapWidth) = (other.fullScreenGap, other.windowGap, other.gapWidth)
     }
+    /// For undo, which also brings back the colors of single albums.
+    mutating func putBackLook(of old: Choices) {
+        takeLook(of: old)
+        albumPairings = old.albumPairings
+    }
+    /// What of the look is different, under a name for undo. Nil if none of it is.
+    /// - Returns: `slides` for what a slider changes many times a second.
+    func lookChange(from old: Choices) -> (name: String, slides: Bool)? {
+        var names: [String] = [], slides = false
+        func see<V: Equatable>(_ path: KeyPath<Choices, V>, _ name: (V) -> String) {
+            if self[keyPath: path] != old[keyPath: path], !names.contains(name(self[keyPath: path])) { names.append(name(self[keyPath: path])) }
+        }
+        see(\.energy) { _ in preset.map { $0.title + " Colors" } ?? "Intensity" }
+        see(\.gapWidth) { _ in "Gap Width" }
+        slides = !names.isEmpty
+        see(\.pairing) { _ in "Colors for All Music" }
+        see(\.albumPairings) { _ in "Color Pairing" }
+        for path in [\Choices.handSet, \.handOn] { see(path) { _ in "What Moves the Colors" } }
+        see(\.tintedGround) { _ in "Tinted Background" }
+        see(\.highlights) { _ in "Brighter Highlights" }
+        see(\.visualizer) { $0.map { $0.rawValue.capitalized + " Visualizer" } ?? "Visualizer Off" }
+        see(\.glass) { $0.rawValue.capitalized + " Glass" }
+        see(\.pageOrder) { _ in "Order of the Pages" }
+        see(\.layout) { $0.title + " Layout" }
+        for path in [\Choices.edge, \.fullScreenEdge] { see(path) { $0.command.title } }
+        for path in [\Choices.fullScreenGap, \.windowGap] { see(path) { _ in "Gaps" } }
+        return names.isEmpty ? nil : names.count == 1 ? (names[0], slides) : ("Change of the Look", false)
+    }
     var hasOwnLook: Bool {
         var copy = self
         copy.takeLook(of: Choices())
@@ -123,8 +155,25 @@ struct Choices: Codable, Equatable {
     }
 }
 
+extension Edge {
+    var command: AppCommand { switch self { case .bottom: .stripBottom; case .top: .stripTop; case .left: .stripLeft; case .right: .stripRight } }
+}
+
+/// Where somebody was, for the next start. Apart from the settings, because nobody chose it.
+struct LastPlace: Codable, Equatable {
+    var page = Page.library
+    var path: [Place] = [.section(.albums)]
+    var sort = TrackSort.title
+    var isDescending = false
+    var albumSort = AlbumSort.artist
+    /// The open tab beside the cover in Now Playing. Nil lets the song decide.
+    var wordsTab: String?
+    static let file = "place"
+}
+
 @MainActor @Observable final class Settings {
-    var choices: Choices { didSet { if choices != oldValue { save() } } }
+    var choices: Choices { didSet { if choices != oldValue { save(); onChange?(oldValue, choices) } } }
+    @ObservationIgnored var onChange: ((_ old: Choices, _ new: Choices) -> Void)?
     @ObservationIgnored private let storage: Storage
     @ObservationIgnored private var saver: Task<Void, Never>?
 

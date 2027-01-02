@@ -12,6 +12,8 @@ struct RowState: Equatable {
     var isQuiet = false
     /// The keyboard is on it.
     var isRinged = false
+    /// Songs would land right below it.
+    var isAboveGap = false
 }
 
 /// Between which rows something lands.
@@ -65,11 +67,11 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
                 if let top = places.gapTop, let gap = layout.gap { Gap(count: layout.coming).frame(height: layout.gapHeight).offset(y: top).id(gap).transition(.opacity) }
                 ForEach(rows.filter { hand.lifted.contains($0.id) || places.tops[$0.id].map { seen.contains($0) } ?? false }) { row in
                     let isLifted = hand.lifted.contains(row.id)
-                    content(row, RowState(number: places.numbers[row.id], isSelected: selected.contains(row.id), isQuiet: hand.isBusy, isRinged: isByKeys && isFocused && cursor == row.id))
+                    content(row, RowState(number: places.numbers[row.id], isSelected: selected.contains(row.id), isQuiet: hand.isBusy, isRinged: isByKeys && isFocused && cursor == row.id, isAboveGap: places.gapTop != nil && places.gapTop == places.tops[row.id].map { $0 + height(row) }))
                         .frame(maxWidth: .infinity).frame(height: height(row))
                         .simultaneousGesture(TapGesture().onEnded { tap(row) })
                         .modifier(MoveActions(isOn: isSong(row) && isMovable && !layout.isFixed(row.id)) { nudge([row.id], by: $0) })
-                        .opacity(isLifted ? 0 : 1).accessibilityHidden(isLifted)
+                        .opacity(!isLifted ? 1 : hand.isCopy ? 0.4 : 0).accessibilityHidden(isLifted && !hand.isCopy)
                         .offset(y: places.tops[row.id] ?? places.gapTop ?? 0)
                         .transition(.opacity)
                 }
@@ -110,7 +112,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
                 .onCommand(#selector(NSResponder.selectAll(_:))) { selected = Set(songs.map(\.id)) }
         }
         .onChange(of: isFocused) { _, isOn in ListFocus.isOn = isOn }
-        .onDisappear { if isFocused { ListFocus.isOn = false }; hand.letGo() }
+        .onDisappear { if isFocused { ListFocus.isOn = false }; if hand.isFollowing { Carry.shared.began = nil; Carry.shared.letGo() }; hand.letGo() }
         .onChange(of: rows.map(\.id)) { _, now in
             selected.formIntersection(now)
             // The order has changed: what was lifted is a row again, in the same place on the screen.
@@ -119,8 +121,8 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
     }
 
     private var layout: RowLayout<Row.ID> {
-        RowLayout(rows: rows.map { .init(id: $0.id, height: height($0), isSong: isSong($0)) }, fixed: min(fixed, rows.count), lifted: Set(hand.lifted),
-                  gap: hand.gap, gapHeight: songHeight, coming: hand.coming > 0 ? hand.coming : hand.lifted.count)
+        RowLayout(rows: rows.map { .init(id: $0.id, height: height($0), isSong: isSong($0)) }, fixed: min(fixed, rows.count), lifted: hand.isCopy ? [] : Set(hand.lifted),
+                  gap: hand.isCopy ? nil : hand.gap, gapHeight: songHeight, coming: hand.coming > 0 ? hand.coming : hand.lifted.count)
     }
     private var songs: [Row] { rows.dropFirst(fixed).filter(isSong) }
     private var songHeight: Double { songs.first.map(height) ?? DS.Size.songRow }
@@ -133,8 +135,8 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
 
     private func lifted(_ places: RowLayout<Row.ID>.Places) -> AnyView? {
         guard let id = hand.grabbed, let row = rows.first(where: { $0.id == id }) else { return nil }
-        return AnyView(Lifted(hand: hand, count: hand.lifted.count) {
-            content(row, RowState(number: places.gapNumber, isQuiet: true)).frame(width: hand.isOut ? min(size.width, Carry.width) : size.width, height: height(row))
+        return AnyView(Lifted(hand: hand, count: hand.lifted.count, width: size.width, track: hand.isOut ? tracks?([id]).first : nil) {
+            content(row, RowState(number: places.gapNumber, isQuiet: true)).frame(width: size.width, height: height(row))
         })
     }
 
@@ -147,7 +149,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
     /// A finger scrolls. It lifts a song once it has rested on it.
     private var hold: some Gesture {
         LongPressGesture(minimumDuration: 0.25, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: space, inputKinds: .directTouch))
-            .onChanged { if case .second(true, let drag?) = $0 { pull(from: drag.startLocation, to: drag.location) } }.onEnded { _ in release() }
+            .onChanged { if case .second(true, let drag?) = $0 { hand.isTouch = true; pull(from: drag.startLocation, to: drag.location) } }.onEnded { _ in release(); hand.isTouch = false }
     }
 
     private func pull(from start: CGPoint, to now: CGPoint) {
@@ -173,6 +175,8 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         hand.home = home
         withAnimation(animation(DS.Motion.part)) { hand.lifted = ids; hand.grabbed = row.id; hand.gap = home }
         hand.isFollowing = true
+        isByKeys = false
+        if tracks != nil { Carry.shared.began = CGPoint(x: start.x + hand.origin.x, y: start.y + hand.origin.y) }
         withAnimation(animation(DS.Motion.lift)) { hand.isUp = true }
         hand.watch(cancel: { cancel() }, tick: { scrollAlong() })
         return true
@@ -182,14 +186,20 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
     private func follow() {
         if hand.coming > 0 { return open(isMovable ? layout.gap(near: hand.pointer.y + hand.scrolled) : rows.count) }
         let isInside = CGRect(origin: .zero, size: size).insetBy(dx: -40, dy: -40).contains(hand.pointer)
+        let point = CGPoint(x: hand.pointer.x + hand.origin.x, y: hand.pointer.y + hand.origin.y)
+        if tracks != nil { Carry.shared.rest(at: point) }
         // Over the queue or a playlist elsewhere, that is where they would go.
-        if tracks != nil, !isInside { hand.isAway = Carry.shared.aim(CGPoint(x: hand.pointer.x + hand.origin.x, y: hand.pointer.y + hand.origin.y), count: hand.lifted.count, from: id) }
+        if tracks != nil, !isInside { hand.isAway = Carry.shared.aim(point, count: hand.lifted.count, from: id) }
         else if hand.isAway || Carry.shared.isOver { hand.isAway = false; Carry.shared.letGo() }
         // A wide row would hide the narrow list it is taken to.
-        if hand.isOut == isInside {
-            withAnimation(animation(DS.Motion.lift)) { hand.isOut = !isInside; hand.shift = isInside || size.width <= Carry.width ? 0 : max(hand.grip.width - 60, 0) }
-        }
-        open(isInside ? layout.gap(near: hand.place.y + songHeight / 2 + hand.scrolled) : hand.home)
+        if hand.isOut == isInside { withAnimation(animation(DS.Motion.lift)) { hand.isOut = !isInside } }
+        // In the gap around the page they are taken out, and with a finger also well to the left of the list.
+        let isLeaving = remove != nil && !isInside && !hand.isAway && (Carry.shared.isInGap(point) || (hand.isTouch && hand.pointer.x < -120))
+        if isLeaving != hand.isLeaving { withAnimation(DS.Motion.hover) { hand.isLeaving = isLeaving } }
+        // Outside, nothing moves within the list: the songs stay in their places, dimmed, and the others don't make room.
+        let isCopy = !isInside && !isLeaving
+        if isCopy != hand.isCopy { withAnimation(animation(DS.Motion.part)) { hand.isCopy = isCopy } }
+        open(isLeaving ? nil : isInside ? layout.gap(near: hand.place.y + songHeight / 2 + hand.scrolled) : hand.home)
     }
     private func open(_ gap: Int?) {
         guard gap != hand.gap else { return }
@@ -208,15 +218,22 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
 
     private func release() {
         hand.isIgnored = false
+        Carry.shared.stopResting()
         guard hand.isFollowing else { return }
-        if hand.isAway, let tracks { Carry.shared.drop(tracks(Set(hand.lifted))); hand.isAway = false; return land(hand.home) }
+        if hand.isLeaving, let remove { return takeOut(remove) }
+        if hand.isAway, let tracks {
+            let songs = tracks(Set(hand.lifted))
+            hand.isAway = false
+            return takeOut { _ in Carry.shared.drop(songs) }
+        }
         Carry.shared.letGo()
         land(hand.gap ?? hand.home)
     }
     private func cancel() {
         guard hand.isFollowing else { return }
         hand.isIgnored = true
-        hand.isAway = false
+        (hand.isAway, hand.isLeaving) = (false, false)
+        Carry.shared.stopResting()
         Carry.shared.letGo()
         open(hand.home)
         land(hand.home)
@@ -226,11 +243,13 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
     private func land(_ gap: Int) {
         hand.stopWatching()
         hand.isFollowing = false
+        Carry.shared.began = nil
+        if hand.isCopy { withAnimation(animation(DS.Motion.part)) { hand.isCopy = false; hand.gap = gap } }
         let ids = Set(hand.lifted), landing = landing(gap), isSame = gap == hand.home && ids.count == 1
         let top = (layout.places().gapTop ?? 0) - hand.scrolled
         withAnimation(animation(DS.Motion.land), completionCriteria: .logicallyComplete) {
             hand.place = CGPoint(x: 0, y: top)
-            (hand.isOut, hand.shift) = (false, 0)
+            hand.isOut = false
             hand.isUp = false
         } completion: {
             guard !hand.lifted.isEmpty, !hand.isFollowing else { return }
@@ -239,6 +258,17 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
             move(ids, landing)
             // A playlist is written first. If nothing changes, the row goes back.
             Task { try? await Task.sleep(for: .seconds(1)); if hand.isLanding { finish() } }
+        }
+    }
+    private func takeOut(_ remove: @escaping (Set<Row.ID>) -> Void) {
+        hand.stopWatching()
+        hand.isFollowing = false
+        Carry.shared.began = nil
+        let ids = Set(hand.lifted)
+        withAnimation(.easeOut(duration: 0.15), completionCriteria: .logicallyComplete) { hand.isGone = true } completion: {
+            remove(ids)
+            Carry.shared.letGo()
+            hand.letGo()
         }
     }
     private func finish() {
@@ -346,9 +376,14 @@ private extension RowLayout { func isFixed(_ id: ID) -> Bool { rows.prefix(fixed
     /// The upper left corner of the lifted row, in the list's frame. Only the lifted row reads it, so the list stands still while the pointer moves.
     var place = CGPoint.zero
     var isUp = false
-    /// Outside its list a row is narrower, and nearer to the pointer.
+    /// Outside its list a row is small, and nearer to the pointer.
     var isOut = false
-    var shift = 0.0
+    /// The songs stay in the list too, because they would land somewhere else.
+    var isCopy = false
+    /// Let go here, it is taken out of the list.
+    var isLeaving = false
+    var isGone = false
+    @ObservationIgnored var isTouch = false
     @ObservationIgnored var isFollowing = false
     /// The song is down, and the new order is on its way.
     @ObservationIgnored var isLanding = false
@@ -384,7 +419,7 @@ private extension RowLayout { func isFixed(_ id: ID) -> Bool { rows.prefix(fixed
     func letGo() {
         stopWatching()
         (lifted, grabbed, gap, coming, isUp, isFollowing, isLanding) = ([], nil, nil, 0, false, false, false)
-        (isOut, shift) = (false, 0)
+        (isOut, isCopy, isLeaving, isGone) = (false, false, false, false)
     }
 }
 
@@ -410,14 +445,40 @@ extension View {
 private struct Lifted<ID: Hashable & Sendable, Content: View>: View {
     let hand: Hand<ID>
     let count: Int
+    /// The row's own width.
+    let width: Double
+    /// Given while it is outside its list.
+    let track: Track?
     @ViewBuilder let content: Content
     @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
-        content
-            .padding(.vertical, DS.Size.rowGap / 2)
-            .liftedLook(isUp: hand.isUp, count: count, isStill: isStill)
-            .offset(x: hand.origin.x + hand.place.x + hand.shift, y: hand.origin.y + hand.place.y)
-            .allowsHitTesting(false).accessibilityHidden(true)
+        let carry = Carry.shared
+        if let track {
+            CarriedSong(cover: track.cover, coverName: track.coverName, title: track.title, detail: track.artist, count: count, isUp: hand.isUp)
+                .modifier(Leaving(isLeaving: hand.isLeaving)).opacity(hand.isGone ? 0 : 1)
+                .modifier(Carried(at: CGPoint(x: hand.origin.x + hand.place.x + hand.grip.width, y: hand.origin.y + hand.place.y + hand.grip.height)))
+                .transition(.opacity)
+        } else {
+            // Whole at the edge of the page.
+            let x = hand.origin.x + hand.place.x, most = carry.page.maxX - width - 8, least = carry.page.minX + 8
+            content
+                .padding(.vertical, DS.Size.rowGap / 2)
+                .modifier(Leaving(isLeaving: hand.isLeaving))
+                .liftedLook(isUp: hand.isUp, count: count, isStill: isStill || width > 600)
+                .opacity(hand.isGone ? 0 : 1)
+                .offset(x: carry.page.isEmpty || least > most ? x : min(max(x, least), most), y: hand.origin.y + hand.place.y)
+                .allowsHitTesting(false).accessibilityHidden(true)
+                .transition(.opacity)
+        }
+    }
+}
+private struct Leaving: ViewModifier {
+    let isLeaving: Bool
+    func body(content: Content) -> some View {
+        content.opacity(isLeaving ? 0.5 : 1)
+            .overlay {
+                if isLeaving { Text("Remove").font(DS.Font.strong).foregroundStyle(DS.Ink.primary).padding(.horizontal, 14).frame(height: 32).background(DS.Ink.lifted, in: Capsule(style: .circular)).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.edge)).transition(.opacity) }
+            }
     }
 }
 
@@ -482,7 +543,7 @@ struct RowLook: ViewModifier {
         let light = DS.Light.of(isHovered: isHovered && !isQuiet, isPressed: isPressed, isSelected: isSelected, isNow: isNow, isBehind: !isFront)
         content
             .background { RoundedRectangle(DS.Radius.row).fill(.white).opacity(light).animation(isHovered ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
-            .overlay { if isRinged { RoundedRectangle(DS.Radius.row).stroke(.white, lineWidth: 2).padding(-1).allowsHitTesting(false) } }
+            .overlay { if isRinged { RoundedRectangle(DS.Radius.row).strokeBorder(.white, lineWidth: 2).allowsHitTesting(false) } }
             .scaleEffect(isPressed && !isStill ? 0.985 : 1).animation(isPressed ? DS.Motion.press : DS.Motion.release, value: isPressed)
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }

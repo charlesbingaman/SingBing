@@ -18,9 +18,6 @@ struct QueueList: View {
     @Environment(\.scheme) private var scheme
     @State private var allHistory = false
     @State private var selected = Set<Int>()
-    /// Counts what was moved, for the word in the footer.
-    @State private var moves = 0
-    @State private var showsMoved = false
 
     var body: some View {
         let (rows, fixed) = rows, large = app.settings.choices.largeRows
@@ -34,7 +31,8 @@ struct QueueList: View {
                 case .past(let item): QueueRow(item: item, state: RowState(isQuiet: state.isQuiet)) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
                 case .upNextHead: header("Up next", app.player.queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
                 case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing up next. Play an album or drag songs here." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
-                case .restHead: header("\(app.player.queue.rest.count) from \(app.player.queue.source?.name ?? "your queue")", "Clear", help: "Take out everything that is left") { app.change { $0.clear(.rest, position: $1) } }
+                    .opacity(state.isAboveGap ? 0 : 1).animation(DS.Motion.hover, value: state.isAboveGap)
+                case .restHead: header(restTitle, "Clear", help: "Take out everything that is left") { app.change { $0.clear(.rest, position: $1) } }
                 case .more: Text("and \((app.player.queue.rest.count - 200).formatted()) more").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                 case .song(let item): song(item, state)
                 }
@@ -43,12 +41,6 @@ struct QueueList: View {
             .ownScrollBar(outset: DS.Space.n)
             Rectangle().fill(DS.Ink.line).frame(height: 1)
             footer.padding(.horizontal, 8).frame(height: 36)
-        }
-        .task(id: moves) {
-            guard moves > 0 else { return }
-            withAnimation(DS.Motion.select) { showsMoved = true }
-            guard (try? await Task.sleep(for: .seconds(6))) != nil else { return }
-            withAnimation(DS.Motion.select) { showsMoved = false }
         }
     }
 
@@ -67,6 +59,13 @@ struct QueueList: View {
         return (rows, fixed)
     }
 
+    /// Songs that were put between the source's own don't come from it.
+    private var restTitle: String {
+        let queue = app.player.queue, count = queue.rest.count
+        if queue.rest.contains(where: \.isAdded) { return count == 1 ? "1 song later" : "\(count) songs later" }
+        return "\(count) from \(queue.source?.name ?? "your queue")"
+    }
+
     private func song(_ item: QueueItem, _ state: RowState) -> some View {
         // A menu on one of several selected songs is for all of them.
         let all = selected.contains(item.id) ? selected : [item.id], count = all.count
@@ -76,7 +75,7 @@ struct QueueList: View {
                 PopItem(count == 1 ? "Move to Up Next" : "Move \(count) Songs to Up Next") { toUpNext(all) }
                 PopItem("Move to End of Queue") { app.change { $0.move(all, to: .rest, position: $1) } }
                 if count == 1 {
-                    PopItem("Stop After This Song") { app.player.edit { queue, _ in queue.stop(after: item.id) }; app.say("Stops after \(app.index[item.track]?.title ?? "this song")") }
+                    PopItem(app.player.queue.stopPoint == .song(item.id) ? "Don't Stop After This Song" : "Stop After This Song") { app.toggleStop(after: item) }
                     if let track = app.index[item.track] { PopItem.divider; app.places(of: track) }
                 }
                 PopItem.divider
@@ -91,7 +90,7 @@ struct QueueList: View {
     private func remove(_ ids: Set<Int>) {
         guard !ids.isEmpty else { return }
         app.change { $0.remove(ids, position: $1) }
-        app.say(ids.count == 1 ? "Removed from the queue. ⌘Z brings it back." : "Removed \(ids.count) songs from the queue. ⌘Z brings them back.")
+        app.sayWithUndo(ids.count == 1 ? "Removed from the queue" : "Removed \(ids.count) songs from the queue")
     }
 
     /// The lane and the song that a gap between two rows stands for.
@@ -104,7 +103,7 @@ struct QueueList: View {
     private func move(_ ids: Set<Int>, _ landing: Landing<Row>) {
         let place = place(landing, without: ids)
         app.change { $0.move(ids, to: place.lane, before: place.before, position: $1) }
-        moves += 1
+        app.sayWithUndo(place.lane == .upNext ? "Moved in Up Next" : "Moved in the queue")
     }
     private func drop(_ songs: [Track], _ landing: Landing<Row>) {
         let place = place(landing)
@@ -119,7 +118,7 @@ struct QueueList: View {
             Spacer(minLength: 0)
             if bringsBack, let change = app.lastQueueChange {
                 let tookAway = [.play, .playNow, .clear, .remove, .jump, .goBack].contains(change)
-                Button { app.undo(); app.say(tookAway ? "The queue from before is back" : "Undid the last change to the queue") } label: {
+                Button { app.undo() } label: {
                     HStack(spacing: 6) { Image(systemName: "arrow.uturn.backward"); Text(tookAway ? "Bring back" : "Undo") }.labelStyle().foregroundStyle(DS.Ink.primary).frame(minHeight: 30)
                 }
                 .buttonStyle(PressStyle(kind: .link)).fixedSize().accessibilityLabel(tookAway ? "Bring back" : "Undo")
@@ -140,11 +139,8 @@ struct QueueList: View {
                 let left = app.player.queue.secondsLeft(at: app.player.position)
                 if app.player.queue.upNext.isEmpty, app.player.queue.rest.isEmpty, app.now.track == nil { Text("Nothing is playing") } else { Text(left.map { $0 < 60 ? "Last minute" : "\(Duration.seconds($0).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) left" } ?? "Repeats") }
                 if let end = app.player.endsAt, app.player.isPlaying { Text("· ends \(end.formatted(date: .omitted, time: .shortened))") }
+                if let sleeps = app.sleepText { Text("· \(sleeps)") }
                 Spacer(minLength: 0)
-                if showsMoved {
-                    Text("Moved.")
-                    Button { app.undo(); showsMoved = false } label: { Text("Undo").foregroundStyle(scheme.accentColor) }.buttonStyle(PressStyle(kind: .link)).accessibilityLabel("Undo the move")
-                }
             }
             .font(DS.Font.number).foregroundStyle(DS.Ink.secondary).lineLimit(1)
         }
@@ -162,8 +158,8 @@ private struct QueueCard: ViewModifier {
     @State private var isOver = false
     @State private var frame = CGRect.zero
     func body(content: Content) -> some View {
-        // Also lit while the songs are over the list inside it.
-        let isLit = isOver || (carry.item != nil && carry.isUp && carry.count > 0 && frame.contains(carry.place))
+        // Lit from the moment songs are picked up anywhere else, so that it is seen where they can go.
+        let isLit = isOver || carry.began.map { !frame.contains($0) } ?? false
         content.padding(DS.Space.n).glassPanel()
             .overlay { RoundedRectangle(DS.Radius.panel).strokeBorder(scheme.accentColor, lineWidth: 2).opacity(isLit ? 1 : 0).animation(DS.Motion.hover, value: isLit).allowsHitTesting(false) }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
@@ -176,29 +172,31 @@ private struct QueueRow: View {
     let state: RowState
     let play: () -> Void
     @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
     @State private var isHovered = false
     var body: some View {
-        let track = app.index[item.track], isLit = isHovered && !state.isQuiet
+        let track = app.index[item.track], isLit = isHovered && !state.isQuiet, isMissing = track?.canPlay != true
         HStack(spacing: 12) {
             Group {
-                if isLit { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else { Text(state.number.map { String(format: "%02d", $0) } ?? "") }
+                if isMissing { Image(systemName: "exclamationmark.triangle").tip("This song can't be played right now") } else if isLit { KeySymbol(kind: .play).fill(DS.Ink.primary).frame(width: 16, height: 16) } else { Text(state.number.map { String(format: "%02d", $0) } ?? "") }
             }.font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 30, alignment: .leading)
             CoverArt(cover: track?.cover, name: track?.coverName ?? "?", size: .row).frame(width: DS.Size.thumb)
             VStack(alignment: .leading, spacing: 1) {
                 Text(track?.title ?? "No longer in the library").font(DS.Font.row)
                 Text(track?.artist ?? "").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
-            }.lineLimit(1)
+            }.lineLimit(1).opacity(isMissing ? 0.38 : 1)
             Spacer(minLength: 4)
+            if app.player.queue.stopItem == item.id { Image(systemName: "arrow.right.to.line").font(DS.Font.small).foregroundStyle(scheme.accentColor).tip("The music stops after this song") }
             if track?.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).tip("Apple Music download") }
             if isLit, state.number != nil { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).tip("Drag to another place") } else {
-                Text(clockText(item.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
+                Text(isMissing ? "Missing" : clockText(item.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }
         }
         .foregroundStyle(DS.Ink.primary)
         .padding(.horizontal, 8).frame(height: DS.Size.songRow + (app.settings.choices.largeRows ? 10 : 0))
         .modifier(RowLook(isSelected: state.isSelected, isQuiet: state.isQuiet, isRinged: state.isRinged, isHovered: $isHovered, play: play))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")")
+        .accessibilityLabel("\(track?.title ?? "No longer in the library"), \(track?.artist ?? "")\(track?.access == .protected ? ", Apple Music download" : "")\(isMissing ? ", missing" : "")")
         .accessibilityAddTraits(state.isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default, play)
     }
 }

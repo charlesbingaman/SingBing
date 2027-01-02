@@ -40,8 +40,8 @@ public enum Manual {
         ], commands: [.commandSearch]),
         Topic(id: "pages", title: "Pages", paragraphs: [
             "Library holds your albums, artists, songs, genres and composers. Playlists holds your lists. Now Playing shows the song with its cover, lyrics, facts and queue. The tabs are at the top left, and you can also tap the small cover in the control strip to open Now Playing.",
-            "From the playing song you can jump to its album or its artist.",
-        ], commands: [.showLibrary, .showPlaylists, .showNowPlaying, .goToAlbum, .goToArtist]),
+            "From the playing song you can jump to its album or its artist. Back returns to where you were, also with the side buttons of a mouse.",
+        ], commands: [.showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .goToAlbum, .goToArtist]),
         Topic(id: "origin", title: "Local files and Apple Music", paragraphs: [
             "If your folder holds Apple Music downloads, the side menu of the library has a switch for all music, local files or Apple Music. It counts for albums, artists, songs, genres, composers, favorites and the recently added, and SingBing remembers it.",
             "A song that you have both ways is shown once, as your own file. Search and playlists always cover all your music.",
@@ -55,7 +55,7 @@ public enum Manual {
         ], commands: [.volumeUp, .volumeDown, .mute]),
         Topic(id: "queue", title: "The queue", paragraphs: [
             "Playing a song in an album queues the rest of that album. Add to Up Next puts songs right after the playing one, and then the album goes on where it was. Add to Queue puts them at the very end.",
-            "Drag songs to change their order. Every change to the queue can be undone.",
+            "Drag songs to change their order. Every change to the queue can be undone, as can changes to your playlists and to the look.",
         ], commands: [.toggleQueue, .clearUpNext, .undoQueue, .redoQueue]),
         Topic(id: "order", title: "Shuffle and repeat", paragraphs: [
             "There are three ways to shuffle: single songs, whole albums, or songs spaced so that one artist doesn't come twice in a row if it can be avoided. Turning shuffle off brings back the earlier order.",

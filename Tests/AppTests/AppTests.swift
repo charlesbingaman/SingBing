@@ -21,6 +21,12 @@ extension OneApp {
 
     static func app() async throws -> AppModel {
         if let made { return made }
+        let app = try await makeApp()
+        made = app
+        return app
+    }
+    /// Suites run side by side, so each needs an app of its own.
+    static func makeApp() async throws -> AppModel {
         _ = NSApplication.shared
         let base = FileManager.default.temporaryDirectory.appending(path: "SingBing app test " + UUID().uuidString, directoryHint: .isDirectory)
         let music = base.appending(path: "Music", directoryHint: .isDirectory)
@@ -33,8 +39,7 @@ extension OneApp {
         // No sound comes out of this Mac during tests.
         app.player.volume.isMuted = true
         try await until("the library") { app.index.all.count >= 76 }
-        #expect(app.index.all.count == 76, "\(app.folderStatus) \(app.notice ?? "")")
-        made = app
+        #expect(app.index.all.count == 76, "\(app.folderStatus) \(app.notice?.text ?? "")")
         return app
     }
 
@@ -97,7 +102,7 @@ extension OneApp {
         func count() async throws -> Int { try await app.library.entries(of: list.id).count }
         for _ in 0..<100 where try await count() != 3 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(try await count() == 3)
-        try await Self.until("undo") { app.canUndo }
+        try await Self.until("undo") { app.undoName == "Add Song to Evening" }
         app.perform(.undoQueue)
         for _ in 0..<100 where try await count() != 2 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(try await count() == 2)
@@ -170,7 +175,7 @@ extension OneApp {
         // A list of Apple Music can be sorted, queued and played, and nothing else.
         let theirs = try #require(app.browser.playlists.first { $0.id == first })
         #expect(theirs.isAppleMusic && !app.add([all[40].id], to: theirs))
-        #expect(app.notice?.contains("can't be changed here") == true)
+        #expect(app.notice?.text.contains("can't be changed here") == true)
         app.sort(theirs, by: .title, descending: false)
         try await Self.until("its songs by name") { if case .playlist(let p, let e) = app.browser.content { p.sort == .title && e.map(\.track.title) == e.map(\.track.title).sorted() } else { false } }
         try await Self.until("the notice to leave") { app.notice == nil }
@@ -184,7 +189,7 @@ extension OneApp {
         // The person's own hold only their own songs.
         let apple = all.filter { $0.access == .protected }.map(\.id)
         #expect(apple.count == 2 && !app.startPlaylist(with: apple) && app.panel == nil)
-        #expect(app.notice?.contains("songs you own") == true)
+        #expect(app.notice?.text.contains("songs you own") == true)
         app.pickPlaylist(for: apple); #expect(app.panel == nil)
         let mine = all.filter { $0.access == .open }.prefix(6).map(\.id)
         #expect(app.startPlaylist(with: mine + apple) && app.panel == .newPlaylist(mine))
@@ -193,7 +198,7 @@ extension OneApp {
         try await Self.until("the new list") { if case .playlist(let p, let e) = app.browser.content { p.name == "My Own" && e.count == 6 } else { false } }
         let own = try #require(app.browser.playlists.first { $0.name == "My Own" })
         #expect(!app.add(apple, to: own) && app.add([all[50].id] + apple, to: own))
-        #expect(app.notice?.contains("left out") == true)
+        try await Self.until("the notice") { app.notice?.text.contains("left out") == true }
         try await Self.until("seven songs") { if case .playlist(_, let e) = app.browser.content { e.count == 7 } else { false } }
         try await Self.until("the notice to leave") { app.notice == nil }
         try await draw(app, "playlist-own", big); try await draw(app, "playlist-own-small", CGSize(width: 1080, height: 700))

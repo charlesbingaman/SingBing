@@ -2,7 +2,6 @@ import AppKit
 import Commands
 import LivingColor
 import MusicLibrary
-import Playback
 import Shared
 import SwiftUI
 
@@ -10,8 +9,10 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var isStill
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
+    /// A file or a folder from the Finder is over the window.
+    @State private var isOver = false
+    /// A playlist file that was dropped, for the import.
+    @State private var playlistFile: URL?
 
     var body: some View {
         let edge = app.edge, gap = app.settings.choices.gapWidth
@@ -25,7 +26,9 @@ struct RootView: View {
             // In a window the color runs to the edge. The black frame belongs to full screen.
             .padding(app.isFullScreen ? gap : 0)
             .animation(isStill ? nil : DS.Motion.move, value: edge)
+            .covered(isCovered)
             overlays
+            NoticeLayer(isOver: isOver)
             CarriedView()
             PopMenuLayer()
             TipLayer()
@@ -42,17 +45,28 @@ struct RootView: View {
         .environment(\.scheme, app.now.scheme)
         .environment(\.glassStyle, app.settings.choices.glass)
         .environment(\.tips, .shared)
+        // Here and not at each button: the Mac draws its blue ring around a button from outside.
+        .focusEffectDisabled()
         .tint(app.now.scheme.accentColor)
-        .onAppear {
-            app.openWindow = { window in
-                switch window { case .settings: openSettings(); case .help, .mini: openWindow(id: window.rawValue) }
-            }
+        .modifier(OpensWindows())
+        .dropDestination(for: URL.self) { urls, _ in urls.first.map(take) ?? false } isTargeted: { isOver = $0 }
+        .onChange(of: app.panel) { if app.panel == nil { playlistFile = nil } }
+    }
+
+    /// A panel lies over the page and the strip. The customization menu stands beside them and covers nothing.
+    private var isCovered: Bool { app.panel != nil && app.panel != .appearance }
+
+    /// Something from the Finder. Another music folder is a large step, so that is asked first.
+    private func take(_ url: URL) -> Bool {
+        if isCovered { app.say("Close what is open first, then drop it again."); return false }
+        switch app.look(at: url) {
+        case .folder: app.show(.useFolder(url))
+        case .firstFolder: app.use(folder: url)
+        case .sameFolder: app.say("“\(url.lastPathComponent)” is your music folder already.")
+        case .playlists: playlistFile = url; app.show(.importPlaylists)
+        case .other: app.say("Drop a music folder or a playlist file. Single songs can't be added."); return false
         }
-        .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first, url.hasDirectoryPath else { return false }
-            app.use(folder: url)
-            return true
-        }
+        return true
     }
 
     private func strip(_ edge: Edge) -> some View {
@@ -96,9 +110,12 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(PageFrame())
         .clipShape(PieceShape(inner: app.isFullScreen ? nil : edge, beside: app.menuIsOpen ? app.menuEdge : nil))
-        // At the bottom, where it covers neither the way back nor a page's title.
-        .overlay(alignment: .bottom) { NoticeView().padding(.bottom, DS.Space.l) }
+        .overlay {
+            PieceShape(inner: app.isFullScreen ? nil : edge, beside: app.menuIsOpen ? app.menuEdge : nil).strokeBorder(app.now.scheme.accentColor, lineWidth: 3)
+                .opacity(isOver && !isCovered ? 1 : 0).animation(DS.Motion.hover, value: isOver).allowsHitTesting(false)
+        }
     }
 
     private var needsFolder: Bool {
@@ -108,7 +125,7 @@ struct RootView: View {
     @ViewBuilder private var overlays: some View {
         // The customization menu is no overlay. It stands beside the page.
         if let panel = app.panel, panel != .appearance {
-            Color.black.opacity(0.45).onTapGesture { app.panel = nil }.transition(.opacity)
+            DS.Ink.veil.onTapGesture { app.closePanel() }.accessibilityHidden(true).transition(.opacity)
             Group {
                 switch panel {
                 case .search: SearchPanel().padding(.top, 140).frame(maxHeight: .infinity, alignment: .top)
@@ -117,9 +134,11 @@ struct RootView: View {
                 case .addToPlaylist(let songs): AddToPlaylistPanel(songs: songs)
                 case .newPlaylist(let songs): NewPlaylistPanel(songs: songs)
                 case .rename(let list): RenamePanel(list: list)
-                case .importPlaylists: ImportPanel()
+                case .importPlaylists: ImportPanel(file: playlistFile)
+                case .useFolder(let url): FolderPanel(url: url)
                 }
             }
+            .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
             .transition(isStill ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
         }
     }
@@ -213,44 +232,96 @@ private struct WindowWatcher: NSViewRepresentable {
     }
 }
 
-/// One line that comes and goes: what just happened, or why a song was skipped.
-private struct NoticeView: View {
+/// Opens the other windows for the model, which has no way of its own. Kept by whichever window is there.
+struct OpensWindows: ViewModifier {
     @Environment(AppModel.self) private var app
-    /// The problem that was on screen long enough.
-    @State private var seen: Player.Problem?
-    var body: some View {
-        let problem = app.player.problem == seen ? nil : app.player.problem
-        Group {
-            if let problem {
-                line("\(app.index[problem.track]?.title ?? "A song") was skipped. \(problem.reason)", "exclamationmark.triangle.fill", DS.Ink.error)
-            } else if let notice = app.notice {
-                line(notice, nil, DS.Ink.primary)
-            } else if let reading = app.reading {
-                line("Reading your music: \(reading.done.formatted()) of \(reading.total.formatted())", nil, DS.Ink.primary)
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    func body(content: Content) -> some View {
+        content.onAppear {
+            app.openWindow = { window in
+                switch window { case .settings: openSettings(); case .main, .help, .mini: openWindow(id: window.rawValue) }
             }
         }
-        .task(id: app.player.problem) {
-            guard let now = app.player.problem, (try? await Task.sleep(for: .seconds(8))) != nil else { return }
-            seen = now
+    }
+}
+
+/// What just happened, at the bottom of the page and above every panel.
+private struct NoticeLayer: View {
+    let isOver: Bool
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        Group { if isOver, app.panel == nil { NoticeLook(text: "Drop a music folder or a playlist file here").transition(.opacity) } else { NoticeView() } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(beside)
+            .animation(DS.Motion.still, value: isOver)
+    }
+    /// The strip and the customization menu, so that it stands in the middle of the page.
+    private var beside: EdgeInsets {
+        let gap = app.settings.choices.gapWidth, frame = app.isFullScreen ? gap : 0, edge = app.edge
+        func side(_ one: Edge) -> Double {
+            frame + DS.Space.n + (edge == one ? (edge.isUpright ? DS.Size.stripUpright : DS.Size.strip) + gap : 0) + (app.menuIsOpen && app.menuEdge == one ? app.menuWidth + gap : 0)
         }
-        .animation(DS.Motion.move, value: app.notice).animation(DS.Motion.move, value: problem)
+        return EdgeInsets(top: side(.top), leading: side(.left), bottom: side(.bottom), trailing: side(.right))
     }
-    /// As wide as its words, and wrapped if they are long.
-    private func line(_ text: String, _ symbol: String?, _ color: Color) -> some View {
-        ViewThatFits(in: .horizontal) { words(text, symbol, color).fixedSize(); words(text, symbol, color) }
-            .frame(maxWidth: 720)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-    private func words(_ text: String, _ symbol: String?, _ color: Color) -> some View {
-        HStack(spacing: 10) {
-            if let symbol { Image(systemName: symbol).foregroundStyle(color) }
-            Text(text).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(3)
+}
+
+/// One notice at a time: what just happened with at most one thing to do about it, or how far the reading is.
+struct NoticeView: View {
+    var isSmall = false
+    /// For the small windows: neither how far the reading is, nor the notice that stays while the folder is away.
+    var isPassingOnly = false
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    var body: some View {
+        let notice = isPassingOnly && app.notice?.id == 0 ? nil : app.notice, move = isStill ? DS.Motion.still : DS.Motion.move
+        let way = isStill ? AnyTransition.opacity : .move(edge: .bottom).combined(with: .opacity)
+        ZStack(alignment: .bottom) {
+            if let notice {
+                NoticeLook(text: notice.text, isProblem: notice.isProblem, isSmall: isSmall, action: notice.action.map { action in (action.title, { app.pressNotice() }) },
+                           close: notice.isProblem ? { app.dismissNotice() } : nil)
+                    .id(notice.id).transition(way)
+            } else if !isPassingOnly, let reading = app.reading {
+                NoticeLook(text: "Reading your music", isSmall: isSmall, progress: (reading.done, reading.total)).transition(way)
+            }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12).fixedSize(horizontal: false, vertical: true)
-        // A capsule as long as it is one line. A larger radius than half the height would leave marks at the sides.
-        .background(DS.Ink.solid, in: Self.shape).overlay(Self.shape.strokeBorder(DS.Ink.edge, lineWidth: 1))
+        .animation(move, value: notice).animation(move, value: app.reading == nil)
     }
-    private static let shape = SwiftUI.RoundedRectangle(cornerRadius: 21, style: .circular)
+}
+
+/// A capsule as wide as its words, and wrapped if they are long.
+struct NoticeLook: View {
+    let text: String
+    var isProblem = false, isSmall = false
+    var action: (title: String, run: () -> Void)?
+    var close: (() -> Void)?
+    var progress: (done: Int, total: Int)?
+    @Environment(\.scheme) private var scheme
+    var body: some View {
+        ViewThatFits(in: .horizontal) { line.fixedSize(); line }.frame(maxWidth: 720).accessibilityElement(children: .contain)
+    }
+    private var line: some View {
+        HStack(spacing: isSmall ? DS.Space.s : DS.Space.m) {
+            if isProblem { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DS.Ink.warn).accessibilityLabel("Problem") }
+            Text(text).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(isSmall ? 2 : 3).padding(.vertical, isSmall ? 4 : 10)
+            if let progress {
+                WorkBar(part: Double(progress.done) / Double(max(progress.total, 1))).frame(width: isSmall ? 60 : 160)
+                Text("\(progress.done.formatted()) of \(progress.total.formatted())").font(DS.Font.number).monospacedDigit().foregroundStyle(DS.Ink.secondary).fixedSize()
+            }
+            if let action {
+                Button(action: action.run) { Text(action.title).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(scheme.accentColor).fixedSize().padding(.horizontal, DS.Space.m).frame(height: height - 8) }
+                    .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).padding(.trailing, close == nil ? -DS.Space.m : 0)
+            }
+            if let close {
+                Button(action: close) { Image(systemName: "xmark").font(DS.Font.small).foregroundStyle(DS.Ink.secondary).frame(width: height - 8, height: height - 8) }
+                    .buttonStyle(PressStyle(shape: AnyShape(Circle()))).accessibilityLabel("Close").padding(.leading, action == nil ? 0 : -DS.Space.s).padding(.trailing, -DS.Space.m)
+            }
+        }
+        .padding(.horizontal, isSmall ? DS.Space.n : 20).frame(minHeight: height).fixedSize(horizontal: false, vertical: true)
+        // A larger radius than half the height of one line would leave marks at the sides.
+        .background(DS.Ink.solid, in: shape).overlay(shape.strokeBorder(DS.Ink.edge, lineWidth: 1)).shadow(color: .black.opacity(0.45), radius: 14, y: 8)
+    }
+    private var height: Double { isSmall ? 36 : DS.Size.touch }
+    private var shape: SwiftUI.RoundedRectangle { SwiftUI.RoundedRectangle(cornerRadius: height / 2, style: .circular) }
 }
 
 private struct TopBar: View {
@@ -264,16 +335,16 @@ private struct TopBar: View {
                     let command: AppCommand = switch page { case .library: .showLibrary; case .playlists: .showPlaylists; case .nowPlaying: .showNowPlaying }
                     app.perform(command)
                 }
-                PillButton(symbol: "magnifyingglass") { app.perform(.commandSearch) }.accessibilityLabel("Search").tip("Search and commands (⌘K)")
+                PillButton(symbol: "magnifyingglass") { app.perform(.commandSearch) }.accessibilityLabel("Search").tip("Search and commands", shortcut: app.key(of: .commandSearch)?.symbol)
                 Spacer(minLength: 0)
-                PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown) { app.perform(.toggleQueue) }.accessibilityLabel("Queue").tip("Show or hide the queue (Q)")
+                PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown) { app.perform(.toggleQueue) }.accessibilityLabel("Queue").tip(app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
                 if app.page == .nowPlaying, app.roomWidth > 1250 {
                     SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.move) { app.settings.choices.layout = new } }
                         .accessibilityLabel("Layout")
-                } else if let source = app.player.queue.source, app.roomWidth > 1250 {
-                    PillButton(title: "Playing from \(source.name)") { app.openSource() }.frame(maxWidth: 340).fixedSize(horizontal: true, vertical: false)
+                } else if let source = app.player.queue.source, let place = app.playingFrom, app.roomWidth > 1250 {
+                    PillButton(title: "Playing from \(source.name)") { app.open(place) }.tip("Go to \(source.name)").frame(maxWidth: 340).fixedSize(horizontal: true, vertical: false)
                 }
-                PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").tip("Appearance (\(app.key(of: .toggleAppearance)?.symbol ?? ""))")
+                PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").tip("Appearance", shortcut: app.key(of: .toggleAppearance)?.symbol)
             }
         }
         .frame(height: DS.Size.topBar)
@@ -282,19 +353,20 @@ private struct TopBar: View {
 }
 
 extension AppModel {
-    func openSource() {
-        guard let source = player.queue.source else { return }
-        switch source.kind {
-        case .album: if let track = player.current { open(.album(track.albumID)) }
-        case .artist: open(.artist(source.name))
-        case .genre: open(.genre(source.name))
-        case .composer: open(.composer(source.name))
-        case .playlist: if let id = UUID(uuidString: source.key) { open(.playlist(PlaylistID(id))) }
-        case .search, .songs: open(.section(.songs))
+    enum Dropped { case firstFolder, sameFolder, folder, playlists, other }
+    func look(at url: URL) -> Dropped {
+        guard url.isFileURL else { return .other }
+        guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+            return ["xml", "plist", "m3u", "m3u8"].contains(url.pathExtension.lowercased()) ? .playlists : .other
+        }
+        switch folderStatus {
+        case .notChosen: return .firstFolder
+        case .ready(let old), .away(let old): return old.standardizedFileURL.path == url.standardizedFileURL.path ? .sameFolder : .folder
         }
     }
+    /// The Open panel or the drop is the permission to read it.
     func use(folder url: URL) {
-        do { try folder.choose(url) } catch { return say("SingBing couldn't open that folder.") }
-        Task { await openFolder() }
+        do { try folder.choose(url) } catch { return say("SingBing couldn't open that folder.", isProblem: true) }
+        Task { await openFolder(isAsked: true) }
     }
 }

@@ -182,6 +182,27 @@ extension OneApp {
         try hand.picture("drag-queue-out")
         try await hand.drop()
         #expect(app.player.queue.rest.map(\.id) == old)
+        // In the gap around the page it is taken out, and comes back with undo.
+        let page = Carry.shared.page
+        try await hand.pull(from: row(1, list), to: CGPoint(x: list.midX, y: page.maxY + 7))
+        try hand.picture("drag-remove")
+        try await hand.drop()
+        #expect(app.player.queue.rest.map(\.id) == old.filter { $0 != old[1] })
+        try hand.picture("drag-remove-after")
+        app.undo()
+        #expect(app.player.queue.rest.map(\.id) == old)
+        // A hidden queue opens for a song that rests at the edge.
+        // Not with the command: without a main window that would only bring the window back.
+        app.settings.choices.queueShown[app.page] = false
+        try await hand.settle()
+        #expect(!app.queueIsShown)
+        try await hand.pull(from: song, to: CGPoint(x: page.maxX - 10, y: 500))
+        try await hand.settle(0.6)
+        try hand.picture("drag-opens-queue")
+        #expect(app.queueIsShown)
+        hand.send(.leftMouseDragged, CGPoint(x: 700, y: 900))
+        try await hand.drop()
+        app.settings.choices.queueShown[app.page] = true
     }
 
     @Test func playlist() async throws {

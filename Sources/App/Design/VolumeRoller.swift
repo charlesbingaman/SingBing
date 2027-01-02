@@ -8,10 +8,15 @@ struct VolumeRoller: View {
     let volume: Volume
     /// How far it goes for one swipe, from the settings.
     var travel = 1.0
+    /// Where no number stands beside it, it shows one itself while it is turned.
+    var showsNumber = false
+    /// Smaller where it is narrow, because the corners need their room.
+    var radius = DS.Radius.key
     let roll: (Double) -> Void
     let mute: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var isHovered = false
+    @State private var isTurning = false
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
@@ -28,16 +33,30 @@ struct VolumeRoller: View {
         .background(DS.Ink.groove)
         .overlay(LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0), .init(color: .clear, location: 0.32), .init(color: .white.opacity(0.14), location: 0.5),
                                         .init(color: .clear, location: 0.68), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom))
-        .clipShape(RoundedRectangle(DS.Radius.key))
-        .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(.white.opacity(contrast == .increased ? 0.9 : isHovered ? 0.6 : 0.22), lineWidth: isHovered ? 2 : 1.3))
+        .clipShape(RoundedRectangle(radius))
+        .overlay(RoundedRectangle(radius).strokeBorder(.white.opacity(contrast == .increased ? 0.9 : isHovered ? 0.6 : 0.22), lineWidth: isHovered ? 2 : 1.3))
         .brightness(isHovered ? 0.06 : 0)
         .overlay(RollerTouch(roll: { roll($0 * travel) }, tap: mute))
         .opacity(volume.isMuted ? 0.55 : 1)
+        .overlay { if showsNumber, isTurning { number.transition(.opacity) } }
+        .onChange(of: volume) { if showsNumber { withAnimation(DS.Motion.hover) { isTurning = true } } }
+        .task(id: Turn(volume: volume, isOn: isTurning)) {
+            guard isTurning, (try? await Task.sleep(for: .seconds(DS.Motion.numberStay))) != nil else { return }
+            withAnimation(DS.Motion.hoverOut) { isTurning = false }
+        }
         .accessibilityElement().accessibilityLabel("Volume").accessibilityValue(volume.isMuted ? "Muted" : "\(volume.percent) percent")
         .accessibilityAdjustableAction { roll($0 == .increment ? 0.05 : -0.05) }
+        .accessibilityAction { mute() }.accessibilityAction(named: volume.isMuted ? "Unmute" : "Mute") { mute() }
         .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
         .pointerStyle(.rowResize)
         .tip("Swipe up or down. Click to mute.")
+    }
+
+    private struct Turn: Equatable { var volume: Volume; var isOn: Bool }
+    private var number: some View {
+        Group { if volume.isMuted { Image(systemName: "speaker.slash.fill").font(DS.Font.strong) } else { Text("\(volume.percent)").font(DS.Font.strong).monospacedDigit() } }
+            .foregroundStyle(DS.Ink.primary).frame(minWidth: 38, minHeight: 30)
+            .background(DS.Ink.tip, in: RoundedRectangle(DS.Radius.item)).allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

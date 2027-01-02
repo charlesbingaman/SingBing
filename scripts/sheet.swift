@@ -9,7 +9,7 @@ begin()
 let (cmd, shift, option, control): (CGEventFlags, CGEventFlags, CGEventFlags, CGEventFlags) = (.maskCommand, .maskShift, .maskAlternate, .maskControl)
 let started = Date()
 /// Parts that begin after this are left out, so that what there is gets written and uploaded.
-let enough = 13 * 60.0
+let enough = 23 * 60.0
 func part(_ name: String, _ body: () -> Void) {
     guard !app.isTerminated else { return check("\(name): the app still runs", false) }
     guard Date().timeIntervalSince(started) < enough else { return check("\(name): there is time left for it", false) }
@@ -268,6 +268,27 @@ part("A playlist") {
     check("All six songs are in the playlist: \(rows.count)", rows.count == 6)
     rowStates(rows1, "Playlist song", rows, playing: rows.firstIndex { $0.name.hasPrefix("Barometer, ") })
 }
+part("Genre and composer lists") {
+    for (section, title) in [("Genres", "Genre song"), ("Composers", "Composer song")] {
+        key(digits[1], cmd)
+        guard tap(section, in: sideBox()) else { continue }
+        wait(0.8)
+        let main = mainBox()
+        // The first one in the list, below the line with its path and the order.
+        guard let first = survey().filter({ $0.role == "AXButton" && main.contains($0.box) && $0.box.width > 200 && $0.box.height > 48 }).min(by: { ($0.box.minY, $0.box.minX) < ($1.box.minY, $1.box.minX) }) else { check("\(section) has something to open", false); continue }
+        click(first.middle); wait(0.8)
+        // The songs lie below the albums.
+        scroll(-400, at: main.origin.applying(.init(translationX: main.width / 2, y: main.height / 2))); wait(0.6)
+        let rows = songRows(ofList)
+        guard let row = rows.dropFirst().first else { check("\(section): \(first.name) shows its songs", false); continue }
+        rows1.row(title, states(title, row))
+        mouse(.mouseMoved, row.middle); wait(0.4)
+        rows1.row("\(title): the list", [cell("one under the pointer", main, zoom: 1.2).0])
+        choose(row)
+        rows1.row("\(title), selected", states(title, row, as: "selected"))
+        choose(row)
+    }
+}
 
 // MARK: 2. Menus
 
@@ -356,8 +377,12 @@ part("Menus") {
 /// - Parameter expected: what the order has to be. Nil where nothing may change.
 func carry(_ paper: Paper, _ name: String, _ from: CGPoint, _ to: CGPoint, _ box: CGRect, zoom: Double = 2, of order: () -> [String] = { queueRows().map(\.name) }, expected: (([String]) -> [String])?) {
     let old = order()
-    hold(from, to)
+    // Not quite where it will land, so that what is carried is seen apart from the gap.
+    let near = CGPoint(x: to.x - 26, y: to.y + (to.y < from.y ? 20 : -20))
+    hold(from, near)
     let held = cell("held: \(name)", box, zoom: zoom).0
+    for step in 1...5 { let t = Double(step) / 5; mouse(.leftMouseDragged, CGPoint(x: near.x + (to.x - near.x) * t, y: near.y + (to.y - near.y) * t)); wait(0.03) }
+    wait(0.5)
     mouse(.leftMouseUp, to); wait(1.4); park()
     let new = order(), wanted = expected?(old) ?? old
     // A longer queue doesn't show all of its last songs.
@@ -449,20 +474,31 @@ func menuBox(_ all: [Piece]? = nil) -> CGRect? {
     return CGRect(x: more.box.minX - 24, y: page.minY, width: more.box.width + 48, height: page.height)
 }
 /// Something in the menu, scrolled to where it can be seen.
-func shown(_ name: String, orWords: Bool = false) -> Piece? {
+/// - Parameter inTheMiddle: for a picture, because what is near an edge is faded there.
+func shown(_ name: String, orWords: Bool = false, inTheMiddle: Bool = true) -> Piece? {
     guard let menu = menuBox() else { check("The customization menu is open", false); return nil }
     // Also what is above or below it.
     let column = CGRect(x: menu.minX, y: -5000, width: menu.width, height: 10000), head = menu.minY + 84, foot = menu.maxY - 14, at = CGPoint(x: menu.minX + 8, y: menu.midY)
     var last: (y: Double, way: Double)?, turn = 1.0
     for n in 0..<24 {
         guard let one = seek(name, in: column, orWords: orWords) else { scroll(n < 8 ? -200 : 200, at: at); wait(0.15); continue }
-        if one.box.minY >= head, one.box.maxY <= foot { return one }
+        if one.box.minY >= head, one.box.maxY <= foot {
+            let off = one.box.midY - (head + foot) / 2
+            guard inTheMiddle, abs(off) > (foot - head) * 0.3 else { return one }
+            // At the end of the list it can't go further.
+            scroll(-min(max(off, -300), 300), at: at); wait(0.3)
+            return seek(name, in: column, orWords: orWords) ?? one
+        }
         if let last, (one.box.minY - last.y) * last.way < -1 { turn = -turn }
         let way = one.box.minY < head ? min(head - one.box.minY + 30, 300) : -min(one.box.maxY - foot + 30, 300)
         last = (one.box.minY, way)
         scroll(way * turn, at: at); wait(0.2)
     }
+    // Perhaps only its words have the name.
+    let all = survey().filter { column.contains($0.middle) }
+    if let words = all.first(where: { $0.names.contains { $0.caseInsensitiveCompare(name) == .orderedSame } && $0.box.minY >= head && $0.box.maxY <= foot }) { print("NOTE", name, "is found by its words, as", words.role); return words }
     check("\"\(name)\" can be found in the customization menu", false)
+    print("  there are", all.map { "\($0.role.dropFirst(2)) \($0.names.joined(separator: "/")) \(Int($0.box.minY))" })
     return nil
 }
 func use(_ name: String) -> Bool {
@@ -550,7 +586,8 @@ part("Customization menu: on the library") {
     for (n, one) in swatches().enumerated().dropFirst() { pair("Colors for this album, \(one.name)") { let all = swatches(); guard all.indices.contains(n) else { return false }; click(all[n].middle); return true } }
     pair("Colors for this album, Auto") { swatches().first.map { click($0.middle); return true } ?? false }
     for name in ["Top", "Left", "Right", "Bottom"] { pair("Control strip, \(name)") { use(name) } }
-    for name in ["Black", "Song colors", "Behind the app"] { pair("Space between, \(name)") { use(name) } }
+    // It begins with black.
+    for name in ["Song colors", "Behind the app", "Black"] { pair("Space between, \(name)") { use(name) } }
     for (name, part) in [("widest", 0.97), ("as it was", 0.375)] {
         pair("Width, \(name)") { shown("Width").map { click(CGPoint(x: $0.box.minX + 11 + part * ($0.box.width - 22), y: $0.box.midY)); return true } ?? false }
     }

@@ -1,0 +1,49 @@
+import Observation
+
+/// The albums, artists, genres or composers on the screen, for the arrow keys. `Picks` does the same for songs.
+@MainActor @Observable final class Tiles {
+    enum Step { case left, right, up, down }
+    /// Where the arrow keys are. It has a ring.
+    private(set) var cursor: Place?
+    @ObservationIgnored private var places: [Place] = []
+    @ObservationIgnored private var columns = 1
+    @ObservationIgnored private var open: (Place) -> Void = { _ in }
+
+    /// They came on the screen, in the order they are read, or the number beside each other changed.
+    func offer(_ new: [Place], columns: Int, open: @escaping (Place) -> Void) {
+        (self.columns, self.open) = (max(1, columns), open)
+        guard new != places else { return }
+        places = new
+        // Another page begins without a ring. A list that only got longer keeps it.
+        if let cursor, !new.contains(cursor) { clear() }
+    }
+    func withdraw(_ old: [Place]) {
+        guard places == old else { return }
+        offer([], columns: 1) { _ in }
+    }
+    func clear() { if cursor != nil { cursor = nil } }
+
+    /// - Returns: whether the key was for the tiles. Left and right are only once the ring is there: before, they move through the song.
+    func step(_ step: Step) -> Bool {
+        guard !places.isEmpty else { return false }
+        guard let cursor, let at = places.firstIndex(of: cursor) else {
+            guard step == .up || step == .down else { return false }
+            self.cursor = step == .down ? places.first : places.last
+            return true
+        }
+        let to = switch step {
+        case .left: at - 1
+        case .right: at + 1
+        case .up: at - columns
+        // From the last full row to the end of a shorter one.
+        case .down: at / columns < (places.count - 1) / columns ? min(at + columns, places.count - 1) : at
+        }
+        if places.indices.contains(to) { self.cursor = places[to] }
+        return true
+    }
+    func openCursor() -> Bool {
+        guard let cursor else { return false }
+        open(cursor)
+        return true
+    }
+}

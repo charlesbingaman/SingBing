@@ -19,8 +19,6 @@ struct GlideSlider: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
     @FocusState private var isFocused: Bool
     @State private var isHovered = false
-    /// Taken with the mouse: then the ring for the keyboard stays away.
-    @State private var isByHand = false
     /// How far beside the thumb's middle it was taken, while it is held.
     @State private var grip: Double?
 
@@ -36,14 +34,14 @@ struct GlideSlider: View {
                 Capsule(style: .circular).fill(DS.Ink.fill).frame(height: DS.Size.track)
                 Capsule(style: .circular).fill(scheme.accentColor).frame(width: x, height: DS.Size.track)
                 Circle().fill(.white).frame(width: knob, height: knob).shadow(color: .black.opacity(0.4), radius: 3, y: 2)
-                    .overlay { if isFocused, !isByHand { Circle().stroke(.white, lineWidth: 2).padding(-3) } }
+                    .overlay { if isFocused, Keyboard.shared.isUsed { Circle().stroke(.white, lineWidth: 2).padding(-3) } }
                     .offset(x: x - knob / 2)
             }
             .frame(maxHeight: .infinity).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 // On the thumb it is taken where it is. Beside it, the thumb comes to the pointer.
                 let off = grip ?? (abs(drag.startLocation.x - x) <= DS.Size.knobHeld / 2 ? drag.startLocation.x - x : 0)
-                if grip == nil { (grip, isByHand) = (off, true) }
+                if grip == nil { grip = off }
                 set((drag.location.x - off - Self.inset) / way)
             }.onEnded { _ in
                 grip = nil
@@ -53,11 +51,11 @@ struct GlideSlider: View {
         .frame(height: DS.Size.touch)
         .focusable(isEnabled).focused($isFocused).focusEffectDisabled()
         .onKeyPress(keys: [.leftArrow, .downArrow, .rightArrow, .upArrow], phases: [.down, .repeat]) { press in
-            isByHand = false
+            Keyboard.shared.isUsed = true
             set(part + (press.key == .leftArrow || press.key == .downArrow ? -0.05 : 0.05))
             return .handled
         }
-        .onChange(of: isFocused) { _, isOn in SliderFocus.isOn = isOn; if !isOn { isByHand = false } }
+        .onChange(of: isFocused) { _, isOn in SliderFocus.isOn = isOn }
         .onDisappear { if isFocused { SliderFocus.isOn = false } }
         .onHover { isHovered = $0 }
         .animation(isStill ? nil : DS.Motion.hover, value: knob)

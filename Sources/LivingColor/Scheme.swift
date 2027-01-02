@@ -43,6 +43,14 @@ public struct Scheme: Codable, Equatable, Sendable {
     public var field2Color: Color { Self.color(field2) }
     public var accentColor: Color { Self.color(accent) }
     public var onAccentColor: Color { Self.color(onAccent) }
+    /// The accent for text that stands on the moving colors themselves and not on a card: as light as it has to be.
+    public var accentOnFieldColor: Color {
+        var text = accent
+        // The row of the song that plays has a light fill of its own.
+        let lit = [field1, field2].map { $0 + (1 - $0) * 0.17 }
+        for _ in 0..<20 where lit.contains(where: { text.contrast(with: $0) < 4.5 }) { text += (1 - text) * 0.12 }
+        return Self.color(text)
+    }
 
     /// Before any song has played.
     public static let resting = Composer.scheme(cover: nil, genre: "", tempo: nil, name: "SingBing", pairing: nil)

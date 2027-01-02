@@ -68,7 +68,7 @@ import SwiftUI
 }
 
 extension EnvironmentValues {
-    /// Nil in the windows that look as the Mac does. There a tip is the Mac's own.
+    /// Nil where a window shows none of its own. There a tip is the Mac's.
     @Entry var tips: Tips?
 }
 

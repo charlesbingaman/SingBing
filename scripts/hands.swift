@@ -51,7 +51,7 @@ func begin() {
     print("Screens:", Set(modes.map { "\($0.width)x\($0.height)" }).sorted())
     if let best = modes.max(by: { $0.width * $0.height < $1.width * $1.height }) { print("Chosen:", best.width, best.height, CGDisplaySetDisplayMode(CGMainDisplayID(), best, nil) == .success); wait(3) }
     _ = app
-    print("Reduce Motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    print("Reduce Motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "| Reduce Transparency:", NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
     print("May use accessibility:", AXIsProcessTrusted(), "| screen:", NSScreen.main?.frame ?? .zero, "scale", NSScreen.main?.backingScaleFactor ?? 0)
 }
 

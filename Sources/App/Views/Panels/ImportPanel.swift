@@ -6,7 +6,9 @@ import SwiftUI
 
 /// Brings in playlists from a file of the Music app: how to get the file, which lists to take, and what couldn't be used.
 struct ImportPanel: View {
-    private enum Step { case start, reading, choose, done(PlaylistID?) }
+    private enum Step { case start, reading, choose, importing, done(PlaylistID?) }
+    /// An import goes on when the panel is closed, and then a notice says what came of it.
+    @MainActor private final class Life { var isOpen = true }
     /// For tests, which have no Open panel.
     var file: URL?
     @Environment(AppModel.self) private var app
@@ -15,24 +17,43 @@ struct ImportPanel: View {
     @State private var chosen = Set<Int>()
     @State private var problem: String?
     @State private var showsMissing = false
-    @State private var progress: (Int, Int)?
+    @State private var progress: (done: Int, total: Int)?
+    @State private var life = Life()
+    /// Only the reading, which can be stopped. An import that has begun is finished.
+    @State private var work: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
             PanelHead(title: title)
             switch step {
             case .start: start
-            case .reading: Text(progress.map { "Reading playlist \($0.0 + 1) of \($0.1)…" } ?? "Reading the playlists and looking for their songs…").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
+            case .reading:
+                working(progress == nil ? "Reading the playlists and looking for their songs…" : "Reading the playlists…")
+                HStack { Spacer(); ActionButton(title: "Cancel") { stop() } }
+            case .importing: working("Importing…")
             case .choose: choose
             case .done(let first): done(first)
             }
         }
         .padding(DS.Space.l).frame(width: PanelSize.importing).overlayPanel()
-        .task { if let file { await read(file) } }
+        .onAppear { life.isOpen = true; if let file { begin { await read(file) } } }
+        .onDisappear { life.isOpen = false; work?.cancel() }
     }
 
     private var title: String { if case .done = step { "Playlists Imported" } else { "Import Playlists" } }
-    private func close() { withAnimation(DS.Motion.move) { app.panel = nil } }
+    private func close() { app.closePanel() }
+    private func begin(_ job: @escaping @MainActor () async -> Void) { work?.cancel(); work = Task { await job() } }
+    private func stop() { work?.cancel(); (step, progress, problem) = (.start, nil, nil) }
+    private func working(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            HStack {
+                Text(text).font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
+                Spacer()
+                if let progress { Text("\(progress.done.formatted()) of \(progress.total.formatted())").font(DS.Font.number).monospacedDigit().foregroundStyle(DS.Ink.secondary) }
+            }
+            WorkBar(part: progress.map { Double($0.done) / Double(max($0.total, 1)) })
+        }
+    }
 
     // MARK: Steps
 
@@ -52,8 +73,8 @@ struct ImportPanel: View {
             HStack {
                 Spacer()
                 ActionButton(title: "Open Music") { openMusic() }
-                ActionButton(title: "Choose File…") { if let url = app.choosePlaylistFile() { Task { await read(url) } } }
-                ActionButton(title: "Read from Apple Music", isMain: true) { Task { await readAppleMusic() } }
+                ActionButton(title: "Choose File…") { if let url = app.choosePlaylistFile() { begin { await read(url) } } }
+                ActionButton(title: "Read from Apple Music", isMain: true) { begin { await readAppleMusic() } }.keyboardShortcut(.defaultAction)
             }
         }
     }
@@ -89,7 +110,7 @@ struct ImportPanel: View {
                 Text("\(songs.formatted()) \(songs == 1 ? "song" : "songs") to import").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                 Spacer()
                 ActionButton(title: "Cancel") { close() }
-                ActionButton(title: "Import", isMain: true) { Task { await bring() } }.disabled(chosen.isEmpty)
+                ActionButton(title: "Import", isMain: true) { Task { await bring() } }.keyboardShortcut(.defaultAction).disabled(chosen.isEmpty)
             }.padding(.top, DS.Space.s)
         }
     }
@@ -109,6 +130,7 @@ struct ImportPanel: View {
         let songs = taken.reduce(0) { $0 + $1.items.count }, missing = taken.reduce(0) { $0 + $1.missing.count }
         Text("\(taken.count.formatted()) \(taken.count == 1 ? "playlist" : "playlists"), \(songs.formatted()) \(songs == 1 ? "song" : "songs")")
             .font(DS.Font.strong).foregroundStyle(DS.Ink.primary)
+        if let problem { Text(problem).font(DS.Font.small).foregroundStyle(DS.Ink.error) }
         if missing > 0 {
             HStack(spacing: DS.Space.m) {
                 Text("\(missing.formatted()) \(missing == 1 ? "entry" : "entries") couldn't be used").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
@@ -138,8 +160,8 @@ struct ImportPanel: View {
         }
         HStack {
             Spacer()
-            if showsMissing, missing > 0 { ActionButton(title: "Copy List") { copy(taken) } }
-            ActionButton(title: "Show Playlists", isMain: true) { close(); if let first { app.open(.playlist(first)) } }
+            if showsMissing, missing > 0 { ActionButton(title: "Copy List", done: "Copied") { copy(taken) } }
+            ActionButton(title: "Show Playlists", isMain: true) { close(); if let first { app.open(.playlist(first)) } }.keyboardShortcut(.defaultAction)
         }
     }
 
@@ -148,7 +170,9 @@ struct ImportPanel: View {
     private func read(_ url: URL) async {
         (step, problem) = (.reading, nil)
         do {
-            offer(try await app.readPlaylists(url))
+            let all = try await app.readPlaylists(url)
+            if !Task.isCancelled { offer(all) }
+        } catch _ where Task.isCancelled {
         } catch PlaylistFile.Problem.noPlaylists {
             (step, problem) = (.start, "There are no playlists with songs in that file.")
         } catch {
@@ -157,11 +181,14 @@ struct ImportPanel: View {
     }
     private func readAppleMusic() async {
         (step, problem) = (.reading, nil)
-        defer { progress = nil }
         do {
-            let all = try await app.readAppleMusic { progress = ($0, $1) }
+            let all = try await app.readAppleMusic { done, total in if !Task.isCancelled { progress = (done, total) } }
+            guard !Task.isCancelled else { return }
+            progress = nil
             if all.isEmpty { (step, problem) = (.start, "Apple Music gave no playlists. The file works without it.") } else { offer(all) }
+        } catch _ where Task.isCancelled {
         } catch {
+            progress = nil
             (step, problem) = (.start, ((error as? CatalogFault)?.words ?? "Apple Music couldn't be read: \(error.localizedDescription)") + " The file works without it.")
         }
     }
@@ -173,14 +200,28 @@ struct ImportPanel: View {
         step = .choose
     }
     private func bring() async {
-        step = .reading
-        step = .done(await app.importPlaylists(chosen.sorted().map { lists[$0] }))
+        let taken = chosen.sorted()
+        var first: PlaylistID?, failed: [String] = []
+        (step, progress) = (.importing, (0, taken.count))
+        for (done, one) in taken.enumerated() {
+            if let made = await app.importPlaylists([lists[one]]) { first = first ?? made } else { failed.append(lists[one].list.name); chosen.remove(one) }
+            progress = (done + 1, taken.count)
+        }
+        progress = nil
+        let count = taken.count - failed.count, notIn = failed.count == 1 ? "“\(failed[0])” couldn't be imported." : failed.isEmpty ? nil : "\(failed.count.formatted()) playlists couldn't be imported."
+        guard let first else {
+            (step, problem) = (.start, notIn)
+            return life.isOpen ? app.dismissNotice() : app.say(notIn ?? "", isProblem: true)
+        }
+        (step, problem) = (.done(first), notIn)
+        if life.isOpen { return failed.isEmpty ? () : app.dismissNotice() }
+        app.say(["Imported \(count.formatted()) \(count == 1 ? "playlist" : "playlists").", notIn].compactMap(\.self).joined(separator: " "), isProblem: !failed.isEmpty,
+                action: .init(title: "Show") { [weak app] in app?.open(.playlist(first)) })
     }
     private func copy(_ taken: [PlaylistMatch]) {
         let text = taken.filter { !$0.missing.isEmpty }.map { ([$0.list.name] + $0.missing.map(\.shown)).joined(separator: "\n") }.joined(separator: "\n\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        app.say("The list is copied.")
     }
     /// Only opens the app. SingBing never controls it.
     private func openMusic() {

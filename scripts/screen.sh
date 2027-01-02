@@ -14,5 +14,7 @@ if [ "${CI:-}" = true ]; then
   defaults write com.apple.dock autohide-delay -float 1000
   killall Dock || true
   defaults write -g AppleKeyboardUIMode -int 3
+  # It makes every surface solid, so that the choice of glass would do nothing.
+  defaults write com.apple.universalaccess reduceTransparency -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceTransparency -bool false || true
 fi
 "$work/$1" "$2" "$3"

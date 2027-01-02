@@ -22,10 +22,34 @@ struct PanelHead: View {
 struct CloseButton: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        Button { withAnimation(DS.Motion.move) { app.panel = nil } } label: {
+        Button { app.closePanel() } label: {
             Image(systemName: "xmark").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch)
         }
-        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).accessibilityLabel("Close").tip("Close (esc)")
+        .buttonStyle(PressStyle(shape: AnyShape(Circle()))).accessibilityLabel("Close").tip("Close", shortcut: "esc")
+    }
+}
+
+/// How far some work is. Without a part, a light goes across, because nobody knows yet how long it takes.
+struct WorkBar: View {
+    var part: Double?
+    @Environment(\.scheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    @State private var isAcross = false
+    var body: some View {
+        GeometryReader { space in
+            let width = space.size.width
+            Capsule(style: .circular).fill(DS.Ink.line)
+            if let part {
+                Capsule(style: .circular).fill(scheme.accentColor).frame(width: max(4, width * min(max(part, 0), 1))).animation(DS.Motion.select, value: part)
+            } else {
+                Capsule(style: .circular).fill(scheme.accentColor).frame(width: isStill ? width : width * 0.3)
+                    .offset(x: isStill ? 0 : isAcross ? width : -width * 0.3).opacity(isStill ? (isAcross ? 0.8 : 0.2) : 1)
+                    .animation(.easeInOut(duration: DS.Motion.sweep).repeatForever(autoreverses: isStill), value: isAcross)
+                    .onAppear { isAcross = true }
+            }
+        }
+        .frame(height: 4).clipShape(Capsule(style: .circular))
+        .accessibilityElement().accessibilityLabel("Progress").accessibilityValue(part.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "Working")
     }
 }
 
@@ -109,6 +133,8 @@ extension AppCommand {
         case .showLibrary: "square.grid.2x2"
         case .showPlaylists: "music.note.list"
         case .showNowPlaying: "play.square"
+        case .goBack: "chevron.left"
+        case .goForward: "chevron.right"
         case .toggleQueue: "list.bullet"
         case .toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintbrush.pointed.fill"
         case .layoutReading, .layoutStage, .layoutParty: "rectangle.3.group"

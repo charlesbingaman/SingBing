@@ -10,7 +10,7 @@ struct AppMenus: SwiftUI.Commands {
         CommandGroup(replacing: .undoRedo) { MenuItems(app: app, groups: [[.undoQueue, .redoQueue], [.clearUpNext]]) }
         CommandGroup(after: .textEditing) { MenuItems(app: app, groups: [[.commandSearch]]) }
         CommandGroup(before: .toolbar) {
-            MenuItems(app: app, groups: [[.showLibrary, .showPlaylists, .showNowPlaying], [.toggleQueue, .toggleAppearance]])
+            MenuItems(app: app, groups: [[.showLibrary, .showPlaylists, .showNowPlaying], [.goBack, .goForward], [.toggleQueue, .toggleAppearance]])
             Menu("Layout") { MenuItems(app: app, groups: [[.layoutReading, .layoutStage, .layoutParty]]) }
             Menu("Visualizer") { MenuItems(app: app, groups: [[.visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings], [.fullScreenVisualizer]]) }
             Menu("Colors") { MenuItems(app: app, groups: [[.presetCalm, .presetStandard, .presetVivid, .presetStill], [.anotherPairing]]) }

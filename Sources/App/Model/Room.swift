@@ -7,8 +7,8 @@ extension AppModel {
     private static var narrowestMenu: Double { PanelSize.appearanceNarrowest }
     /// The menu is narrower beside a page that has less than this, or the songs in the queue would lose their names.
     private static var ample: Double { 1100 }
-    /// A page narrower than this gives up its queue while the menu is open.
-    private static var enough: Double { 900 }
+    /// A page narrower than this gives up its queue while the menu is open. Below it the songs' names would be cut to a few letters.
+    private static var enough: Double { 1048 }
 
     /// What the page and the menu have together.
     private var shared: Double {

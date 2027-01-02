@@ -13,10 +13,17 @@ extension AppModel {
         let queue = player.queue, choices = settings.choices
         c.isPlaying = player.isPlaying
         c.hasSong = player.current != nil
-        c.hasAlbum = player.current?.album.isEmpty == false
+        (c.hasAlbum, c.hasArtist) = (c.hasSong && now.albumIsHere, c.hasSong && now.artistIsHere)
+        c.hasPlayable = player.queue.isEmpty ? index.all.values.contains { $0.canPlay && !$0.isStream } : true
+        c.hasAppleMusic = index.protected > 0
+        let isCovered = visualizerIsFull || page == .nowPlaying || page == .playlists && browser.openPlaylist == nil || panel != nil && panel != .appearance
+        (c.canGoBack, c.canGoForward) = (!isCovered && browser.path.count > 1, !isCovered && !browser.ahead.isEmpty)
+        let level = volume
+        (c.canTurnUp, c.canTurnDown) = (level.level < 1 || level.isMuted, level.level > 0)
+        (c.hasSleepTimer, c.isLooking) = (player.sleepsAt != nil, isLookingForMusic)
         if case .notChosen = folderStatus { c.hasFolder = false }
         c.upNextCount = queue.upNext.count
-        (c.canUndo, c.canRedo) = (canUndo, canRedo)
+        (c.canUndo, c.canRedo, c.undoName, c.redoName) = (canUndo, canRedo, undoName, redoName)
         func on(_ command: AppCommand) { c.active.insert(command) }
         let c1: AppCommand = switch page { case .library: .showLibrary; case .playlists: .showPlaylists; case .nowPlaying: .showNowPlaying }
         on(c1)
@@ -28,20 +35,20 @@ extension AppModel {
             let c4: AppCommand = switch preset { case .calm: .presetCalm; case .standard: .presetStandard; case .vivid: .presetVivid; case .still: .presetStill }
             on(c4)
         }
-        let c5: AppCommand = switch edge { case .bottom: .stripBottom; case .top: .stripTop; case .left: .stripLeft; case .right: .stripRight }
-        on(c5)
+        on(edge.command)
         let c6: AppCommand = switch queue.shuffle { case .off: .shuffleOff; case .songs: .shuffleSongs; case .albums: .shuffleAlbums; case .spaced: .shuffleSpaced }
         on(c6)
         let c7: AppCommand = switch queue.repeatMode { case .off: .repeatOff; case .all: .repeatAll; case .one: .repeatOne }
         on(c7)
-        switch queue.stopPoint { case .never: break; case .song: c.active.insert(.stopAfterSong); case .album: c.active.insert(.stopAfterAlbum) }
+        if stopsAfterThisSong { on(.stopAfterSong) }
+        if stopsAfterThisAlbum { on(.stopAfterAlbum) }
         let c8: AppCommand = switch choices.origin { case .all: .showAllMusic; case .local: .showLocalOnly; case .appleMusic: .showAppleMusicOnly }
         on(c8)
         if queueIsShown { c.active.insert(.toggleQueue) }
         if panel == .appearance { c.active.insert(.toggleAppearance) }
-        if volume.isMuted { c.active.insert(.mute) }
+        if level.isMuted { c.active.insert(.mute) }
         if now.isFavorite { c.active.insert(.favorite) }
-        if player.sleepsAt != nil { c.active.insert(.sleep30) }
+        switch sleepMinutes { case 15: on(.sleep15); case 30: on(.sleep30); case 60: on(.sleep60); default: break }
         if visualizerIsFull { c.active.insert(.fullScreenVisualizer) }
         if isFullScreen { c.active.insert(.fullScreen) }
         if isMini { c.active.insert(.miniPlayer) }
@@ -53,28 +60,32 @@ extension AppModel {
     }
 
     func perform(_ command: AppCommand) {
+        // It was only out of sight, so showing it again is what was meant.
+        if command.needsMainWindow, showMain(), isShown(command) { return }
         switch command {
         case .settings: openWindow?(.settings)
         case .chooseFolder: chooseFolder()
-        case .rescan: Task { await openFolder(); say("The library is up to date.") }
-        case .newPlaylist: panel = .newPlaylist([])
-        case .importPlaylists: withAnimation(DS.Motion.move) { panel = .importPlaylists }
+        case .rescan: Task { await lookForNewMusic() }
+        case .newPlaylist: show(.newPlaylist([]))
+        case .importPlaylists: show(.importPlaylists)
         case .showAllMusic: show(only: .all)
         case .showLocalOnly: show(only: .local)
         case .showAppleMusicOnly: show(only: .appleMusic)
-        case .commandSearch: panel = panel == .search ? nil : .search
+        case .commandSearch: if panel == .search { closePanel() } else { show(.search) }
         case .undoQueue: if !textEditing(Selector(("undo:"))) { undo() }
         case .redoQueue: if !textEditing(Selector(("redo:"))) { redo() }
         case .clearUpNext: change { $0.clear(.upNext, position: $1) }
         case .showLibrary: show(.library)
         case .showPlaylists: show(.playlists)
         case .showNowPlaying: show(.nowPlaying)
+        case .goBack: goBack()
+        case .goForward: goForward()
         case .toggleQueue:
             withAnimation(DS.Motion.move) {
                 // There isn't room for both. Asking for the queue closes the menu.
                 if queueIsFolded { panel = nil; settings.choices.queueShown[page] = true } else { settings.choices.queueShown[page] = !queueIsShown }
             }
-        case .toggleAppearance: withAnimation(DS.Motion.move) { panel = panel == .appearance ? nil : .appearance }
+        case .toggleAppearance: if panel == .appearance { closePanel() } else { show(.appearance) }
         case .layoutReading: use(.reading)
         case .layoutStage: use(.stage)
         case .layoutParty: use(.party)
@@ -86,7 +97,7 @@ extension AppModel {
         case .fullScreenVisualizer:
             if settings.choices.visualizer == nil { settings.choices.visualizer = .halftone }
             withAnimation(DS.Motion.move) { visualizerIsFull.toggle() }
-        case .fullScreen: NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.toggleFullScreen(nil)
+        case .fullScreen: mainWindow?.toggleFullScreen(nil)
         case .presetCalm: settings.choices.use(.calm)
         case .presetStandard: settings.choices.use(.standard)
         case .presetVivid: settings.choices.use(.vivid)
@@ -101,7 +112,7 @@ extension AppModel {
         case .previous: player.previous()
         case .back10: player.seek(to: player.position - 10)
         case .forward10: player.seek(to: player.position + 10)
-        case .playAlbumAgain: if let track = player.current { play(now.album, from: QueueSource(kind: .album, name: track.album, key: track.albumID.value), at: 0) }
+        case .playAlbumAgain: if let track = player.current, now.albumIsHere { play(now.album, from: QueueSource(kind: .album, name: track.album, key: track.albumID.value), at: 0) }
         case .volumeUp: turnVolume { $0.step(up: true) }
         case .volumeDown: turnVolume { $0.step(up: false) }
         case .mute: turnVolume { $0.isMuted.toggle() }
@@ -113,33 +124,96 @@ extension AppModel {
         case .repeatOff: player.edit { queue, _ in queue.repeatMode = .off }
         case .repeatAll: player.edit { queue, _ in queue.repeatMode = .all }
         case .repeatOne: player.edit { queue, _ in queue.repeatMode = .one }
-        case .stopAfterSong: player.edit { queue, _ in if case .song = queue.stopPoint { queue.stopAfterSong(false) } else { queue.stopAfterSong() } }
-        case .stopAfterAlbum: player.edit { queue, _ in if case .album = queue.stopPoint { queue.stopAfterAlbum(false) } else { queue.stopAfterAlbum() } }
+        case .stopAfterSong: let on = stopsAfterThisSong; player.edit { queue, _ in queue.stopAfterSong(!on) }
+        case .stopAfterAlbum: let on = stopsAfterThisAlbum; player.edit { queue, _ in queue.stopAfterAlbum(!on) }
         case .sleep15: sleep(15)
         case .sleep30: sleep(30)
         case .sleep60: sleep(60)
         case .sleepOff: player.sleep(at: nil); say("Sleep timer off")
         case .favorite: now.toggleFavorite()
         case .addToPlaylist: if let track = player.current { pickPlaylist(for: [track.id]) }
-        case .goToAlbum: if let track = player.current { open(.album(track.albumID)) }
-        case .goToArtist: if let track = player.current { open(.artist(track.shownAlbumArtist)) }
+        case .goToAlbum: if let track = player.current, now.albumIsHere { open(.album(track.albumID)) }
+        case .goToArtist: if let track = player.current, now.artistIsHere { open(.artist(track.shownAlbumArtist)) }
         case .miniPlayer: if isMini { closeMini?() } else { openWindow?(.mini) }
         case .help: openWindow?(.help)
-        case .allShortcuts: withAnimation(DS.Motion.move) { panel = panel == .shortcuts ? nil : .shortcuts }
+        case .allShortcuts: if panel == .shortcuts { closePanel() } else { show(.shortcuts) }
         }
     }
 
     /// With nothing in the queue, play starts the library in a mix, so the key always does something.
     func playPause() {
         if player.queue.isEmpty, player.queue.current == nil {
-            let all = Array(index.all.values).filter { $0.access == .open }
-            if !all.isEmpty { shuffle(all, from: QueueSource(kind: .songs, name: "Songs")) }
+            // Songs without a file are only in playlists. Apple Music is for a library that has nothing else.
+            let all = index.all.values.filter { $0.canPlay && !$0.isStream }, own = all.filter { $0.access == .open }
+            if !all.isEmpty { shuffle(own.isEmpty ? all : own, from: QueueSource(kind: .songs, name: "Songs")) }
         } else { player.togglePlay() }
     }
 
     func cycleShuffle() { change { $0.setShuffle($0.shuffle == .off ? .songs : .off, position: $1) } }
     func cycleRepeat() {
         player.edit { queue, _ in queue.repeatMode = switch queue.repeatMode { case .off: .all; case .all: .one; case .one: .off } }
+    }
+
+    // MARK: Where the music stops
+
+    private var stopsAfterThisSong: Bool { player.queue.current.map { player.queue.stopPoint == .song($0.id) } ?? false }
+    private var stopsAfterThisAlbum: Bool { player.queue.current.map { player.queue.stopPoint == .album($0.album) } ?? false }
+    /// Such as "This song" or "After Low Lamp", for the key in the strip. Nil if it plays on.
+    var stopText: String? {
+        let queue = player.queue
+        if queue.stopPoint == .never { return nil }
+        if stopsAfterThisSong { return "This song" }
+        if stopsAfterThisAlbum { return "This album" }
+        let track = queue.stopItem.flatMap { id in (queue.upNext + queue.rest).first { $0.id == id } }.flatMap { index[$0.track] }
+        return if case .album = queue.stopPoint { "After \(track?.album ?? "an album")" } else { "After \(track?.title ?? "a later song")" }
+    }
+    func clearStop() { player.edit { queue, _ in queue.stopAfterSong(false) } }
+    /// The same again takes the mark away.
+    func toggleStop(after item: QueueItem) {
+        let isOn = player.queue.stopPoint == .song(item.id), title = index[item.track]?.title ?? "this song"
+        player.edit { queue, _ in if isOn { queue.stopAfterSong(false) } else { queue.stop(after: item.id) } }
+        say(isOn ? "Plays on after \(title)" : "Stops after \(title)")
+    }
+
+    // MARK: The main window
+
+    private var mainWindow: NSWindow? { NSApp?.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
+    /// Opens the main window if it is closed or in the Dock, or brings it to the front.
+    /// - Returns: whether it was out of sight.
+    @discardableResult func showMain() -> Bool {
+        guard let openWindow else { return false }
+        let window = mainWindow, wasAway = window.map { !$0.isVisible } ?? !isVisible
+        if window?.isKeyWindow == true { return false }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        openWindow(.main)
+        return wasAway
+    }
+    /// For commands that show and hide the same thing.
+    private func isShown(_ command: AppCommand) -> Bool {
+        switch command {
+        case .toggleQueue: queueIsShown
+        case .toggleAppearance: panel == .appearance
+        case .commandSearch: panel == .search
+        case .allShortcuts: panel == .shortcuts
+        case .fullScreenVisualizer: visualizerIsFull
+        default: false
+        }
+    }
+
+    /// Where "Playing from" leads, or nil if there is no such place, as for an album that isn't in the library.
+    var playingFrom: Place? {
+        guard let source = player.queue.source else { return nil }
+        switch source.kind {
+        case .album:
+            guard let track = player.current, track.albumID.value == source.key || source.key.isEmpty else { return nil }
+            return now.albumIsHere ? .album(track.albumID) : nil
+        case .artist: return .artist(source.name)
+        case .genre: return .genre(source.name)
+        case .composer: return .composer(source.name)
+        case .playlist: return browser.playlists.first { $0.id.value.uuidString == source.key }.map { .playlist($0.id) }
+        // A list such as Favorites goes by the name of its section.
+        case .search, .songs: return .section(LibrarySection.allCases.first { $0.title == source.name } ?? .songs)
+        }
     }
 
     private func show(_ new: Page) { withAnimation(DS.Motion.move) { page = new; visualizerIsFull = false }; enter(new) }
@@ -156,12 +230,6 @@ extension AppModel {
     }
     private func use(_ layout: CardLayout) { withAnimation(DS.Motion.move) { settings.choices.layout = layout; page = .nowPlaying } }
     func dock(_ edge: Edge) { withAnimation(DS.Motion.move) { if isFullScreen { settings.choices.fullScreenEdge = edge } else { settings.choices.edge = edge } } }
-
-    func sleep(_ minutes: Int) {
-        let date = Date(timeIntervalSinceNow: Double(minutes) * 60)
-        player.sleep(at: date)
-        say("The music stops at \(date.formatted(date: .omitted, time: .shortened))")
-    }
 
     func anotherPairing() {
         guard let track = now.track else { return }
@@ -255,4 +323,4 @@ extension AppModel {
     }
 }
 
-enum Windows: String { case settings, help, mini }
+enum Windows: String { case main, settings, help, mini }

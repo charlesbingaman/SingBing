@@ -195,7 +195,7 @@ private struct ChoiceTile<Picture: View>: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: DS.Space.s) {
-                picture.frame(maxWidth: .infinity).frame(height: 84).clipShape(RoundedRectangle(DS.Radius.tile))
+                picture.frame(maxWidth: .infinity).frame(height: 84).modifier(PictureLight()).clipShape(RoundedRectangle(DS.Radius.tile))
                     .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(isOn ? scheme.accentColor : DS.Ink.edge, lineWidth: isOn ? 2 : 1))
                 Text(title).font(DS.Font.small).foregroundStyle(isOn ? DS.Ink.primary : DS.Ink.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -214,7 +214,7 @@ private struct SwatchButton: View {
         Button(action: action) {
             Circle().fill(LinearGradient(colors: [scheme.field1Color, scheme.field2Color], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay { Circle().fill(scheme.accentColor).padding(17).aspectRatio(1, contentMode: .fit) }
-                .aspectRatio(1, contentMode: .fit).frame(maxWidth: 52)
+                .aspectRatio(1, contentMode: .fit).frame(maxWidth: 52).modifier(PictureLight()).clipShape(Circle())
                 .overlay { Circle().strokeBorder(isOn ? DS.Ink.primary : DS.Ink.edge, lineWidth: isOn ? 3 : 1).padding(isOn ? -4 : 0) }
         }
         .buttonStyle(PressStyle(kind: .bare, shape: AnyShape(Circle()), outset: 4)).tip(name).accessibilityLabel(name).accessibilityAddTraits(isOn ? .isSelected : [])
@@ -244,15 +244,23 @@ private struct IntensitySlider: View {
                     Button { withAnimation(DS.Motion.move) { settings.choices.use(one) } } label: {
                         // As wide as in semibold, so that no name moves when it is chosen.
                         ZStack { Text(one.title).fontWeight(.semibold).hidden(); Text(one.title).fontWeight(one == near ? .semibold : .regular) }
-                            .font(DS.Font.small).foregroundStyle(one == near ? DS.Ink.primary : DS.Ink.tertiary).lineLimit(1).fixedSize()
+                            .font(DS.Font.small).foregroundStyle(one == near ? DS.Ink.primary : DS.Ink.secondary).lineLimit(1).fixedSize()
                             .padding(.horizontal, 6).padding(.vertical, 6)
                     }
                     .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).accessibilityAddTraits(one == near ? .isSelected : [])
                     .modifier(Under(x: x, width: width)).offset(y: 6)
+                    // Where two names would touch, only the one that counts stays.
+                    .opacity(one == near || hasRoom(run) ? 1 : 0).allowsHitTesting(one == near || hasRoom(run)).accessibilityHidden(one != near && !hasRoom(run))
                 }
             }.frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading).accessibilityElement(children: .contain)
         }
         .sensoryFeedback(.levelChange, trigger: near)
+    }
+
+    private func hasRoom(_ run: Double) -> Bool {
+        let font = NSFont.systemFont(ofSize: 14.5, weight: .semibold), all = Preset.allCases.sorted { $0.energy < $1.energy }
+        func half(_ one: Preset) -> Double { (one.title as NSString).size(withAttributes: [.font: font]).width / 2 }
+        return zip(all, all.dropFirst()).allSatisfy { ($1.energy - $0.energy) * run - half($0) - half($1) >= 8 }
     }
 
     /// Its middle at x, or as near to it as it stays whole.
@@ -284,6 +292,7 @@ private struct MoreHead: View {
 
 private struct MoreParts: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
@@ -291,7 +300,7 @@ private struct MoreParts: View {
         let choices = settings.choices, place = app.isFullScreen ? "in full screen" : "in a window", isPlaying = app.player.current != nil
         VStack(alignment: .leading, spacing: DS.Space.l) {
             part("Layout") {
-                name("Now Playing layout", app.page == .nowPlaying ? "" : "opens Now Playing")
+                name("Now Playing layout", app.page == .nowPlaying ? "" : "opens Now Playing", isFirst: true)
                 HStack(spacing: app.menuGap) {
                     ForEach(CardLayout.allCases, id: \.self) { one in
                         ChoiceTile(title: one.title, isOn: choices.layout == one) { app.perform(one.command) } picture: { LayoutSketch(layout: one) }
@@ -305,6 +314,7 @@ private struct MoreParts: View {
                 SegmentBar(options: [(GapStyle.black, "Black"), (.scheme, "Song colors")] + (app.isFullScreen ? [] : [(.desktop, "Behind the app")]), selected: app.gap, isGlass: false, isWide: true) { new in
                     if app.isFullScreen { settings.choices.fullScreenGap = new } else { settings.choices.windowGap = new }
                 }
+                if isOpaque, app.gap == .desktop, !app.isFullScreen { note("Reduce Transparency is on in System Settings, so the space stays black.") }
                 HStack(spacing: DS.Space.m) {
                     Text("Width").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
                     GlideSlider(title: "Width", value: $settings.choices.gapWidth, in: 8...24)
@@ -315,14 +325,15 @@ private struct MoreParts: View {
             }
             part("Color and glass") {
                 HStack {
-                    name("Colors for all music")
+                    name("Colors for all music", isFirst: true)
                     Spacer()
                     PopUpButton(title: "Colors for all music", options: [(Pairing?.none, "Auto")] + Pairing.allCases.map { ($0, $0.rawValue.capitalized) }, selected: choices.pairing) { settings.choices.pairing = $0 }
                         .disabled(!isPlaying || hasOwnColors)
                 }
                 if !isPlaying { note("Play something to choose them.") } else if hasOwnColors { note("This album has colors of its own. Choose the first circle above to see the ones for all music.") } else { note(AppearancePanel.words(choices.pairing)) }
                 name("Surfaces")
-                SegmentBar(options: [(GlassStyle.clear, "Clear glass"), (.frosted, "Frosted"), (.solid, "Solid")], selected: choices.glass, isGlass: false, isWide: true) { settings.choices.glass = $0 }
+                SegmentBar(options: [(GlassStyle.clear, "Clear glass"), (.frosted, "Frosted"), (.solid, "Solid")], selected: isOpaque ? .solid : choices.glass, isGlass: false, isWide: true) { settings.choices.glass = $0 }.disabled(isOpaque)
+                if isOpaque { note("Reduce Transparency is on in System Settings, so everything is solid.") }
                 VStack(alignment: .leading, spacing: 0) {
                     LampSwitch(name: "Tinted background", isOn: choices.tintedGround) { settings.choices.tintedGround.toggle() }
                     if showsHighlights { LampSwitch(name: "Brighter highlights", isOn: choices.highlights) { settings.choices.highlights.toggle() } }
@@ -385,11 +396,13 @@ private struct MoreParts: View {
             && NSScreen.screens.contains { $0.maximumPotentialExtendedDynamicRangeColorComponentValue > 1 }
     }
 
-    private func name(_ text: String, _ detail: String = "") -> some View {
+    private func name(_ text: String, _ detail: String = "", isFirst: Bool = false) -> some View {
         HStack(spacing: DS.Space.s) {
             Text(text).font(DS.Font.strong).foregroundStyle(DS.Ink.primary)
             if !detail.isEmpty { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary) }
         }
+        // With the space between all lines this is 16 above the name of a choice.
+        .padding(.top, isFirst ? 0 : DS.Space.xs)
     }
 }
 

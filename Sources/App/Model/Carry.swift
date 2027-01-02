@@ -21,6 +21,8 @@ import SwiftUI
     struct Spot {
         var frame = CGRect.zero
         var accepts = true
+        /// A list in which the songs get a row.
+        var isList = false
         var over: (CGPoint) -> Void = { _ in }
         var leave: () -> Void = {}
         /// Where the songs fly to. Nil if they fade where they are.
@@ -35,9 +37,19 @@ import SwiftUI
     private(set) var isUp = false
     /// Over something that doesn't take songs.
     private(set) var isRefused = false
+    /// The narrow list below the pointer. What is carried is as wide as its rows there.
+    private(set) var list: CGRect?
+    /// Where the drag that is going on began, in the window. Every place that could take the songs shows itself while it lasts.
+    var began: CGPoint?
     /// How many songs are on their way, also if a list shows them itself.
     private(set) var count = 0
     @ObservationIgnored var spots: [UUID: Spot] = [:]
+    /// The page's frame in the window, and how wide the gap around it is. A queue's song is taken out by dropping it there.
+    @ObservationIgnored fileprivate(set) var page = CGRect.zero
+    @ObservationIgnored fileprivate(set) var gap = 0.0
+    /// Opens the queue, if it is hidden.
+    @ObservationIgnored fileprivate var openQueue: () -> Void = {}
+    @ObservationIgnored private var waiting: Task<Void, Never>?
     /// Set while a list moves its own songs, so that they don't land in it twice.
     @ObservationIgnored private var source: UUID?
     @ObservationIgnored private var target: UUID?
@@ -48,6 +60,20 @@ import SwiftUI
 
     var isOver: Bool { target != nil }
 
+    func isInGap(_ point: CGPoint) -> Bool { !page.contains(point) && page.insetBy(dx: -gap, dy: -gap).contains(point) }
+    /// Songs that rest for a moment at the edge where the queue lives open it.
+    func rest(at point: CGPoint) {
+        guard page.contains(point), point.x > page.maxX - 28 else { waiting?.cancel(); waiting = nil; return }
+        guard waiting == nil else { return }
+        waiting = Task {
+            guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            openQueue()
+            // The pointer may rest on, and now it is over the queue.
+            if (try? await Task.sleep(for: .milliseconds(450))) != nil, item != nil, isUp { aim(place) }
+        }
+    }
+    func stopResting() { waiting?.cancel(); waiting = nil }
+
     // MARK: From a list or a cover
 
     func pull(_ item: @autoclosure () -> Item?, from start: CGPoint, to now: CGPoint) {
@@ -55,7 +81,7 @@ import SwiftUI
         if self.item == nil || !isUp {
             guard let new = item() else { isIgnored = true; return }
             generation += 1
-            (self.item, self.start, place, count) = (new, start, now, new.count)
+            (self.item, self.start, began, place, count) = (new, start, start, now, new.count)
             withAnimation(DS.Motion.lift) { isUp = true }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.keyCode == 53 else { return event }
@@ -65,6 +91,7 @@ import SwiftUI
         }
         place = now
         aim(now)
+        rest(at: now)
     }
     func release() {
         defer { isIgnored = false }
@@ -92,12 +119,14 @@ import SwiftUI
         withAnimation(.easeOut(duration: 0.25), completionCriteria: .logicallyComplete) { place = start; isUp = false } completion: { if self.generation == now { self.end() } }
     }
     private func stop() {
+        began = nil
+        stopResting()
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
     }
     private func end() {
         leave()
-        (item, count) = (nil, 0)
+        (item, count, list) = (nil, 0, nil)
     }
 
     // MARK: From a list that draws its songs itself
@@ -113,7 +142,11 @@ import SwiftUI
         if let target, let spot = spots[target], spot.accepts { spot.drop(songs) }
         letGo()
     }
-    func letGo() { leave(); (source, count) = (nil, 0) }
+    func letGo() {
+        leave()
+        (source, count) = (nil, 0)
+        if list != nil { withAnimation(.easeOut(duration: 0.18)) { list = nil } }
+    }
 
     private func aim(_ point: CGPoint) {
         // The smallest of those that lie above each other: the list and not its card.
@@ -121,6 +154,8 @@ import SwiftUI
         if id != target { leave(); target = id }
         let isRefused = id.flatMap { spots[$0] }?.accepts != true
         if self.isRefused != isRefused { withAnimation(DS.Motion.hover) { self.isRefused = isRefused } }
+        let list = id.flatMap { spots[$0] }.flatMap { $0.isList && $0.accepts && $0.frame.width <= 600 ? $0.frame : nil }
+        if list != self.list { withAnimation(.easeOut(duration: 0.18)) { self.list = list } }
         if let id { spots[id]?.over(point) }
     }
     private func leave() {
@@ -143,12 +178,33 @@ extension View {
 
 private struct Carries: ViewModifier {
     let item: @MainActor () -> Carry.Item?
+    /// What is carried came from here. It stays in its place, dimmed.
+    @State private var isSource = false
     func body(content: Content) -> some View {
         content
+            .opacity(isSource && Carry.shared.item != nil ? 0.4 : 1).animation(DS.Motion.hover, value: isSource)
             .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global, inputKinds: [.pointer, .indirectTouch, .pencil])
-                .onChanged { Carry.shared.pull(item(), from: $0.startLocation, to: $0.location) }.onEnded { _ in Carry.shared.release() })
+                .onChanged { pull($0) }.onEnded { _ in release() })
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.25, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 4, coordinateSpace: .global, inputKinds: .directTouch))
-                .onChanged { if case .second(true, let drag?) = $0 { Carry.shared.pull(item(), from: drag.startLocation, to: drag.location) } }.onEnded { _ in Carry.shared.release() })
+                .onChanged { if case .second(true, let drag?) = $0 { pull(drag) } }.onEnded { _ in release() })
+    }
+    private func pull(_ drag: DragGesture.Value) {
+        Carry.shared.pull(item(), from: drag.startLocation, to: drag.location)
+        if !isSource { isSource = true }
+    }
+    private func release() {
+        isSource = false
+        Carry.shared.release()
+    }
+}
+
+/// Tells the drags where the page is.
+struct PageFrame: ViewModifier {
+    @Environment(AppModel.self) private var app
+    func body(content: Content) -> some View {
+        let _ = Carry.shared.gap = app.settings.choices.gapWidth
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Carry.shared.page = $0 }
+            .onAppear { Carry.shared.openQueue = { [app] in if !app.queueIsShown { app.perform(.toggleQueue) } } }
     }
 }
 
@@ -161,7 +217,7 @@ private struct TakesSongs: ViewModifier {
     func body(content: Content) -> some View {
         let id = given ?? own
         // What is called is always from the newest drawing, because a list's rows change.
-        let _ = Carry.shared.spots[id] = Carry.Spot(frame: frame, accepts: accepts, over: over, leave: leave, landing: landing, drop: drop)
+        let _ = Carry.shared.spots[id] = Carry.Spot(frame: frame, accepts: accepts, isList: given != nil, over: over, leave: leave, landing: landing, drop: drop)
         content
             .onGeometryChange(for: CGRect.self) { space in
                 let all = space.frame(in: .global)
@@ -175,25 +231,46 @@ private struct TakesSongs: ViewModifier {
 /// What is being carried, above everything else in the window.
 struct CarriedView: View {
     private let carry = Carry.shared
-    @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
         if let item = carry.item {
-            HStack(spacing: 12) {
-                CoverArt(cover: item.cover, name: item.coverName, size: .row).frame(width: 44)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
-                    Text(item.detail).font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
-                }.lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10).frame(width: Carry.width, height: 60)
-            .liftedLook(isUp: carry.isUp, count: item.count, isStill: isStill)
-            .opacity(!carry.isUp ? 0 : carry.isRefused ? 0.5 : 1)
-            // It stays whole at the window's edge.
-            .offset(x: max(8, min(carry.place.x - 40, app.windowSize.width - Carry.width - 18)), y: carry.place.y - 30)
+            CarriedSong(cover: item.cover, coverName: item.coverName, title: item.title, detail: item.detail, count: item.count, isUp: carry.isUp)
+                .opacity(!carry.isUp ? 0 : carry.isRefused ? 0.5 : 1)
+                .modifier(Carried(at: carry.place))
+        }
+    }
+}
+
+/// A song or an album on its way: small, and over a narrow list as wide as its rows, so that its name isn't cut.
+struct CarriedSong: View {
+    let cover: CoverID?
+    let coverName: String, title: String, detail: String
+    let count: Int
+    let isUp: Bool
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    var body: some View {
+        HStack(spacing: 12) {
+            CoverArt(cover: cover, name: coverName, size: .row).frame(width: 44)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
+                Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
+            }.lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        // As wide as a row it must not grow, or it would hang over the card's edge.
+        .padding(.horizontal, 10).frame(width: Carry.shared.list?.width ?? Carry.width, height: 60)
+        .liftedLook(isUp: isUp, count: count, isStill: isStill || Carry.shared.list != nil)
+    }
+}
+/// Near the pointer, and whole at the window's edge. Over a narrow list it lies exactly in the column of its rows.
+struct Carried: ViewModifier {
+    let at: CGPoint
+    @Environment(AppModel.self) private var app
+    func body(content: Content) -> some View {
+        content
+            // Two steps, so that the pointer's way up and down doesn't cut short the move to the side.
+            .offset(x: Carry.shared.list?.minX ?? max(8, min(at.x - 40, app.windowSize.width - Carry.width - 18)))
+            .offset(y: at.y - 30)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .allowsHitTesting(false).accessibilityHidden(true)
-        }
     }
 }

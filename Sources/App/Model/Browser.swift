@@ -17,7 +17,7 @@ enum LibrarySection: String, Codable, CaseIterable, Hashable {
 }
 
 /// A place in the library. The way back is a list of them.
-enum Place: Hashable {
+enum Place: Hashable, Codable {
     case section(LibrarySection), album(AlbumID), artist(String), genre(String), composer(String), playlist(PlaylistID)
 }
 
@@ -34,22 +34,26 @@ enum BrowserContent: Equatable {
 
 /// Where the library page is and what it shows.
 @MainActor @Observable final class Browser {
-    private(set) var path: [Place] = [.section(.albums)]
+    private(set) var path: [Place]
     private(set) var ahead: [Place] = []
     private(set) var content = BrowserContent.empty
     /// The place that `content` belongs to. It lags behind `place` for the few milliseconds of a load.
     private(set) var shown: Place?
     private(set) var playlists: [Playlist] = []
     var selection = Set<TrackID>()
-    var sort = TrackSort.title { didSet { if sort != oldValue { reload() } } }
-    var isDescending = false { didSet { if isDescending != oldValue { reload() } } }
+    var sort: TrackSort { didSet { if sort != oldValue { reload() } } }
+    var isDescending: Bool { didSet { if isDescending != oldValue { reload() } } }
     /// Kept in the settings. The app hands it on.
     var origin: TrackOrigin { didSet { if origin != oldValue { selection = []; reload() } } }
-    var albumSort = AlbumSort.artist { didSet { if albumSort != oldValue { reload() } } }
+    var albumSort: AlbumSort { didSet { if albumSort != oldValue { reload() } } }
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var loader: Task<Void, Never>?
-    init(_ library: Library, origin: TrackOrigin = .all) { (self.library, self.origin) = (library, origin) }
+    init(_ library: Library, origin: TrackOrigin = .all, last: LastPlace = LastPlace()) {
+        (self.library, self.origin) = (library, origin)
+        path = last.path.isEmpty ? [.section(.albums)] : last.path
+        (sort, isDescending, albumSort) = (last.sort, last.isDescending, last.albumSort)
+    }
 
     var place: Place { path.last ?? .section(.albums) }
     var openPlaylist: PlaylistID? { if case .playlist(let id) = place { id } else { nil } }
@@ -65,6 +69,28 @@ enum BrowserContent: Equatable {
     func back() { guard path.count > 1 else { return }; ahead.append(path.removeLast()); selection = []; reload() }
     func forward() { guard let next = ahead.popLast() else { return }; path.append(next); selection = []; reload() }
     func back(to index: Int) { while path.count > index + 1 { ahead.append(path.removeLast()) }; selection = []; reload() }
+
+    /// What was open at the last start may be gone since. Then it is the place before it.
+    func leaveWhatIsGone() async {
+        let before = path
+        var kept = path
+        while let last = kept.last, await !Self.exists(last, library) { kept.removeLast() }
+        // Somebody was faster and is elsewhere.
+        if kept != before, path == before { path = kept.isEmpty ? [.section(.albums)] : kept }
+    }
+    private static func exists(_ place: Place, _ library: Library) async -> Bool {
+        func has(_ filter: TrackFilter) async -> Bool { ((try? await library.tracks(filter, limit: 1)) ?? []).isEmpty == false }
+        return switch place {
+        case .section: true
+        case .album(let id): await has(TrackFilter(album: id))
+        case .artist(let name): await has(TrackFilter(artist: name))
+        case .genre(let name): await has(TrackFilter(genre: name))
+        case .composer(let name): await has(TrackFilter(composer: name))
+        case .playlist(let id): ((try? await library.playlist(id)) ?? nil) != nil
+        }
+    }
+    /// Returns once the place that is open now is on the page.
+    func settled() async { await loader?.value }
 
     func reload() {
         loader?.cancel()

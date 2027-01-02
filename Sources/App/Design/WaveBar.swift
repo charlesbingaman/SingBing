@@ -14,6 +14,8 @@ struct WaveBar: NSViewRepresentable {
     var seconds: Double
     var clock: SongClock
     var scrubbing: Double?
+    /// It should play, and there is no sound yet: a light goes across.
+    var isWaiting = false
     var accent: Color
     var isUpright = false
     var scrub: (Double) -> Void
@@ -26,6 +28,8 @@ struct WaveBar: NSViewRepresentable {
 
 final class WaveView: NSView {
     private let rest = CAShapeLayer(), played = CAShapeLayer(), cut = CALayer(), head = CALayer()
+    /// The bars again, seen only where the light is that goes across while the song is being started.
+    private let sweep = CAShapeLayer(), light = CALayer()
     private var now: WaveBar?
     private var drawn: (size: CGSize, wave: [Float], seconds: Double)?
     private var grip: (point: CGPoint, seconds: Double)?
@@ -44,15 +48,18 @@ final class WaveView: NSView {
         played.mask = cut
         head.backgroundColor = .white
         (head.shadowOpacity, head.shadowRadius, head.shadowOffset) = (1, 7, .zero)
-        rest.fillColor = NSColor.white.withAlphaComponent(0.3).cgColor
-        for part in [rest, played, head] { part.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "fillColor": NSNull()]; root.addSublayer(part) }
+        light.backgroundColor = .white
+        light.anchorPoint = .zero
+        (sweep.mask, sweep.isHidden) = (light, true)
+        for part in [rest, played, sweep, head] { part.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "fillColor": NSNull()]; root.addSublayer(part) }
         aim.backgroundColor = NSColor.white.withAlphaComponent(0.8).cgColor
         (aimTime.fontSize, aimTime.alignmentMode, aimTime.cornerRadius) = (12, .center, 7)
         aimTime.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
         aimTime.foregroundColor = .white
         aimTime.backgroundColor = NSColor(white: 0.08, alpha: 0.96).cgColor
         for part in [aim, aimTime] { (part.isHidden, part.zPosition) = (true, 2); part.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull()]; root.addSublayer(part) }
-        cut.actions = ["position": NSNull(), "bounds": NSNull()]
+        for part in [cut, light] { part.actions = ["position": NSNull(), "bounds": NSNull()] }
+        paintRest()
         setAccessibilityElement(true)
         setAccessibilityRole(.slider)
         setAccessibilityLabel("Progress")
@@ -64,12 +71,18 @@ final class WaveView: NSView {
 
     func show(_ new: WaveBar) {
         now = new
-        played.fillColor = NSColor(new.accent).cgColor
+        for part in [played, sweep] { part.fillColor = NSColor(new.accent).cgColor }
         head.shadowColor = NSColor(new.accent).cgColor
         drawBars()
         place()
+        showWaiting()
     }
-    override func layout() { super.layout(); drawBars(); place() }
+    /// Increase Contrast was switched.
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); paintRest() }
+    private func paintRest() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { rest.fillColor = NSColor(aim.isHidden ? DS.Ink.waveRest : DS.Ink.waveLit).cgColor }
+    }
+    override func layout() { super.layout(); drawBars(); place(); showWaiting() }
 
     private var isUpright: Bool { now?.isUpright ?? false }
     private var length: Double { isUpright ? bounds.height : bounds.width }
@@ -93,7 +106,30 @@ final class WaveView: NSView {
                 add(Double(i) * step, 3, across * (0.3 + 0.7 * Double(value / top)))
             }
         }
-        for part in [rest, played] { part.frame = bounds; part.path = path }
+        for part in [rest, played, sweep] { part.frame = bounds; part.path = path }
+    }
+
+    /// Core Animation moves the light by itself. It begins late, because most songs are there before anybody waits for them.
+    /// With Reduce Motion the bars glow and fade in their place.
+    var isShowingWait: Bool { !sweep.isHidden }
+    private func showWaiting() {
+        let isOn = now?.isWaiting == true, isStill = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard isOn, length > 4 else {
+            if !sweep.isHidden { light.removeAllAnimations(); sweep.removeAllAnimations(); sweep.isHidden = true }
+            return
+        }
+        let part = isStill ? length : length * 0.3, size = isUpright ? CGSize(width: bounds.width, height: part) : CGSize(width: part, height: bounds.height)
+        guard sweep.isHidden || light.bounds.size != size else { return }
+        sweep.isHidden = false
+        (light.bounds, light.position) = (CGRect(origin: .zero, size: size), isStill ? .zero : isUpright ? CGPoint(x: 0, y: -part) : CGPoint(x: -part, y: 0))
+        let run = CABasicAnimation(keyPath: isStill ? "opacity" : isUpright ? "position.y" : "position.x")
+        (run.fromValue, run.toValue, run.duration) = (isStill ? 0 : -part, isStill ? 0.7 : length, DS.Motion.sweep)
+        (run.repeatCount, run.autoreverses, run.fillMode) = (.infinity, isStill, .backwards)
+        run.beginTime = CACurrentMediaTime() + DS.Motion.sweepWait
+        run.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        run.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 60, preferred: 30)
+        light.removeAllAnimations()
+        light.add(run, forKey: "run")
     }
 
     /// Puts the mask where the song is, and lets it run if the song does.
@@ -111,7 +147,6 @@ final class WaveView: NSView {
         cut.position = isUpright ? CGPoint(x: 0, y: start - length) : CGPoint(x: start - length, y: 0)
         head.position = isUpright ? CGPoint(x: bounds.width / 2, y: start) : CGPoint(x: start, y: 12 + (bounds.height - 12) / 2)
         CATransaction.commit()
-        setAccessibilityValue("\(Int(at)) seconds of \(Int(seconds))")
         guard now.clock.isRunning, now.scrubbing == nil, at < seconds else { return }
         let key = isUpright ? "position.y" : "position.x"
         for (part, end) in [(cut, 0), (head, length)] {
@@ -123,6 +158,15 @@ final class WaveView: NSView {
             run.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 30, preferred: 15)
             part.add(run, forKey: "run")
         }
+    }
+
+    /// Asked for when it is read, so it is never an old place.
+    override func accessibilityValue() -> Any? {
+        guard let now, now.clock.item != nil else { return "Nothing playing" }
+        if now.isWaiting { return "Starting" }
+        func words(_ seconds: Double) -> String { Duration.seconds(seconds.rounded(.down)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)) }
+        let at = max(0, now.scrubbing ?? now.clock.seconds())
+        return now.seconds > 0 ? "\(words(min(at, now.seconds))) of \(words(now.seconds))" : words(at)
     }
 
     // MARK: The pointer
@@ -138,8 +182,8 @@ final class WaveView: NSView {
 
     private func point(at event: NSEvent?) {
         let isOn = event != nil && now?.clock.item != nil
-        rest.fillColor = NSColor.white.withAlphaComponent(isOn ? 0.48 : 0.3).cgColor
         (aim.isHidden, aimTime.isHidden) = (!isOn, !isOn)
+        paintRest()
         guard isOn, let event else { return }
         let place = convert(event.locationInWindow, from: nil), size = CGSize(width: 46, height: 18)
         aimTime.contentsScale = window?.backingScaleFactor ?? 2
@@ -153,8 +197,14 @@ final class WaveView: NSView {
         }
     }
 
-    override func accessibilityPerformIncrement() -> Bool { now?.skip(10); return now != nil }
-    override func accessibilityPerformDecrement() -> Bool { now?.skip(-10); return now != nil }
+    override func accessibilityPerformIncrement() -> Bool { skipBySpeech(10) }
+    override func accessibilityPerformDecrement() -> Bool { skipBySpeech(-10) }
+    private func skipBySpeech(_ seconds: Double) -> Bool {
+        guard let now, now.clock.item != nil else { return false }
+        now.skip(seconds)
+        NSAccessibility.post(element: self, notification: .valueChanged)
+        return true
+    }
 
     // MARK: Fingers, mouse and trackpad
 

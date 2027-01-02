@@ -100,8 +100,67 @@ struct PretendSource: AudioSource {
         player.play([songs[3], songs[0]], from: source, startingAt: 0)
         protected.report.yield(.failed(player.queue.current!.id, "Not allowed"))
         await settle()
-        #expect(player.problem == Player.Problem(track: songs[3].id, reason: "Not allowed"))
+        #expect(player.problem?.track == songs[3].id && player.problem?.reason == "Not allowed")
         #expect(player.current?.title == "A1" && player.isPlaying)
+    }
+
+    /// Apple's player needs a moment. Until there is sound, the clock stands still.
+    @Test func anAppleMusicSongWaitsForItsSound() async {
+        let player = player()
+        player.play([songs[3], songs[0]], from: source, startingAt: 0)
+        #expect(player.isPlaying && player.isWaiting && !player.clock.isRunning)
+        player.seek(to: 30)
+        #expect(player.isWaiting && !player.clock.isRunning && player.position == 30)
+        await settle()
+        let item = player.queue.current!.id
+        protected.report.yield(.clock(SongClock(item: item, seconds: 30, isRunning: true)))
+        await settle()
+        #expect(!player.isWaiting && player.clock.isRunning)
+        player.pause(); #expect(!player.isWaiting)
+        player.play(); #expect(player.isWaiting && !player.clock.isRunning)
+        player.pause(); #expect(!player.isWaiting && !player.isPlaying)
+        player.play()
+        protected.report.yield(.failed(item, "Not allowed"))
+        await settle()
+        #expect(!player.isWaiting && player.current?.title == "A1" && player.clock.isRunning, "A file plays at once")
+    }
+
+    @Test func onlyRealChangesAreTold() async {
+        let player = player()
+        var told = 0
+        player.onEdit = { told += 1 }
+        player.play(Array(songs.prefix(3)), from: source, startingAt: 0)
+        #expect(told == 1)
+        player.edit { queue, _ in queue.setShuffle(.off) }
+        player.edit { queue, _ in queue.repeatMode = .all }
+        player.edit { queue, _ in queue.stopAfterSong() }
+        #expect(told == 1, "Undo could take none of these back")
+        player.edit { queue, _ in queue.setShuffle(.songs) }
+        #expect(told == 2 && player.queue.undoable == .shuffle)
+        player.undo()
+        #expect(told == 2)
+    }
+
+    @Test func problemsInARowAreCounted() async {
+        let many = album("M", 7), all = Dictionary(uniqueKeysWithValues: many.map { ($0.id, $0) })
+        let player = Player(source: PretendSource(missing: Set(many.map(\.title))), storage: nil, files: files, protected: protected) { all[$0] }
+        player.play(many, from: source, startingAt: 0)
+        #expect(!player.isPlaying && player.problem?.count == 5 && player.problem?.hasStopped == true)
+        let old = player.problem
+        player.play(many, from: source, startingAt: 0)
+        #expect(player.problem != old, "The same again is told again")
+    }
+
+    @Test func theSleepTimerCanComeBeforeTheEnd() {
+        let player = player()
+        player.play(Array(songs.prefix(3)), from: source, startingAt: 0)
+        let sleep = Date(timeIntervalSinceNow: 60)
+        player.sleep(at: sleep)
+        #expect(player.endsAt == sleep)
+        player.edit { queue, _ in queue.repeatMode = .all }
+        #expect(player.endsAt == sleep, "Also if it would go on for good")
+        player.sleep(at: nil)
+        #expect(player.endsAt == nil)
     }
 
     @Test func aMissingFolderDoesNotRunForever() async {

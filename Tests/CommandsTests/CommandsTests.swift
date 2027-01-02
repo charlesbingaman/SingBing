@@ -51,6 +51,32 @@ private func first(_ text: String) -> TypedCommand? { search.results(for: text).
         #expect(!quiet.isAvailable(.next) && !quiet.isAvailable(.undoQueue) && !quiet.isAvailable(.sleepOff) && quiet.isAvailable(.settings))
         #expect(playing.isAvailable(.next) && playing.title(of: .playPause) == "Pause" && quiet.title(of: .playPause) == "Play")
     }
+
+    @Test func whatDoesNothingIsNotAvailable() {
+        var c = CommandContext()
+        c.hasFolder = true
+        #expect(c.isAvailable(.playPause) && c.isAvailable(.rescan) && !c.isAvailable(.goBack) && !c.isAvailable(.goForward))
+        (c.hasPlayable, c.isLooking, c.canGoBack) = (false, true, true)
+        #expect(!c.isAvailable(.playPause) && !c.isAvailable(.rescan) && c.isAvailable(.goBack))
+        // A song that isn't in the library: it plays, but leads nowhere.
+        c.hasSong = true
+        #expect(c.isAvailable(.playPause) && !c.isAvailable(.goToAlbum) && !c.isAvailable(.goToArtist) && !c.isAvailable(.playAlbumAgain))
+        (c.canTurnUp, c.hasAppleMusic) = (false, false)
+        #expect(!c.isAvailable(.volumeUp) && c.isAvailable(.volumeDown) && !c.isAvailable(.showAppleMusicOnly))
+        c.active = [.showAppleMusicOnly]
+        #expect(c.isAvailable(.showAppleMusicOnly), "The chosen one can be seen")
+        // A timer of 45 minutes marks none of the three, and can be switched off.
+        #expect(!c.isAvailable(.sleepOff))
+        c.hasSleepTimer = true
+        #expect(c.isAvailable(.sleepOff))
+    }
+
+    @Test func undoSaysWhat() {
+        var c = CommandContext()
+        #expect(c.title(of: .undoQueue) == "Undo" && c.title(of: .redoQueue) == "Redo")
+        (c.canUndo, c.canRedo, c.undoName, c.redoName) = (true, true, "Move 3 Songs", "Top Strip")
+        #expect(c.title(of: .undoQueue) == "Undo Move 3 Songs" && c.title(of: .redoQueue) == "Redo Top Strip")
+    }
 }
 
 @Suite struct Typed {

@@ -11,6 +11,12 @@ import Shared
     public struct Problem: Equatable, Sendable {
         public let track: TrackID
         public let reason: String
+        /// How many songs in a row it is by now.
+        public let count: Int
+        /// So many failed that the music stopped, and this song waits. Otherwise the next one follows.
+        public let hasStopped: Bool
+        /// Tells the same problem at another try apart.
+        let number: Int
     }
     /// For play counts. Told when a song is left.
     public struct Heard: Equatable, Sendable {
@@ -30,6 +36,8 @@ import Shared
     public private(set) var clock = SongClock()
     /// What the play button shows. The sound may be a few milliseconds behind it.
     public private(set) var isPlaying = false
+    /// It should play, but Apple's player has no sound yet. The clock stands still until it has.
+    public private(set) var isWaiting = false
     /// Why the last song was skipped.
     public private(set) var problem: Problem?
     public private(set) var sleepsAt: Date?
@@ -40,6 +48,8 @@ import Shared
     public private(set) var scrubbing: Double?
 
     @ObservationIgnored public var onHeard: ((Heard) -> Void)?
+    /// Told after every change to the queue that undo can take back, wherever it came from.
+    @ObservationIgnored public var onEdit: (() -> Void)?
     /// Loud songs come down to the level of the others. Counts from the next song on.
     public var isLeveling = false { didSet { if isLeveling != oldValue { lineUp() } } }
     /// How much louder a song should be, in dB. Its ReplayGain tag, unless the app knows better.
@@ -67,6 +77,7 @@ import Shared
     @ObservationIgnored private var gainIsWaiting = false
     @ObservationIgnored private var seekIsWaiting: Double?
     @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var problems = 0
     /// Where the song that is heard began.
     @ObservationIgnored private var begun = 0.0
     /// Until then nothing is saved, or the empty queue would replace the kept one.
@@ -110,8 +121,8 @@ import Shared
     public func soundNow(_ count: Int = 2048, at time: Double = CACurrentMediaTime()) -> SoundNow? {
         loaded?.isProtected == false ? files.soundNow(count, at: time) : nil
     }
-    /// When the queue falls silent, or nil if it repeats for good.
-    public var endsAt: Date? { queue.secondsLeft(at: position).map { Date(timeIntervalSinceNow: $0) } }
+    /// When it falls silent, by itself or by the sleep timer, or nil if it repeats for good.
+    public var endsAt: Date? { [queue.secondsLeft(at: position).map { Date(timeIntervalSinceNow: $0) }, sleepsAt].compactMap { $0 }.min() }
 
     // MARK: Playing
 
@@ -126,13 +137,14 @@ import Shared
         isPlaying = true
         if loaded?.item == item.id {
             send { await $0.play() }
-            clock = SongClock(item: item.id, seconds: clock.seconds, isRunning: true)
+            isWaiting = isWithApple
+            clock = SongClock(item: item.id, seconds: clock.seconds, isRunning: !isWaiting)
         } else { begin(item, at: clock.seconds) }
     }
 
     public func pause() {
         guard isPlaying else { return }
-        isPlaying = false
+        (isPlaying, isWaiting) = (false, false)
         clock = SongClock(item: clock.item, seconds: clock.seconds())
         send { await $0.pause() }
         save()
@@ -160,7 +172,7 @@ import Shared
     /// in front, that one is heard.
     /// - Parameter playing: whether it should be heard even if the player was paused.
     public func edit(playing: Bool = false, _ change: (inout PlayQueue, Double) -> Void) {
-        let (old, place) = (queue.current, position)
+        let (old, place, edits) = (queue.current, position, queue.edits)
         change(&queue, place)
         if queue.current?.id != old?.id {
             if let old { left(old, at: place, isWhole: false) }
@@ -168,6 +180,7 @@ import Shared
             settle(at: 0)
         } else { lineUp() }
         save()
+        if queue.edits != edits { onEdit?() }
     }
 
     private func travel(_ step: (inout PlayQueue) -> Void) {
@@ -203,7 +216,7 @@ import Shared
     public func seek(to seconds: Double) {
         guard let item = queue.current, seconds.isFinite else { return }
         let target = min(max(0, seconds), item.seconds > 0 ? item.seconds : .infinity)
-        clock = SongClock(item: item.id, seconds: target, isRunning: isPlaying)
+        clock = SongClock(item: item.id, seconds: target, isRunning: isPlaying && !isWaiting)
         save()
         guard loaded?.item == item.id else { return }
         // Of many seeks in a row only the newest counts.
@@ -356,7 +369,8 @@ import Shared
             if let loaded, loaded.isProtected != isProtected { send { await $0.stop() } }
             loaded = (item.id, isProtected)
             seekIsWaiting = nil
-            clock = SongClock(item: item.id, seconds: seconds, isRunning: true)
+            isWaiting = isProtected
+            clock = SongClock(item: item.id, seconds: seconds, isRunning: !isWaiting)
             begun = seconds
             send { await $0.start(sound, at: seconds, playing: true) }
             lineUp()
@@ -364,13 +378,14 @@ import Shared
     }
 
     private func wait(_ item: QueueItem, at seconds: Double) {
+        isWaiting = false
         unload()
         clock = SongClock(item: item.id, seconds: seconds)
     }
 
     private func fallSilent() {
         unload()
-        isPlaying = false
+        (isPlaying, isWaiting) = (false, false)
         clock = SongClock()
     }
 
@@ -395,6 +410,7 @@ import Shared
             // A refused song also says for a moment that it runs.
             if new.isRunning, abs(new.seconds - begun) > 1 { failures = 0 }
             clock = new
+            if isWaiting { isWaiting = false }
         case .movedOn(let old, let new):
             guard let item = queue.current, item.id == old, loaded?.item == old else { return }
             left(item, at: item.seconds, isWhole: true)
@@ -407,7 +423,7 @@ import Shared
         case .turned(let id, let plays):
             // An order that is on its way is newer.
             guard loaded?.item == id, queue.current?.id == id, ordersWaiting == 0, plays != isPlaying else { return }
-            isPlaying = plays
+            (isPlaying, isWaiting) = (plays, false)
             clock = SongClock(item: id, seconds: clock.seconds(), isRunning: plays)
             save()
         case .ended(let old):
@@ -432,6 +448,7 @@ import Shared
     private func arrive(_ step: PlayQueue.Step, at new: Int?) {
         if case .play(let next) = step, next.id == new {
             loaded?.item = next.id
+            isWaiting = false
             clock = SongClock(item: next.id, isRunning: isPlaying)
             begun = 0
             scrubbing = nil
@@ -466,8 +483,9 @@ import Shared
     }
 
     private func skip(_ item: QueueItem, _ reason: String) {
-        problem = Problem(track: item.track, reason: reason)
         failures += 1
+        problems += 1
+        problem = Problem(track: item.track, reason: reason, count: failures, hasStopped: failures >= Self.mostFailures, number: problems)
         // A folder that is gone would otherwise run through the whole queue.
         guard failures < Self.mostFailures else {
             isPlaying = false

@@ -181,12 +181,10 @@ func slowDrag(_ from: CGPoint, _ to: CGPoint, _ name: String) {
 
 let empty = "Songs from Add to Up Next play here first."
 press("Command+1", digits[1], cmd) { has("Recently added") }
-click("Albums"); click("Brass Weather, Dolores Vane"); click("Heatwave on Vine, Dolores Vane"); wait(1)
+click("Albums"); click("Brass Weather, Dolores Vane")
+// From its first song, so that there are enough in the queue to drag.
+click("Barometer, Dolores Vane"); wait(1)
 if !has("Up Next") && !has(empty) { key(12); wait(0.5) }
-click("Add to Up Next", role: "AXButton"); picture("added to up next", after: 0.1)
-check("It says what it did", has("Added "))
-check("Add to Up Next fills Up Next", holds { !has(empty) })
-press("Command+Z", 6, cmd) { has(empty) }
 do {
     let old = queueRows(); print("QUEUE", old.map(\.name))
     if old.count >= 5 {
@@ -203,11 +201,16 @@ do {
         if !has(empty) { key(6, cmd); wait(0.5) }
         if let song = find("Heatwave on Vine, Dolores Vane", role: "AXButton").map(frame) {
             slowDrag(CGPoint(x: song.midX, y: song.midY), CGPoint(x: old[1].box.midX, y: old[1].box.minY + 2), "dragging from the album")
-            check("A song can be dragged from the album into the queue", queueRows().map(\.name).contains { $0.hasPrefix("Heatwave on Vine") })
+            check("A song can be dragged from the album into the queue", queueRows().filter { $0.name.hasPrefix("Heatwave on Vine") }.count == 2)
             key(6, cmd); wait(0.5)
         }
     } else { check("The queue shows its songs", false) }
 }
+click("Heatwave on Vine, Dolores Vane"); wait(1)
+click("Add to Up Next", role: "AXButton"); picture("added to up next", after: 0.1)
+check("It says what it did", has("Added "))
+check("Add to Up Next fills Up Next", holds { !has(empty) })
+press("Command+Z", 6, cmd) { has(empty) }
 press("Shift+Command+Z", 6, [cmd, shift]) { !has(empty) }
 press("Shift+Command+Delete", 51, [cmd, shift]) { has(empty) }
 click("Bring back")

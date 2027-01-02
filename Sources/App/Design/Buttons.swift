@@ -1,9 +1,10 @@
+import AppKit
 import LivingColor
 import SwiftUI
 
 /// How every button answers. It has one shape behind it, and the pointer, a press and being selected change only how
 /// strongly that shape is lit. The values are in `DS.Light`, the rules in docs/DESIGN.md.
-struct PressStyle: ButtonStyle {
+struct PressStyle: PrimitiveButtonStyle {
     enum Kind {
         /// The one main action: a lit ring.
         case ring
@@ -20,19 +21,59 @@ struct PressStyle: ButtonStyle {
     var kind = Kind.quiet
     var shape = AnyShape(RoundedRectangle(DS.Radius.row))
     var isSelected = false
+    /// Its window is behind others, so what is selected there is lit less.
+    var isBehind = false
+    /// False in a list that is one stop for the keyboard and draws the ring itself.
+    var hasRing = true
     /// How far the shape reaches beyond the button's own edge.
     var outset = 0.0
-    func makeBody(configuration: Configuration) -> some View { PressBody(configuration: configuration, style: self) }
+    func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(style: self)) }
+    private struct Inner: ButtonStyle {
+        let style: PressStyle
+        func makeBody(configuration: Configuration) -> some View { PressBody(configuration: configuration, style: style) }
+    }
+}
+
+/// A button that tells its look when the keyboard is on it, and has no blue ring from the system. Both only work from
+/// around the button: a button style is inside of what has the keyboard, and there `isFocused` stays false.
+struct KeyedButton<Style: ButtonStyle>: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let style: Style
+    @FocusState private var hasKeyboard: Bool
+    var body: some View {
+        Button(configuration).buttonStyle(style).environment(\.hasKeyboard, hasKeyboard).focused($hasKeyboard).focusEffectDisabled()
+    }
+}
+extension EnvironmentValues { @Entry var hasKeyboard = false }
+
+/// Whether somebody goes through the controls with the keyboard. Only then the white ring is shown: a window that
+/// has just opened puts its first control in focus by itself, and nobody asked for a ring there.
+@MainActor @Observable final class Keyboard {
+    static let shared = Keyboard()
+    var isUsed = false
+    @ObservationIgnored private var monitor: Any?
+    private init() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { event in
+            MainActor.assumeIsolated { Keyboard.shared.see(event.type == .keyDown ? event.keyCode : nil) }
+            return event
+        }
+    }
+    /// Tab begins it, and a press of the mouse or a finger ends it.
+    func see(_ key: UInt16?) {
+        let isOn = key == nil ? false : key == 48 ? true : isUsed
+        if isOn != isUsed { isUsed = isOn }
+    }
 }
 
 /// Whether the keyboard is on a button. Then Space belongs to that button and not to play and pause.
 @MainActor enum ButtonFocus { static var count = 0 }
 
 private struct PressBody: View {
-    let configuration: PressStyle.Configuration
+    let configuration: ButtonStyleConfiguration
     let style: PressStyle
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isCovered) private var isCovered
     @Environment(\.scheme) private var scheme
     @State private var isHovered = false
 
@@ -44,9 +85,9 @@ private struct PressBody: View {
                 .background { style.shape.fill(style.kind == .ring ? scheme.accentColor : .white).opacity(light).padding(-style.outset).animation(isHovered || isDown ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
                 .contentShape(Rectangle())
                 .scaleEffect(isDown && !isStill ? style.depth : 1)
-                .opacity(!isEnabled ? 0.38 : style.kind == .link && isDown ? 0.82 : 1)
+                .opacity(!isEnabled && !isCovered ? 0.38 : style.kind == .link && isDown ? 0.82 : 1)
         }
-        .focusRing(style.shape, outset: style.outset)
+        .focusRing(style.shape, outset: style.outset, isOn: style.hasRing)
         .pointerStyle(style.kind == .link && isEnabled ? .link : nil)
         .onHover { isHovered = $0 }
     }
@@ -56,9 +97,18 @@ private struct PressBody: View {
         return switch style.kind {
         case .ring: DS.Light.ring(isHovered: isHovered, isPressed: isDown)
         case .tonal: DS.Light.tonal(isHovered: isHovered, isPressed: isDown)
-        case .quiet: DS.Light.of(isHovered: isHovered, isPressed: isDown, isSelected: style.isSelected)
+        case .quiet: DS.Light.of(isHovered: isHovered, isPressed: isDown, isSelected: style.isSelected, isBehind: style.isBehind)
         case .link, .bare: 0
         }
+    }
+}
+
+/// The pointer's light on a picture that is a button: over it, because nothing shows behind it.
+struct PictureLight: ViewModifier {
+    @State private var isHovered = false
+    func body(content: Content) -> some View {
+        content.overlay { Rectangle().fill(.white).opacity(isHovered ? 0.14 : 0).allowsHitTesting(false) }
+            .onHover { isHovered = $0 }.animation(isHovered ? DS.Motion.hover : DS.Motion.hoverOut, value: isHovered)
     }
 }
 
@@ -82,18 +132,19 @@ private struct Pressed<Content: View>: View {
 
 extension View {
     /// The white ring of the control the keyboard is on, instead of the system's blue one.
-    func focusRing(_ shape: AnyShape, outset: Double = 0) -> some View { modifier(FocusRing(shape: shape, outset: outset)) }
+    func focusRing(_ shape: AnyShape, outset: Double = 0, isOn: Bool = true) -> some View { modifier(FocusRing(shape: shape, outset: outset, isOn: isOn)) }
 }
 private struct FocusRing: ViewModifier {
     let shape: AnyShape
     let outset: Double
-    @Environment(\.isFocused) private var isFocused
+    let isOn: Bool
+    @Environment(\.hasKeyboard) private var isFocused
     @State private var isCounted = false
     func body(content: Content) -> some View {
+        let isShown = isOn && isFocused && Keyboard.shared.isUsed
         content
-            .overlay { if isFocused { shape.stroke(.white, lineWidth: 2).padding(-outset - 3).allowsHitTesting(false) } }
-            .focusEffectDisabled()
-            .onChange(of: isFocused, initial: true) { _, isOn in count(isOn) }
+            .overlay { if isShown { shape.stroke(.white, lineWidth: 2).padding(-outset - 3).allowsHitTesting(false) } }
+            .onChange(of: isShown, initial: true) { _, isOn in count(isOn) }
             .onDisappear { count(false) }
     }
     private func count(_ isOn: Bool) {
@@ -113,6 +164,7 @@ struct OutlineKey: View {
     let action: () -> Void
     @Environment(\.scheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isCovered) private var isCovered
 
     var body: some View {
         Button(action: action) {
@@ -120,7 +172,7 @@ struct OutlineKey: View {
                 KeySymbol(kind: kind).fill(scheme.accentColor).frame(width: 36, height: 36)
                     .frame(width: isUpright ? 86 : isTight ? 96 : 128, height: isUpright && !isTight ? 110 : 80)
                     .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: 3))
-                    .background { if isEnabled { RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: 3).shadow(color: scheme.accentColor.opacity(0.55), radius: 16) } }
+                    .background { if isEnabled || isCovered { RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: 3).shadow(color: scheme.accentColor.opacity(0.55), radius: 16) } }
             } else {
                 KeySymbol(kind: kind).fill(DS.Ink.primary).frame(width: 36, height: 36).frame(width: isTight && !isUpright ? 56 : 86, height: !isUpright ? 80 : isTight ? 48 : 66)
             }
@@ -190,22 +242,29 @@ struct ModeKey: View {
 struct LampSwitch: View {
     let name: String
     let isOn: Bool
+    /// False where the name stands at the other end of the row.
+    var showsName = true
     let action: () -> Void
     var body: some View {
         Button(action: action) { Text(name).font(DS.Font.label).tracking(1).textCase(.uppercase).lineLimit(1).fixedSize().foregroundStyle(DS.Ink.primary) }
-            .buttonStyle(LampStyle(isOn: isOn))
+            .buttonStyle(LampStyle(isOn: isOn, showsName: showsName))
             .sensoryFeedback(.levelChange, trigger: isOn)
             .accessibilityLabel(name).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
     }
 }
-private struct LampStyle: ButtonStyle {
-    let isOn: Bool
-    func makeBody(configuration: Configuration) -> some View { Lamp(configuration: configuration, isOn: isOn) }
+private struct LampStyle: PrimitiveButtonStyle {
+    let isOn: Bool, showsName: Bool
+    func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(isOn: isOn, showsName: showsName)) }
+    private struct Inner: ButtonStyle {
+        let isOn: Bool, showsName: Bool
+        func makeBody(configuration: Configuration) -> some View { Lamp(configuration: configuration, isOn: isOn, showsName: showsName) }
+    }
     private struct Lamp: View {
-        let configuration: Configuration
-        let isOn: Bool
+        let configuration: ButtonStyleConfiguration
+        let isOn: Bool, showsName: Bool
         @Environment(\.scheme) private var scheme
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.isCovered) private var isCovered
         @State private var isHovered = false
         var body: some View {
             Pressed(configuration: configuration) { isDown in
@@ -216,9 +275,9 @@ private struct LampStyle: ButtonStyle {
                                 .shadow(color: isOn ? scheme.accentColor.opacity(0.7) : .clear, radius: 6)
                         }
                         .frame(width: 50, height: 26).focusRing(AnyShape(Capsule(style: .circular)))
-                    configuration.label
+                    if showsName { configuration.label }
                 }
-                .frame(minHeight: DS.Size.touch, alignment: .leading).contentShape(Rectangle()).opacity(isEnabled ? 1 : 0.38)
+                .frame(minHeight: DS.Size.touch, alignment: .leading).contentShape(Rectangle()).opacity(isEnabled || isCovered ? 1 : 0.38)
             }
             .onHover { isHovered = $0 }
             .animation(DS.Motion.hover, value: isHovered).animation(DS.Motion.select, value: isOn)
@@ -261,8 +320,12 @@ struct ActionButton: View {
     var help: String?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isCovered) private var isCovered
     @State private var clicks = 0
     @State private var isDone = false
+    /// Switched off it has no color. Below an open panel it keeps it.
+    private var isAlive: Bool { isEnabled || isCovered }
     var body: some View {
         Button { action(); if done != nil { isDone = true; clicks += 1 } } label: {
             ZStack {
@@ -271,9 +334,9 @@ struct ActionButton: View {
                 if let done { words(short == "" ? "" : done, "checkmark").opacity(isDone ? 1 : 0).accessibilityHidden(!isDone) }
             }
             .font(DS.Font.strong).lineLimit(1).fixedSize()
-            .foregroundStyle(isMain || isOn || isDone ? scheme.accentColor : DS.Ink.primary)
+            .foregroundStyle((isMain || isOn || isDone) && isAlive ? scheme.accentColor : DS.Ink.primary)
             .padding(.horizontal, short == nil ? 20 : 14).frame(minHeight: DS.Size.touch)
-            .overlay(Capsule(style: .circular).strokeBorder(isMain ? scheme.accentColor : .clear, lineWidth: 3))
+            .overlay(Capsule(style: .circular).strokeBorder(isMain ? isAlive ? scheme.accentColor : DS.Ink.primary : .clear, lineWidth: 3))
         }
         .buttonStyle(PressStyle(kind: isMain ? .ring : .tonal, shape: AnyShape(Capsule(style: .circular))))
         .animation(DS.Motion.hover, value: isDone)
@@ -329,12 +392,17 @@ private struct Explained: ViewModifier {
     let text: String?
     func body(content: Content) -> some View { if let text { content.tip(text).accessibilityLabel(text) } else { content } }
 }
-private struct SegmentStyle: ButtonStyle {
+private struct SegmentStyle: PrimitiveButtonStyle {
     let isOn: Bool
     let bar: Namespace.ID
-    func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, isOn: isOn, bar: bar) }
+    func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(isOn: isOn, bar: bar)) }
+    private struct Inner: ButtonStyle {
+        let isOn: Bool
+        let bar: Namespace.ID
+        func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, isOn: isOn, bar: bar) }
+    }
     private struct Segment: View {
-        let configuration: Configuration
+        let configuration: ButtonStyleConfiguration
         let isOn: Bool
         let bar: Namespace.ID
         @State private var isHovered = false

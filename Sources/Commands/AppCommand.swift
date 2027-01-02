@@ -11,7 +11,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case chooseFolder, rescan, newPlaylist, importPlaylists
     case showAllMusic, showLocalOnly, showAppleMusicOnly
     case commandSearch, undoQueue, redoQueue, clearUpNext
-    case showLibrary, showPlaylists, showNowPlaying, toggleQueue, toggleAppearance
+    case showLibrary, showPlaylists, showNowPlaying, goBack, goForward, toggleQueue, toggleAppearance
     case layoutReading, layoutStage, layoutParty
     case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, visualizerStrings, fullScreenVisualizer, fullScreen
     case presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
@@ -54,12 +54,14 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .showLocalOnly: Info("Local Files Only", .library, nil, "filter show own hide apple music downloads", "Shows only your own files in the library, without Apple Music downloads.")
         case .showAppleMusicOnly: Info("Apple Music Only", .library, nil, "filter show downloads hide local files", "Shows only your Apple Music downloads in the library.")
         case .commandSearch: Info("Search and Commands", .edit, .init("k", .command), "find command palette spotlight", "Opens the search field, which finds music and runs every command.")
-        case .undoQueue: Info("Undo Queue Change", .edit, .init("z", .command), "revert back restore mistake", "Takes back the last change to the queue.")
-        case .redoQueue: Info("Redo Queue Change", .edit, .init("z", [.command, .shift]), "repeat again restore", "Brings back the queue change you just undid.")
+        case .undoQueue: Info("Undo", .edit, .init("z", .command), "revert restore mistake queue playlist look change", "Takes back the last change to the queue, a playlist or the look.")
+        case .redoQueue: Info("Redo", .edit, .init("z", [.command, .shift]), "repeat again restore queue playlist look change", "Brings back the change you just undid.")
         case .clearUpNext: Info("Clear Up Next", .edit, .init(.delete, [.command, .shift]), "empty remove delete queue", "Removes the songs in Up Next, and leaves the rest of the queue.")
         case .showLibrary: Info("Library", .view, .init("1", .command), "open go show page albums artists songs genres browse", "Shows your albums, artists, songs, genres and composers.")
         case .showPlaylists: Info("Playlists", .view, .init("2", .command), "open go show page lists", "Shows your playlists.")
         case .showNowPlaying: Info("Now Playing", .view, .init("3", .command), "open go show page current song cover lyrics cards", "Shows the playing song with its cover, cards and queue.")
+        case .goBack: Info("Back", .view, .init("[", .command), "go return before page place history", "Goes back to the album, artist or list you came from.")
+        case .goForward: Info("Forward", .view, .init("]", .command), "go again page place history", "Goes forward again after going back.")
         case .toggleQueue: Info("Show Queue", .view, .init("q"), "hide toggle up next list side panel", "Shows or hides the queue beside the page.")
         case .toggleAppearance: Info("Show Appearance", .view, .init("a", [.command, .option]), "hide toggle panel colors look theme design customize", "Opens or closes the panel for colors, motion, gaps and the strip.")
         case .layoutReading: Info("Reading Layout", .view, .init("1", [.command, .option]), "cards lyrics text arrangement", "Shows the cover, the lyrics with the credits, and the queue in Now Playing.")
@@ -114,18 +116,52 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     }
 }
 
+extension AppCommand {
+    /// What it does can be seen only in the main window, so a closed one is opened for it.
+    public var needsMainWindow: Bool {
+        switch self {
+        case .newPlaylist, .importPlaylists, .showAllMusic, .showLocalOnly, .showAppleMusicOnly, .commandSearch,
+             .showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .toggleQueue, .toggleAppearance,
+             .layoutReading, .layoutStage, .layoutParty,
+             .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .fullScreenVisualizer, .fullScreen,
+             .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing, .stripBottom, .stripTop, .stripLeft, .stripRight,
+             .addToPlaylist, .goToAlbum, .goToArtist, .allShortcuts: true
+        case .settings, .chooseFolder, .rescan, .undoQueue, .redoQueue, .clearUpNext,
+             .playPause, .next, .previous, .back10, .forward10, .playAlbumAgain, .volumeUp, .volumeDown, .mute,
+             .shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced, .repeatOff, .repeatAll, .repeatOne,
+             .stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff, .favorite, .miniPlayer, .help: false
+        }
+    }
+}
+
 /// What the search and the menus need to know about the app at this moment.
 public struct CommandContext: Hashable, Sendable {
     public var isPlaying = false
     /// A song is loaded, playing or paused.
     public var hasSong = false
-    /// The loaded song belongs to an album.
+    /// The loaded song belongs to an album that the library has.
     public var hasAlbum = false
+    /// The library has its artist.
+    public var hasArtist = false
+    /// There is something that play could start with.
+    public var hasPlayable = true
+    public var hasAppleMusic = true
+    public var canGoBack = false
+    public var canGoForward = false
+    /// Not at the end of the roller already.
+    public var canTurnUp = true
+    public var canTurnDown = true
+    public var hasSleepTimer = false
+    /// The music folder is being looked through because somebody asked for it.
+    public var isLooking = false
     public var hasFolder = true
     /// Songs the person added to the queue.
     public var upNextCount = 0
     public var canUndo = false
     public var canRedo = false
+    /// What undo and redo would do, such as "Move 3 Songs".
+    public var undoName: String?
+    public var redoName: String?
     /// What is on or chosen right now: the page, the layout, the strip's edge, shuffle, repeat, a running sleep timer,
     /// the shown queue, mute, favorite. Menus put a check mark on these.
     public var active: Set<AppCommand> = []
@@ -135,11 +171,19 @@ public struct CommandContext: Hashable, Sendable {
 
     public func isAvailable(_ command: AppCommand) -> Bool {
         switch command {
-        case .next, .previous, .back10, .forward10, .stopAfterSong, .favorite, .addToPlaylist, .goToArtist: hasSong
+        case .next, .previous, .back10, .forward10, .stopAfterSong, .favorite, .addToPlaylist: hasSong
+        case .goToArtist: hasSong && hasArtist
         case .playAlbumAgain, .goToAlbum, .stopAfterAlbum, .anotherPairing: hasSong && hasAlbum
         case .sleep15, .sleep30, .sleep60: hasSong
-        case .sleepOff: !active.isDisjoint(with: [.sleep15, .sleep30, .sleep60, .sleepOff])
-        case .playPause, .rescan: hasFolder
+        case .sleepOff: hasSleepTimer
+        case .playPause: hasSong || hasFolder && hasPlayable
+        case .rescan: hasFolder && !isLooking
+        // The one that is chosen stays available, or nobody could see that it is.
+        case .showLocalOnly, .showAppleMusicOnly: hasAppleMusic || isActive(command)
+        case .goBack: canGoBack
+        case .goForward: canGoForward
+        case .volumeUp: canTurnUp
+        case .volumeDown: canTurnDown
         case .clearUpNext: upNextCount > 0
         case .undoQueue: canUndo
         case .redoQueue: canRedo
@@ -151,6 +195,8 @@ public struct CommandContext: Hashable, Sendable {
     public func title(of command: AppCommand) -> String {
         switch command {
         case .playPause where isPlaying: "Pause"
+        case .undoQueue: undoName.map { "Undo " + $0 } ?? command.title
+        case .redoQueue: redoName.map { "Redo " + $0 } ?? command.title
         case .toggleQueue where isActive(command): "Hide Queue"
         case .toggleAppearance where isActive(command): "Hide Appearance"
         case .mute where isActive(command): "Unmute"
