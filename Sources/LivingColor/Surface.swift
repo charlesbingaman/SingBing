@@ -8,6 +8,8 @@ import QuartzCore
     var isBehindText = false { didSet { if isBehindText != oldValue { wake() } } }
     /// A small live picture beside the settings: 30 frames a second are enough.
     var isMiniature = false { didSet { if isMiniature != oldValue { wake() } } }
+    /// The layer cuts its own corners.
+    var corner = 0.0 { didSet { if corner != oldValue { round() } } }
     var levels: @MainActor () -> [Float]? = { nil }
     /// From the system's Reduce Motion.
     var isStill = false { didSet { if isStill != oldValue { wake() } } }
@@ -56,6 +58,13 @@ import QuartzCore
         // Without this the system keeps the screen at white, whatever the line above asks for.
         metal.contentsHeadroom = hdr ? CGFloat(Painter.brightest) : 0
         resize()
+    }
+
+    private func round() {
+        metal.cornerRadius = corner
+        metal.cornerCurve = .continuous
+        metal.masksToBounds = corner > 0
+        metal.isOpaque = corner == 0
     }
 
     private func resize() {

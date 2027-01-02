@@ -59,7 +59,7 @@ struct AppearancePanel: View {
             HStack(spacing: app.menuGap) {
                 ForEach([VisualizerStyle?.none] + VisualizerStyle.allCases, id: \.self) { style in
                     ChoiceTile(title: style?.rawValue.capitalized ?? "Off", isOn: chosen == style) { app.settings.choices.visualizer = style } picture: {
-                        if let style { Visualizer(input, style: style, isMiniature: true) { [levels = app.levels] in levels.now() } } else { LivingBackground(input, isMiniature: true) }
+                        if let style { Visualizer(input, style: style, isMiniature: true, corner: DS.Radius.tile) { [levels = app.levels] in levels.now() } } else { LivingBackground(input, isMiniature: true, corner: DS.Radius.tile) }
                     }
                 }
             }
