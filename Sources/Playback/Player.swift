@@ -385,7 +385,9 @@ import Shared
             isWaiting = isProtected
             clock = SongClock(item: item.id, seconds: seconds, isRunning: !isWaiting)
             begun = seconds
-            send { await $0.start(sound, at: seconds, playing: true) }
+            var first = sound
+            first.hasBefore = !queue.history.isEmpty
+            send { [first] in await $0.start(first, at: seconds, playing: true) }
             lineUp()
         } catch { skip(item, error) }
     }
@@ -439,6 +441,11 @@ import Shared
             left(item, at: seconds, isWhole: false)
             if new == nil { loaded = nil }
             arrive(queue.next(), at: new)
+        case .wentBack(let id):
+            guard queue.current?.id == id, loaded?.item == id else { return }
+            loaded = nil
+            // The song before was taken out of the queue meanwhile.
+            if queue.history.isEmpty { settle(at: 0) } else { edit { queue, _ in queue.previous() } }
         case .turned(let id, let plays):
             // An order that is on its way is newer.
             guard loaded?.item == id, queue.current?.id == id, ordersWaiting == 0, plays != isPlaying else { return }

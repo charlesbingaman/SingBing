@@ -48,7 +48,7 @@ public struct LibraryList: Sendable {
     public var heard: String? {
         guard isLoaded, let entry = player.queue.currentEntry,
               let now = player.queue.entries.firstIndex(where: { $0.id == entry.id }) else { return nil }
-        return now > place ? next : current
+        return now > place ? next : now == place ? current : "before"
     }
     public var seconds: Double { isLoaded && player.playbackTime.isFinite ? player.playbackTime : 0 }
     public var isPlaying: Bool { isLoaded && player.state.playbackStatus == .playing }
@@ -134,15 +134,20 @@ public struct LibraryList: Sendable {
         Task.detached(priority: .utility) { try? storage.save(all, Self.file) }
     }
 
-    public func load(_ song: CatalogSong, at seconds: Double) async throws -> String {
+    /// What stands before the song is the same song once more, and not the one that really came before: that can be a file
+    /// of the person's own or not in the catalog. When Apple's player goes there, SingBing stops it and starts the right one.
+    public func load(_ song: CatalogSong, at seconds: Double, hasBefore: Bool) async throws -> String {
         guard let item = songs[song.id] else { throw CatalogFault.notFound }
-        player.queue = ApplicationMusicPlayer.Queue([MusicPlayer.Queue.Entry(item)])
+        let entry = MusicPlayer.Queue.Entry(item)
+        player.queue = ApplicationMusicPlayer.Queue(hasBefore ? [MusicPlayer.Queue.Entry(item), entry] : [entry], startingAt: entry)
         let name = newName()
-        (current, next, place, isLoaded) = (name, nil, 0, true)
+        (current, next, place, isLoaded) = (name, nil, hasBefore ? 1 : 0, true)
         player.state.repeatMode = MusicPlayer.RepeatMode.none
         player.state.shuffleMode = .off
         watch()
         try await player.prepareToPlay()
+        // It didn't begin where it was told, and the song would play twice.
+        if hasBefore, isLoaded, current == name, heard == "before" { return try await load(song, at: seconds, hasBefore: false) }
         // By now it may be another song.
         if seconds > 0, isLoaded, current == name { player.playbackTime = seconds }
         return name

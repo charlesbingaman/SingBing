@@ -443,6 +443,53 @@ struct PretendSource: AudioSource {
         #expect(protected.told.isEmpty)
     }
 
+    /// The song before is one of the person's own files, an Apple Music song, or gone.
+    @Test func thePreviousKeyOfApplesPlayer() async {
+        let player = player()
+        var heard: [Player.Heard] = []
+        player.onHeard = { heard.append($0) }
+        player.play([songs[0], songs[3], songs[3]], from: source, startingAt: 0)
+        player.next()
+        player.next()
+        await settle(player)
+        heard = []
+        let third = player.queue.current!.id
+        protected.report.yield(.wentBack(third))
+        await settle(player)
+        #expect(player.isPlaying && player.isWithApple && player.queue.history.count == 1 && player.queue.rest.first?.id == third)
+        // The same news once more, late, changes nothing.
+        protected.report.yield(.wentBack(third))
+        await settle(player)
+        #expect(player.queue.history.count == 1)
+        files.forgetAll()
+        protected.report.yield(.wentBack(player.queue.current!.id))
+        await settle(player)
+        #expect(player.current?.title == "A1" && player.isPlaying && !player.isWithApple && files.told.contains("start A1 at 0"))
+        #expect(heard.count == 2 && !heard.contains { $0.isWhole })
+        // Paused, it goes back and stays paused.
+        player.next()
+        player.pause()
+        await settle(player)
+        files.forgetAll()
+        protected.report.yield(.wentBack(player.queue.current!.id))
+        await settle(player)
+        #expect(player.current?.title == "A1" && !player.isPlaying && !files.told.contains { $0.hasPrefix("start") })
+    }
+
+    /// What was before it is gone from the queue: the song begins again.
+    @Test func thePreviousKeyWithNothingBefore() async {
+        let player = player()
+        player.play([songs[3]], from: source, startingAt: 0)
+        player.seek(to: 2)
+        await settle(player)
+        let only = player.queue.current!.id
+        protected.forgetAll()
+        protected.report.yield(.wentBack(only))
+        await settle(player)
+        #expect(player.queue.current?.id == only && player.isPlaying)
+        #expect(protected.told.contains { $0.hasPrefix("start") && $0.hasSuffix("at 0") })
+    }
+
     @Test func aSkipFromOutsideCountsAsSkipped() async {
         let player = player()
         var heard: [Player.Heard] = []
