@@ -48,6 +48,8 @@ struct KeyedButton<Style: ButtonStyle>: View {
 }
 extension EnvironmentValues {
     @Entry var hasKeyboard = false
+    /// Whether the button around it is pressed.
+    @Entry var isDown = false
     /// Off in the equalizer's black and white, where nothing shines.
     @Entry var glows = true
 }
@@ -85,14 +87,14 @@ private struct PressBody: View {
     var body: some View {
         Pressed(configuration: configuration) { isDown in
             let light = light(isDown)
-            configuration.label
+            configuration.label.environment(\.isDown, isDown)
                 .underline(style.kind == .link && isHovered && isEnabled)
                 .background { style.shape.fill(.white).opacity(light).padding(-style.outset).animation(isHovered || isDown ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
                 .contentShape(Reach(by: style.reach))
                 .scaleEffect(isDown && !isStill ? style.depth : 1)
                 .opacity(!isEnabled && !isCovered ? 0.38 : style.kind == .link && isDown ? 0.82 : 1)
         }
-        .focusRing(style.shape, outset: style.outset, isOn: style.hasRing)
+        .focusRing(style.kind == .link ? AnyShape(RoundedRectangle(DS.Radius.thumb)) : style.shape, outset: style.outset, sides: style.kind == .link ? 2 : 0, isOn: style.hasRing)
         .pointerStyle(style.kind == .link && isEnabled ? .link : nil)
         .onHover { isHovered = $0 }
     }
@@ -110,8 +112,9 @@ private struct PressBody: View {
 /// The pointer's light on a picture that is a button: over it, because nothing shows behind it.
 struct PictureLight: ViewModifier {
     @State private var isHovered = false
+    @Environment(\.isDown) private var isDown
     func body(content: Content) -> some View {
-        content.overlay { Rectangle().fill(.white).opacity(isHovered ? 0.14 : 0).allowsHitTesting(false) }
+        content.overlay { Rectangle().fill(.white).opacity(DS.Light.of(isHovered: isHovered, isPressed: isDown, isSelected: false)).allowsHitTesting(false) }
             .onHover { isHovered = $0 }.animation(isHovered ? DS.Motion.hover : DS.Motion.hoverOut, value: isHovered)
     }
 }
@@ -136,18 +139,19 @@ private struct Pressed<Content: View>: View {
 
 extension View {
     /// The white ring of the control the keyboard is on, instead of the system's blue one.
-    func focusRing(_ shape: AnyShape, outset: Double = 0, isOn: Bool = true) -> some View { modifier(FocusRing(shape: shape, outset: outset, isOn: isOn)) }
+    /// - Parameter sides: how much farther it is at the left and right, for text without a shape of its own.
+    func focusRing(_ shape: AnyShape, outset: Double = 0, sides: Double = 0, isOn: Bool = true) -> some View { modifier(FocusRing(shape: shape, outset: outset, sides: sides, isOn: isOn)) }
 }
 private struct FocusRing: ViewModifier {
     let shape: AnyShape
-    let outset: Double
+    let outset: Double, sides: Double
     let isOn: Bool
     @Environment(\.hasKeyboard) private var isFocused
     @State private var isCounted = false
     func body(content: Content) -> some View {
         let isShown = isOn && isFocused && Keyboard.shared.isUsed
         content
-            .overlay { if isShown { shape.stroke(.white, lineWidth: 2).padding(-outset - 3).allowsHitTesting(false) } }
+            .overlay { if isShown { shape.stroke(.white, lineWidth: 2).padding(-outset - 3).padding(.horizontal, -sides).allowsHitTesting(false) } }
             .onChange(of: isShown, initial: true) { _, isOn in count(isOn) }
             .onDisappear { count(false) }
     }

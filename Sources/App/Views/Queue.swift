@@ -127,7 +127,7 @@ struct QueueList: View {
             Spacer(minLength: 0)
             if bringsBack, let change = app.lastQueueChange {
                 let tookAway = [.play, .playNow, .clear, .remove, .jump, .goBack].contains(change)
-                Button { app.undo() } label: {
+                Button { app.undo(isSeen: true) } label: {
                     HStack(spacing: 6) { Image(systemName: "arrow.uturn.backward"); Text(tookAway ? "Bring back" : "Undo") }.labelStyle().foregroundStyle(DS.Ink.primary).frame(minHeight: 30)
                 }
                 .buttonStyle(PressStyle(kind: .link, reach: Self.reach)).fixedSize().accessibilityLabel(tookAway ? "Bring back" : "Undo")

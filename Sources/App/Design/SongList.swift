@@ -515,17 +515,29 @@ extension View {
                 if count > 1 { ForEach((1...min(count - 1, 2)).reversed(), id: \.self) { LiftedSurface().padding(.horizontal, Double($0) * 8).offset(y: isUp ? Double($0) * 6 : 0) } }
                 LiftedSurface()
             }
-            .compositingGroup().shadow(color: .black.opacity(isUp ? 0.55 : 0), radius: 20, y: 18).opacity(isUp ? 1 : 0)
+            .compositingGroup().shadow(color: .black.opacity(isUp ? 0.55 : 0), radius: 14, y: 12).opacity(isUp ? 1 : 0)
         }
         .overlay(alignment: .topTrailing) { if count > 1 { CountPill(count: count).offset(x: 6, y: -10).opacity(isUp ? 1 : 0) } }
-        .scaleEffect(isUp && !isStill ? 1.03 : 1)
+        // It grows from near its left end, so that its number stays below the others'.
+        .scaleEffect(isUp && !isStill ? 1.02 : 1, anchor: UnitPoint(x: 0.06, y: 0.5))
     }
 }
 
-/// Opaque, so that no text shows through.
+/// Opaque, so that no text shows through, and in the color that the page has in that place. A gray one looked like a piece of another app.
 struct LiftedSurface: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
     var body: some View {
-        RoundedRectangle(DS.Radius.row).fill(DS.Ink.lifted).overlay(RoundedRectangle(DS.Radius.row).strokeBorder(DS.Ink.edge, lineWidth: 1))
+        // Behind a visualizer the page is black and the cards are dark, so there is only a breath of the color.
+        let part = app.settings.choices.visualizer == nil ? 0.62 : 0.18, shape = RoundedRectangle(DS.Radius.row)
+        GeometryReader { space in
+            // In steps, so that it isn't drawn anew for every point that it moves.
+            let frame = space.frame(in: .named("window")), left = (frame.minX / 16).rounded() * 16, width = max(frame.width, 1)
+            shape.fill(DS.Ink.solid)
+                .overlay(shape.fill(LinearGradient(colors: [scheme.field1Color, scheme.field2Color], startPoint: UnitPoint(x: -left / width, y: 0.5), endPoint: UnitPoint(x: (app.windowSize.width - left) / width, y: 0.5))).opacity(part))
+                .overlay(shape.fill(DS.Ink.fill))
+                .overlay(shape.strokeBorder(DS.Ink.edge, lineWidth: 1))
+        }
     }
 }
 
@@ -599,14 +611,16 @@ struct RowLook: ViewModifier {
     }
 }
 
-/// Three bars beside the playing song. They move while it plays, and lie flat when it is paused.
+/// Three bars beside the playing song. They move while it plays, and stand still when it is paused.
 struct NowBars: View {
+    /// On a cover they are white, so that they show on every picture.
+    var isOnCover = false
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     var body: some View {
-        Bars(color: NSColor(scheme.accentColor).cgColor, isPlaying: app.player.isPlaying, isStill: reducesMotion)
-            .frame(width: 16.5, height: 18).accessibilityHidden(true)
+        Bars(color: isOnCover ? .white : NSColor(scheme.accentColor).cgColor, isPlaying: app.player.isPlaying, isStill: reducesMotion)
+            .frame(width: 13, height: 12).accessibilityHidden(true)
     }
 
     /// The system moves them by itself, at a low rate, and not at all where nobody can see them.
@@ -617,14 +631,16 @@ struct NowBars: View {
     }
     final class BarsView: NSView {
         private let bars = (0..<3).map { _ in CALayer() }
+        /// Paused they still are three bars of different heights. Lying flat they looked like three dots.
+        private static let rest = [6.0, 10, 7]
         private var state: (Bool, Bool)?
         override var isFlipped: Bool { false }
         init() {
             super.init(frame: .zero)
             wantsLayer = true
             for (at, bar) in bars.enumerated() {
-                (bar.anchorPoint, bar.position, bar.cornerRadius) = (.zero, CGPoint(x: Double(at) * 6.5, y: 0), 1.75)
-                bar.bounds = CGRect(x: 0, y: 0, width: 3.5, height: 4)
+                (bar.anchorPoint, bar.position, bar.cornerRadius) = (.zero, CGPoint(x: Double(at) * 5, y: 0), 1.5)
+                bar.bounds = CGRect(x: 0, y: 0, width: 3, height: Self.rest[at])
                 layer?.addSublayer(bar)
             }
         }
@@ -642,8 +658,8 @@ struct NowBars: View {
         }
         private func move(_ isPlaying: Bool, _ isStill: Bool) {
             for (at, bar) in bars.enumerated() {
-                // They lie down together and stand up one after another.
-                let old = bar.presentation()?.bounds.height ?? bar.bounds.height, new = isPlaying ? [10.0, 17, 12][at] : 3.5, wait = isPlaying ? Double(at) * 0.12 : 0
+                // They settle together and start one after another.
+                let old = bar.presentation()?.bounds.height ?? bar.bounds.height, new = isPlaying ? [7.0, 12, 9][at] : Self.rest[at], wait = isPlaying ? Double(at) * 0.12 : 0
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 bar.bounds.size.height = new
@@ -659,7 +675,7 @@ struct NowBars: View {
                 }
                 guard isPlaying else { continue }
                 let beat = CAKeyframeAnimation(keyPath: "bounds.size.height")
-                beat.values = [[10.0, 5, 15, 8, 12, 10], [17.0, 9, 13, 6, 16, 17], [12.0, 16, 6, 11, 5, 12]][at]
+                beat.values = [[7.0, 4, 11, 6, 9, 7], [12.0, 7, 9, 6.5, 11, 12], [9.0, 12, 4, 8, 5, 9]][at]
                 beat.duration = [1.9, 1.6, 2.1][at]
                 beat.calculationMode = .cubic
                 beat.repeatCount = .infinity

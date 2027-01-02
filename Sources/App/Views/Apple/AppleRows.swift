@@ -113,7 +113,7 @@ struct AppleHitRow: View {
         Button(action: action) {
             HStack(spacing: DS.Space.m) {
                 CatalogArt(picture: hit.picture, name: hit.coverName, isRound: isArtist, radius: DS.Radius.item).frame(width: PanelSize.tile, height: PanelSize.tile)
-                    .overlay { if isNow || isStarting { RoundedRectangle(DS.Radius.item).fill(.black.opacity(0.5)).overlay { if isStarting { StartingDots() } else { NowBars() } } } }
+                    .overlay { if isNow || isStarting { RoundedRectangle(DS.Radius.item).fill(.black.opacity(0.45)).overlay { if isStarting { StartingDots() } else { NowBars(isOnCover: true) } } } }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(hit.title).font(DS.Font.row).foregroundStyle(isNow ? scheme.accentColor : canPlay ? DS.Ink.primary : DS.Ink.off)

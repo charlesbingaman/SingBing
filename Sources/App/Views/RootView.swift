@@ -381,7 +381,8 @@ private struct TopBar: View {
         let isTight = app.pageWidth < 620
         return GlassEffectContainer(spacing: 0) {
             HStack(spacing: isTight ? 6 : 14) {
-                SegmentBar(options: app.settings.choices.pageOrder.map { ($0, $0.title) }, selected: app.page, isSmall: isTight) { page in
+                SegmentBar(options: app.settings.choices.pageOrder.map { ($0, $0.title) }, // A view of the song belongs to Now Playing, wherever it was opened.
+                           selected: app.songView == nil ? app.page : .nowPlaying, isSmall: isTight) { page in
                     let command: AppCommand = switch page { case .library: .showLibrary; case .playlists: .showPlaylists; case .nowPlaying: .showNowPlaying }
                     app.perform(command)
                 }

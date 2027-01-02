@@ -67,7 +67,8 @@ extension DragTests {
             ["AXButton", "AXCheckBox"].contains(one.role) && one.isEnabled && one.name != "Volume" && !([52, 66].contains(one.box.height) && one.name.contains(", ")) && one.box.minY < 850
         }
         #expect(controls.count > 15)
-        for one in controls { #expect(way.contains { isSame($0.box, one.box) }, "\(name): Tab gets to \(one.name) \(one.box)") }
+        // Some can be touched farther above them than below, so the two places aren't quite the same.
+        for one in controls { #expect(way.contains { isSame($0.box, one.box) || one.box.insetBy(dx: -4, dy: -4).contains($0.box) }, "\(name): Tab gets to \(one.name) \(one.box)") }
 
         let menu = hand.view.bounds.width - app.menuWidth, queue = way.first { $0.name.isEmpty }?.box.minX ?? .infinity
         func part(_ box: CGRect) -> Part {

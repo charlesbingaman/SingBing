@@ -637,30 +637,39 @@ private struct Headings: View {
 
 // MARK: Pages
 
-/// Play, Shuffle and both ways into the queue for a list of songs. Each says in the button what came of it.
+/// Play, Shuffle and both ways into the queue for a list of songs.
 struct Actions: View {
     let songs: [Track]
     let source: QueueSource
     @Environment(AppModel.self) private var app
     var body: some View {
         let queue = app.player.queue, isHere = queue.source == source && queue.current?.isAdded == false
-        let isPlaying = isHere && app.player.isPlaying, isShuffled = isHere && queue.shuffle != .off
-        let why = "There are no songs in this list"
-        func row(isShort: Bool, isBare: Bool = false) -> some View { HStack(spacing: isShort ? 8 : 10) {
-            ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, help: isPlaying ? "Pause" : isHere ? "Go on playing" : "Play from the start", why: why) {
-                if isHere { app.player.togglePlay() } else { app.play(songs, from: source) }
-            }
-            ActionButton(title: "Shuffle", short: isBare ? "" : nil, symbol: "shuffle", isOn: isShuffled, help: "Play in a random order", why: why) { app.shuffle(songs, from: source) }
-            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song", why: why, tries: { app.playNext(songs) }) {}
-            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else", why: why, tries: { app.playLast(songs) }) {}
-        } }
-        // In a small window the words get shorter, then only symbols are left. In the smallest one the row moves sideways.
-        return ViewThatFits(in: .horizontal) {
-            row(isShort: false)
-            row(isShort: true)
-            row(isShort: true, isBare: true)
-            ScrollView(.horizontal) { row(isShort: true, isBare: true).padding(4) }.padding(-4).scrollIndicators(.never)
-        }.disabled(songs.isEmpty)
+        HeadButtons(isHere: isHere, isPlaying: isHere && app.player.isPlaying, isShuffled: isHere && queue.shuffle != .off, why: songs.isEmpty ? HeadButtons.noSongs : nil,
+                    play: { if isHere { app.player.togglePlay() } else { app.play(songs, from: source) } }, shuffle: { app.shuffle(songs, from: source) },
+                    next: { app.playNext(songs) }, last: { app.playLast(songs) })
+    }
+}
+/// The same four in the head of every list, also of those in Apple Music. Each says in the button what came of it.
+struct HeadButtons: View {
+    static let noSongs = "There are no songs in this list"
+    let isHere: Bool, isPlaying: Bool, isShuffled: Bool
+    /// Why they are switched off. Nil if they aren't.
+    let why: String?
+    let play: () -> Void, shuffle: () -> Void
+    let next: () -> Bool, last: () -> Bool
+    private enum Words { case all, short, play, none }
+    var body: some View {
+        // In a small window the words get shorter, then only symbols are left.
+        ViewThatFits(in: .horizontal) { row(.all); row(.short); row(.play); row(.none) }.disabled(why != nil)
+    }
+    private func row(_ words: Words) -> some View {
+        let isBare = words == .play || words == .none, isShort = words != .all
+        return HStack(spacing: isShort ? 8 : 10) {
+            ActionButton(title: isPlaying ? "Pause" : "Play", short: words == .none ? "" : nil, symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, help: isPlaying ? "Pause" : isHere ? "Go on playing" : "Play from the start", why: why, action: play)
+            ActionButton(title: "Shuffle", short: isBare ? "" : nil, symbol: "shuffle", isOn: isShuffled, help: "Play in a random order", why: why, action: shuffle)
+            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song", why: why, tries: next) {}
+            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else", why: why, tries: last) {}
+        }
     }
 }
 
@@ -842,7 +851,7 @@ struct SongRow: View {
                 } else {
                     CoverArt(cover: track.cover, name: track.coverName, size: .row).frame(width: DS.Size.thumb).overlay {
                         let isKey = isHovered && track.canPlay
-                        if isNow || isKey { RoundedRectangle(DS.Radius.thumb).fill(.black.opacity(0.5)).overlay { if isKey { KeySymbol(kind: key).fill(DS.Ink.primary).frame(width: 20, height: 20) } else { NowBars() } } }
+                        if isNow || isKey { RoundedRectangle(DS.Radius.thumb).fill(.black.opacity(0.45)).overlay { if isKey { KeySymbol(kind: key).fill(DS.Ink.primary).frame(width: 20, height: 20) } else { NowBars(isOnCover: true) } } }
                     }
                 }
                 VStack(alignment: .leading, spacing: 1) {

@@ -470,7 +470,7 @@ import UniformTypeIdentifiers
     /// With an Undo button for the change that was just made. Call it after the change.
     func sayWithUndo(_ text: String) {
         guard canUndo else { return say(text) }
-        say(text, action: .init(title: "Undo") { [weak self] in self?.undo() })
+        say(text, action: .init(title: "Undo") { [weak self] in self?.undo(isSeen: true) })
         undoNotice = passing?.id
     }
     /// For the button in the notice.
@@ -597,15 +597,16 @@ import UniformTypeIdentifiers
         }
     }
 
-    func undo() { travel(\.undos, \.redos, isBack: true) }
+    /// - Parameter isSeen: pressed on the notice or in the queue itself, where the list that changes back is answer enough.
+    func undo(isSeen: Bool = false) { travel(\.undos, \.redos, isBack: true, isSeen: isSeen) }
     func redo() { travel(\.redos, \.undos, isBack: false) }
 
-    private func travel(_ from: ReferenceWritableKeyPath<AppModel, [UndoStep]>, _ to: ReferenceWritableKeyPath<AppModel, [UndoStep]>, isBack: Bool) {
+    private func travel(_ from: ReferenceWritableKeyPath<AppModel, [UndoStep]>, _ to: ReferenceWritableKeyPath<AppModel, [UndoStep]>, isBack: Bool, isSeen: Bool = false) {
         guard let step = self[keyPath: from].popLast() else { return }
         slid = nil
         func done(_ opposite: UndoStep.What) {
             self[keyPath: to].append(UndoStep(name: step.name, what: opposite))
-            say("\(isBack ? "Undid" : "Redid"): \(step.name)")
+            if isSeen { passing = nil } else { say("\(isBack ? "Undid" : "Redid"): \(step.name)") }
         }
         switch step.what {
         case .queue:

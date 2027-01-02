@@ -91,26 +91,16 @@ private struct AppleHead: View {
     static func count(_ n: Int, _ word: String) -> String { "\(n.formatted()) \(word)\(n == 1 ? "" : "s")" }
 }
 
-/// Play in a ring, and three quiet symbols.
 private struct AppleActions: View {
     let songs: [CatalogTrack]
     let source: QueueSource
     @Environment(AppModel.self) private var app
     var body: some View {
-        let queue = app.player.queue, isHere = queue.source == source && queue.current?.isAdded == false, isPlaying = isHere && app.player.isPlaying
-        let why = songs.contains(where: app.apple.canPlay) ? nil : songs.isEmpty ? "There are no songs in this list" : app.apple.whyNot
-        HStack(spacing: DS.Space.s) {
-            ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, why: why) {
-                if isHere { app.player.togglePlay() } else if let first = songs.firstIndex(where: app.apple.canPlay) { app.apple.play(songs, at: first, from: source) }
-            }
-            key("shuffle", "Shuffle", why) { app.apple.shuffle(songs, from: source) }
-            key("text.line.first.and.arrowtriangle.forward", "Add to Up Next", why) { app.apple.playNext(songs) }
-            key("text.append", "Add to Queue", why) { app.apple.playLast(songs) }
-        }.disabled(why != nil)
-    }
-    private func key(_ symbol: String, _ name: String, _ why: String?, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }
-            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip(why ?? name).accessibilityLabel(name)
+        let queue = app.player.queue, apple: AppleMusic = app.apple, isHere = queue.source == source && queue.current?.isAdded == false
+        HeadButtons(isHere: isHere, isPlaying: isHere && app.player.isPlaying, isShuffled: isHere && queue.shuffle != .off,
+                    why: songs.contains(where: apple.canPlay) ? nil : songs.isEmpty ? HeadButtons.noSongs : apple.whyNot,
+                    play: { if isHere { app.player.togglePlay() } else if let first = songs.firstIndex(where: apple.canPlay) { apple.play(songs, at: first, from: source) } },
+                    shuffle: { apple.shuffle(songs, from: source) }, next: { apple.playNext(songs); return true }, last: { apple.playLast(songs); return true })
     }
 }
 
@@ -136,7 +126,7 @@ struct AppleSongRow: View {
                 }.font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 28, alignment: .leading)
             } else {
                 CatalogArt(picture: song.picture, name: song.coverName).frame(width: DS.Size.thumb)
-                    .overlay { if isNow || isStarting { RoundedRectangle(DS.Radius.thumb).fill(.black.opacity(0.5)).overlay { if isStarting { StartingDots() } else { NowBars() } } } }
+                    .overlay { if isNow || isStarting { RoundedRectangle(DS.Radius.thumb).fill(.black.opacity(0.45)).overlay { if isStarting { StartingDots() } else { NowBars(isOnCover: true) } } } }
             }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {

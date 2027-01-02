@@ -39,9 +39,9 @@ struct ControlStrip: View {
                 TransportKeys(isTight: isTight, can: can)
                 ProgressRow(isTight: isTight)
                 if space.size.width > 940 { modes(can) }
+                EqualizerKey()
                 HStack(spacing: 14) {
                     if !isTight { level }
-                    EqualizerKey()
                     LevelLamps(volume: app.volume).frame(height: DS.Size.rollerHeight)
                     roller(showsNumber: isTight).frame(width: isTight ? 120 : DS.Size.rollerWidth, height: DS.Size.rollerHeight)
                 }
@@ -76,7 +76,7 @@ struct ControlStrip: View {
                     roller(showsNumber: false)
                 }.frame(height: isLow ? 70 : DS.Size.rollerHeight)
                 HStack(spacing: 10) {
-                    Text("\(app.volume.percent)").font(DS.Font.time).monospacedDigit().foregroundStyle(app.volume.isMuted ? DS.Ink.off : DS.Ink.primary).accessibilityHidden(true)
+                    VolumeNumber(font: DS.Font.time).accessibilityHidden(true)
                     SleepSign(isShort: true)
                     Spacer(minLength: 0)
                     EqualizerKey(height: 44)
@@ -124,11 +124,28 @@ struct ControlStrip: View {
     private var level: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text("Volume").labelStyle()
-            Text("\(app.volume.percent)").font(DS.Font.level).monospacedDigit().foregroundStyle(app.volume.isMuted ? DS.Ink.off : DS.Ink.primary)
+            VolumeNumber(font: DS.Font.level)
         }.frame(width: 76, alignment: .trailing).accessibilityHidden(true)
     }
     private func roller(showsNumber: Bool) -> some View {
         VolumeRoller(volume: app.volume, travel: app.settings.choices.volumeTravel, showsNumber: showsNumber, roll: { part in app.turnVolume { $0.roll(by: part) } }, mute: { app.turnVolume { $0.isMuted.toggle() } })
+    }
+}
+
+/// Bright while it changes and a second longer, then a little calmer.
+private struct VolumeNumber: View {
+    let font: Font
+    @Environment(AppModel.self) private var app
+    @State private var isFresh = false
+    var body: some View {
+        let volume = app.volume
+        Text("\(volume.percent)").font(font).monospacedDigit().foregroundStyle(volume.isMuted ? DS.Ink.off : isFresh ? DS.Ink.primary : DS.Ink.secondary)
+            .animation(isFresh ? DS.Motion.hover : DS.Motion.hoverOut, value: isFresh)
+            .onChange(of: volume.percent) { isFresh = true }
+            .task(id: volume.percent) {
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { isFresh = false }
+            }
     }
 }
 
@@ -251,7 +268,7 @@ struct SongBar: View {
 }
 
 private struct ProgressRow: View {
-    /// In a small window the times stand beside the name, so that the bar keeps its length.
+    /// In a small window the times stand below the ends of the bar, so that it keeps its length and the name has the whole line.
     var isTight = false
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -266,9 +283,9 @@ private struct ProgressRow: View {
                     }.modifier(WholeName(track: track))
                     Spacer(minLength: 0)
                     SleepSign(isShort: isTight)
-                    if isTight { TimeText(isLeft: false, font: DS.Font.number); TimeText(isLeft: true, font: DS.Font.number) }
                 }.lineLimit(1)
-                SongBar().frame(height: 76)
+                SongBar().frame(height: isTight ? 58 : 76)
+                if isTight { HStack { TimeText(isLeft: false, font: DS.Font.number); Spacer(minLength: 0); TimeText(isLeft: true, font: DS.Font.number) } }
             }
             if !isTight { TimeText(isLeft: true).padding(.top, 34) }
         }
