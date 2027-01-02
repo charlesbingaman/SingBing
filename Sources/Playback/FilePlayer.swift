@@ -96,6 +96,8 @@ public actor FilePlayer: SongPlayer {
 
     public func play() async {
         guard !isPlaying, stream != nil else { return }
+        // After a long pause the parts of the song may have left the memory.
+        parts?.bringIn()
         isPlaying = true
         run(from: clock.seconds)
     }

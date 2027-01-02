@@ -1,12 +1,13 @@
 import AppKit
+import AVFAudio
 import Commands
 import LivingColor
-import Playback
 import QuartzCore
 import Shared
 import SongParts
 import SwiftUI
 import Testing
+@testable import Playback
 @testable import SingBing
 
 /// Gives each part a fixed share of the sound instead of looking for it, so that no model is needed.
@@ -274,14 +275,119 @@ extension OneApp {
                 #expect(stage.bodies.heldCount == 1, "Body \(i) at \(from)")
                 try hand.picture("inside-held-\(i)")
                 for k in 1...10 { hand.send(.leftMouseDragged, point(from + (to - from) * (Double(k) / 10))); run(0.02) }
-                try await Task.sleep(for: .milliseconds(120))
+                // Held still before it is let go, or it would fly on.
+                try await Task.sleep(for: .milliseconds(400))
                 hand.send(.leftMouseUp, point(to)); run(1)
-                #expect((stage.bodies.bodies[i].at - to).size < 30 && stage.bodies.sound(i).level > 1, "Body \(i)")
+                #expect((stage.bodies.bodies[i].at - to).size < 30 && stage.bodies.sound(i).level > 1, "Body \(i) at \(stage.bodies.bodies[i].at), not \(to), \(stage.bodies.sound(i).level)")
                 #expect(app.songView == .inside)
                 _ = stage.takes(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "r", charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15))); run(1)
             }
         }
         static func canvas(in view: NSView) -> StageCanvasView? { view as? StageCanvasView ?? view.subviews.lazy.compactMap(canvas).first }
+
+        /// What is said about a held body lies on no other body and ends inside the stage, wherever the body is.
+        @Test(arguments: [CGSize(width: 1500, height: 800), CGSize(width: 900, height: 460)]) func theReadingOfAHeldBodyIsNeverInTheWay(_ size: CGSize) async throws {
+            let app = try await app()
+            try await play(app)
+            app.perform(.insideTheSong)
+            defer { app.songView = nil }
+            let stage = app.stage
+            try await AppTests.until("the parts") { stage.shop.isAwake }
+            stage.room = CGRect(origin: .zero, size: size)
+            var time = 0.0
+            func go(_ seconds: Double) { for _ in 0..<Int(seconds * 60) { time += 1 / 60; stage.step(1 / 60, size: size, at: time) } }
+            go(0.5)
+            #expect(stage.labels.filter { $0.ground == nil && $0.light > 0.3 }.count >= 4, "The names are there while the song opens")
+            go(5)
+            let middle = StagePoint(size.width / 2, size.height / 2), all = CGRect(origin: .zero, size: size)
+            stage.down(1, stage.bodies.home(2), time)
+            let r = min(size.width, size.height) / 2
+            for way in 0..<12 {
+                for far in [0.35, 0.6, 0.85] {
+                    let angle = Double(way) * .pi / 6, p = StagePoint(cos(angle), sin(angle)) * (far * r)
+                    stage.move(1, p, time); go(0.6)
+                    let label = try #require(stage.labels.first { $0.id == 2 }), ground = try #require(label.ground)
+                    let box = CGRect(x: label.at.x - ground.width / 2, y: label.at.y - ground.height / 2, width: ground.width, height: ground.height)
+                    #expect(all.insetBy(dx: -1, dy: -1).contains(box), "\(label.text) at \(p)")
+                    let own = middle + stage.bodies.bodies[2].at, near = StagePoint(max(0, abs(own.x - box.midX) - box.width / 2), max(0, abs(own.y - box.midY) - box.height / 2)).size
+                    #expect(near > stage.bodies.reach(2) + 14, "It lies on its own ring at \(p)")
+                    for i in [0, 1, 3] { #expect(!box.contains(CGPoint(x: middle.x + stage.bodies.bodies[i].at.x, y: middle.y + stage.bodies.bodies[i].at.y)), "On \(i), held at \(p)") }
+                }
+            }
+            stage.move(1, .zero, time); go(0.6)
+            #expect(stage.describe(2).hasSuffix("CENTER") && stage.spoken(2).hasSuffix("center"))
+            stage.up(1, .zero, time)
+        }
+
+        /// The singer is the whole song here, so what comes out is the singer's level.
+        private struct OnlyVoice: PartsSplitting {
+            let piece = 11 * 44100
+            func split(_ sound: StereoSound) -> [StereoSound] { let none = sound.left.map { _ in Float(0) }; return [(none, none), (none, none), (none, none), sound] }
+        }
+
+        /// Heard through the real unit: on the way from karaoke to Inside the Song and back, the voice never jumps up.
+        @Test(arguments: [0, 0.3, 0.55, 0.8]) func theVoiceGoesAlongWithoutAJump(_ amount: Double) async throws {
+            let app = try await app()
+            try await play(app)
+            var track = try #require(app.player.current)
+            app.player.pause()
+            track.access = .open
+            let base = FileManager.default.temporaryDirectory.appending(path: "SingBing-" + UUID().uuidString)
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: base) }
+            let url = base.appending(path: "tone.wav"), format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)), frames = 44100 * 9
+            let tone = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+            tone.frameLength = AVAudioFrameCount(frames)
+            for c in 0..<2 { for i in 0..<frames { tone.floatChannelData![c][i] = Float(sin(Double(i) * 2 * .pi / 50)) * 0.5 } }
+            try { try AVAudioFile(forWriting: url, settings: format.settings).write(from: tone) }()
+
+            let shop = PartsShop(find: { _ in url }, make: { OnlyVoice() }), stage = SongStage(shop: shop, storage: nil, clicks: Clicks { _ in })
+            // Somebody who has been here often, so that nothing shows itself.
+            stage.isPlaying = true
+            stage.show(.karaoke)
+            shop.look(track, next: nil, isWanted: true)
+            try await AppTests.until("the parts") { shop.state == .ready }
+            stage.jumpAmount(to: amount)
+
+            let engine = AVAudioEngine(), player = AVAudioPlayerNode()
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
+            let node = try #require(shop.core.node(rate: 44100))
+            engine.attach(player); engine.attach(node)
+            try engine.connectNode(player, to: node, format: PartsCore.marked(44100)!)
+            try engine.connectNode(node, to: engine.mainMixerNode, format: format)
+            try engine.start()
+            defer { engine.stop() }
+            let marked = try #require(shop.core.mark(tone, url: url, seconds: 0, gain: 1, fade: 0))
+            // Not the one that waits until it has been played.
+            func giveIt() { player.scheduleBuffer(marked, completionHandler: nil) }
+            giveIt()
+            try player.playAudio()
+            let block = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
+            var time = 0.0
+            /// Frame by frame, as the screen would ask for it. The loudest and the last block.
+            func hear(_ seconds: Double) throws -> (most: Float, last: Float) {
+                var most: Float = 0, last: Float = 0
+                for _ in 0..<Int(seconds * 120) {
+                    time += 1 / 120
+                    stage.step(1 / 120, size: CGSize(width: 1400, height: 800), at: time)
+                    try #require(try engine.renderOffline(367, to: block) == .success)
+                    last = 0
+                    for c in 0..<2 { for i in 0..<Int(block.frameLength) { last = max(last, abs(block.floatChannelData![c][i])) } }
+                    last *= 2; most = max(most, last)
+                }
+                return (most, last)
+            }
+            let level = VoiceAmount.level(amount)
+            #expect(abs(try hear(1).last - level) < 0.02)
+            stage.show(.inside)
+            let inside = try hear(1)
+            #expect(inside.most < level + 0.02, "From \(level) up to \(inside.most) on the way in")
+            #expect(abs(inside.last - level) < 0.03 && stage.isApart, "\(inside.last) inside, \(level) before")
+            stage.show(.karaoke)
+            let back = try hear(1)
+            #expect(back.most < level + 0.03, "From \(level) up to \(back.most) on the way back")
+            #expect(abs(back.last - level) < 0.03 && abs(stage.amount - amount) < 0.03)
+        }
 
         /// What can't be taken apart says so, and the music goes on.
         @Test func whatCannotBeDoneSaysSo() async throws {

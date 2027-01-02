@@ -21,6 +21,18 @@ public final class PartsSound: @unchecked Sendable {
         key = PartsCore.key(url)
         (self.parts, self.frames, self.step, self.done, self.count, self.owner) = (parts, frames, step, done, count, owner)
     }
+    /// Reads one number of every page of a stretch. The parts lie in a file, and the Mac may have put its memory to other use
+    /// meanwhile. Here it is read back without the sound thread waiting for it.
+    func bringIn(from: Double, to: Double) {
+        let first = max(0, Int((from * Self.rate).rounded(.down)) - 4096) * 8, last = min(frames, Int((to * Self.rate).rounded(.up)) + 4096) * 8
+        guard first < last else { return }
+        var sum = 0
+        for i in stride(from: first, to: last, by: 16384 / 2) { sum &+= Int(parts[i]) }
+        sum &+= Int(parts[last - 1])
+        Self.seen.store(sum, ordering: .relaxed)
+    }
+    /// Only so that the reading isn't left out as useless.
+    private static let seen = Atomic<Int>(0)
     func has(_ frame: Int) -> Bool { done[min(max(frame / step, 0), count - 1)].load(ordering: .acquiring) }
 }
 
@@ -71,6 +83,21 @@ public final class PartsCore: @unchecked Sendable {
                 Unmanaged<PartsSound>.fromOpaque(old).release()
             }
         }
+        // What the player has ready already will be mixed with these. This may be the main thread, which doesn't wait either.
+        Self.readers.async { [self] in bringIn() }
+    }
+    private static let readers = DispatchQueue(label: "SingBing.parts", qos: .userInitiated)
+
+    /// The stretches that the player has read ahead, the newest last.
+    private struct Stretch { var key: Int, from: Double, to: Double }
+    private let ahead = Mutex<[Stretch]>([])
+    /// Has the parts of everything that is scheduled in memory. For a start after a long pause. Never on the sound thread.
+    func bringIn() { for one in ahead.withLock({ $0 }) { bringIn(one) } }
+    private func bringIn(_ one: Stretch) {
+        let sound = changing.withLock { _ in
+            (0..<2).lazy.compactMap { i in self.slot(i) { $0.load(ordering: .relaxed) }.map { Unmanaged<PartsSound>.fromOpaque($0).takeUnretainedValue() } }.first { $0.key == one.key }
+        }
+        sound?.bringIn(from: one.from, to: one.to)
     }
     /// Counts from the next block on, and glides there within 40 ms.
     /// - Parameter url: the only song that it is for. Nil for every song, as in karaoke.
@@ -116,6 +143,10 @@ public final class PartsCore: @unchecked Sendable {
         mark.pointee.key.store(Self.key(url), ordering: .relaxed); mark.pointee.seconds.store(seconds.bitPattern, ordering: .relaxed)
         mark.pointee.gain.store(gain.bitPattern, ordering: .relaxed); mark.pointee.fade.store(fade, ordering: .relaxed)
         mark.pointee.number.store(number, ordering: .releasing)
+        let stretch = Stretch(key: Self.key(url), from: seconds, to: seconds + Double(count) / buffer.format.sampleRate)
+        // Five seconds are read ahead, in pieces of up to four.
+        ahead.withLock { $0.append(stretch); if $0.count > 6 { $0.removeFirst() } }
+        bringIn(stretch)
         for channel in 0..<2 { to[channel].update(from: from[channel], count: count) }
         to[2].update(repeating: Float(number), count: count)
         for i in 0..<count { to[3][i] = Float(i) }

@@ -21,7 +21,7 @@ struct KaraokePage: View {
                         // Without words the title stands large in their place, so it isn't said twice.
                         if hasWords, announced == nil, !isLow {
                             Text(track.title).font(DS.Font.heading).foregroundStyle(DS.Ink.primary)
-                            Text(track.artist).font(DS.Font.far).foregroundStyle(DS.Ink.tertiary)
+                            Text(track.artist).font(DS.Font.body).foregroundStyle(DS.Ink.tertiary)
                         }
                     }.lineLimit(1).frame(maxWidth: w * 0.58, minHeight: isLow ? 0 : 64, alignment: .topLeading).allowsHitTesting(false)
                     Group {

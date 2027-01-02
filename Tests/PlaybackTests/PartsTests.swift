@@ -142,6 +142,41 @@ final class FourTones: @unchecked Sendable {
         #expect(worst < 0.0006, "off by \(worst)")
     }
 
+    /// The parts lie in a file. What the Mac has put away is back before the sound thread asks for it.
+    @Test func whatWasPutAwayIsReadBackInTime() throws {
+        let frames = 44100 * 20, bytes = (frames * 16 + 16383) / 16384 * 16384, page = Int(getpagesize())
+        var name = Array((NSTemporaryDirectory() + "SingBing-parts-XXXXXX").utf8CString)
+        let file = mkstemp(&name)
+        try #require(file >= 0)
+        unlink(name); defer { close(file) }
+        try #require(ftruncate(file, off_t(bytes)) == 0)
+        let map = try #require(mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0))
+        try #require(map != MAP_FAILED)
+        defer { munmap(map, bytes) }
+        memset(map, 1, bytes)
+        func isThere(_ seconds: Double) -> Bool {
+            var state = CChar(0)
+            mincore(map + Int(seconds * 44100) * 16 / page * page, page, &state)
+            return state & CChar(MINCORE_INCORE) != 0
+        }
+        func putAway() { msync(map, bytes, MS_SYNC); msync(map, bytes, MS_SYNC | MS_INVALIDATE) }
+        let done = UnsafeMutablePointer<Atomic<Bool>>.allocate(capacity: 1)
+        done.initialize(to: Atomic(true)); defer { done.deinitialize(count: 1); done.deallocate() }
+        let url = URL(filePath: "/nowhere/song.wav"), core = PartsCore()
+        core.use([PartsSound(url: url, parts: map.assumingMemoryBound(to: Int16.self), frames: frames, step: frames, done: done, count: 1, owner: NSObject())])
+        defer { core.use([]) }
+        putAway()
+        try #require(!isThere(5) && !isThere(8) && !isThere(15))
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)), buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 192000))
+        buffer.frameLength = 192000
+        _ = core.mark(buffer, url: url, seconds: 4.5, gain: 1, fade: 0)
+        #expect(stride(from: 4.5, to: 8.5, by: 0.05).allSatisfy(isThere) && !isThere(15))
+        putAway()
+        try #require(!isThere(5))
+        core.bringIn()
+        #expect(stride(from: 4.5, to: 8.5, by: 0.05).allSatisfy(isThere) && !isThere(15))
+    }
+
     @Test func whatIsMeantForOneSongLeavesTheNextAlone() throws {
         let songs = [try FourTones(frames: 44100), try FourTones(frames: 44100, shift: 1)]
         defer { songs.forEach { $0.remove() } }

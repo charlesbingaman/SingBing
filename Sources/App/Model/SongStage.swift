@@ -56,7 +56,11 @@ enum VoiceAmount {
     private(set) var labels: [Label] = []
     /// At least one was flicked off the stage.
     private(set) var someAreAway = false
-    struct Label: Identifiable, Equatable { var id: Int, text: String, at: CGPoint, light: Double }
+    /// What is said about a held body has a ground of this size. A name has none.
+    struct Label: Identifiable, Equatable { var id: Int, text: String, at: CGPoint, light: Double, ground: CGSize? }
+    /// Where the reading of each body stands beside it. It glides when the nearest other body changes.
+    @ObservationIgnored private var beside = [StagePoint?](repeating: nil, count: 4)
+    private static let letter = NSAttributedString(string: "0", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold), .kern: 0.6]).size()
 
     /// What was shown before, so that it isn't shown forever.
     private struct Seen: Codable, Equatable {
@@ -331,7 +335,7 @@ enum VoiceAmount {
         motion.advance(shop.song, heard: heard, dt: dt, playing: isPlaying)
         place(room, dt, heard)
         send(now: false)
-        write(room)
+        write(room, dt)
     }
 
     /// A click where a body that is held crosses the place where it sounds as in the song.
@@ -383,28 +387,50 @@ enum VoiceAmount {
         set(new, for: view == .karaoke ? nil : address ?? shop.address)
     }
 
-    private func write(_ room: CGRect) {
+    private func write(_ room: CGRect, _ dt: Double) {
         var made: [Label] = []
         if isApart {
-            let names = min(1, max(0, (time - cameIn - 0.3) / 0.3)) * min(1, max(0, (7.4 - (time - cameIn)) / 0.4))
+            let names = min(1, max(0, (time - cameIn) / 0.2)) * min(1, max(0, (7.4 - (time - cameIn)) / 0.4))
             func rounded(_ x: Double) -> Double { (x * 50).rounded() / 50 }
-            func add(_ id: Int, _ text: String, _ at: StagePoint, _ light: Double) { made.append(Label(id: id, text: text, at: CGPoint(x: room.width / 2 + at.x, y: room.height / 2 + at.y), light: rounded(light))) }
+            func add(_ id: Int, _ text: String, _ at: StagePoint, _ light: Double, ground: CGSize? = nil) { made.append(Label(id: id, text: text, at: CGPoint(x: room.width / 2 + at.x, y: room.height / 2 + at.y), light: rounded(light), ground: ground)) }
             // The names give way to what is said about the one that is held.
             let rest = 1 - (bodies.bodies.map(\.label).max() ?? 0)
             for (i, b) in bodies.bodies.enumerated() {
                 let far = extent(i) + 16
                 if b.label > 0.02 {
-                    // Outside the circle that shows it is held.
-                    let far = bodies.reach(i) + 16, wide = min(150, bodies.half.x / 2), above = b.at.y - far > -bodies.half.y + 8
-                    add(i, describe(i), StagePoint(min(max(b.at.x, wide - bodies.half.x), bodies.half.x - wide), b.at.y + (above ? -far : far)), 0.82 * b.label)
-                }
-                let name = max(names, b.hover) * rest
+                    let text = describe(i), ground = CGSize(width: (Double(text.count) * Self.letter.width).rounded(.up) + 12, height: Self.letter.height.rounded(.up) + 12)
+                    let want = reading(i, ground), was = beside[i] ?? want, left = want - was
+                    let now = isStill || left.size < 0.5 ? want : was + left * (1 - exp(-dt / 0.05))
+                    beside[i] = now
+                    add(i, text, b.at + now, 0.82 * b.label, ground: ground)
+                } else { beside[i] = nil }
+                // While the song opens all four come from the middle, where their names would lie on top of each other.
+                let name = max(names * min(1, b.at.size / 100), b.hover) * rest
                 // Below it, or above it where the stage ends.
                 if name > 0.02, !bodies.isAway(i) { add(10 + i, b.part.name.uppercased(), b.at + StagePoint(0, b.at.y + far < bodies.half.y + 18 ? far : -far), 0.62 * name) }
             }
             if names > 0.02 { add(20, "YOU", StagePoint(0, 20), 0.62 * names * rest) }
         }
         if made != labels { labels = made }
+    }
+    /// Where the reading of a held body goes, from its middle: 16 points outside its ring, on the side away from the nearest other
+    /// body. Where the stage ends there or another body is in the way, it goes below, or to the free side closest to the first.
+    private func reading(_ i: Int, _ ground: CGSize) -> StagePoint {
+        let at = bodies.bodies[i].at, others = bodies.bodies.indices.filter { $0 != i && !bodies.isAway($0) }
+        func off(_ way: StagePoint) -> StagePoint { way * (bodies.reach(i) + 16 + abs(way.x) * ground.width / 2 + abs(way.y) * ground.height / 2) }
+        func fits(_ p: StagePoint) -> Bool { abs(at.x + p.x) + ground.width / 2 <= bodies.half.x && abs(at.y + p.y) + ground.height / 2 <= bodies.half.y }
+        /// How far the drawings of the others are from it. Below zero it lies on one.
+        func room(_ p: StagePoint) -> Double {
+            others.map { let b = bodies.bodies[$0].at - at - p; return StagePoint(max(0, abs(b.x) - ground.width / 2), max(0, abs(b.y) - ground.height / 2)).size - extent($0) }.min() ?? 1
+        }
+        let nearest = others.map { at - bodies.bodies[$0].at }.min { $0.size < $1.size }
+        let away = nearest.flatMap { $0.size > 1 ? $0 / $0.size : nil } ?? StagePoint(0, 1)
+        let around = (0..<16).map { StagePoint(cos(Double($0) * .pi / 8), sin(Double($0) * .pi / 8)) }.sorted { ($0 - away).size < ($1 - away).size }
+        let places = ([away, StagePoint(0, 1)] + around).map(off), inside = places.filter(fits)
+        if let place = inside.first(where: { room($0) > 0 }) ?? inside.max(by: { room($0) < room($1) }) { return place }
+        // A very small window: as far in as it has to be.
+        let most = StagePoint(max(0, bodies.half.x - ground.width / 2), max(0, bodies.half.y - ground.height / 2)), p = at + places[1]
+        return StagePoint(min(most.x, max(-most.x, p.x)), min(most.y, max(-most.y, p.y))) - at
     }
     /// How far up and down its drawing goes.
     private func extent(_ i: Int) -> Double { [66, 82, 50, 70][i] * bodies.scale(i) }
@@ -416,6 +442,8 @@ enum VoiceAmount {
         return name + "   \(dB < 0 ? "−" : "+")\(abs(dB).formatted(.number.precision(.fractionLength(1)))) dB   " + side(i).uppercased() + (bodies.alone == i ? "   ALONE" : "")
     }
     private func side(_ i: Int) -> String {
+        // At the listener there is no side.
+        if bodies.bodies[i].at.size < 0.06 * min(bodies.half.x, bodies.half.y) { return "center" }
         let angle = Int(bodies.angle(i).rounded())
         return abs(angle) < 8 ? "front" : abs(angle) > 172 ? "behind" : (angle < 0 ? "left " : "right ") + "\(abs(angle))°"
     }

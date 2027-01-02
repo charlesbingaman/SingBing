@@ -23,6 +23,8 @@ struct InsidePage: View {
                     Text(label.text).font(DS.Font.label).tracking(0.6).foregroundStyle(.white.opacity(label.light)).fixedSize()
                         // Light that passes behind it doesn't make it harder to read.
                         .shadow(color: .black, radius: 2).shadow(color: .black, radius: 4)
+                        .frame(width: label.ground?.width, height: label.ground?.height)
+                        .background { if label.ground != nil { RoundedRectangle(DS.Radius.item).fill(.black.opacity(0.6 * min(1, label.light / 0.82))) } }
                         .position(label.at)
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
