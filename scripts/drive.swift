@@ -292,7 +292,7 @@ press("Shift+Command+N", 45, [cmd, shift]) { isInField() }
 leave()
 press("Command+F", 3, cmd) { isInField() }
 leave()
-press("Command+R", 15, cmd) { has("The library is up to date.") }
+press("Command+R", 15, cmd) { has("The library is up to date") }
 let before = windows().count
 press("Command+O", 31, cmd) { windows().count > before || has("Cancel") }
 picture("choose folder"); leave(); wait(1)

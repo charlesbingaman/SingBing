@@ -268,7 +268,8 @@ extension OneApp {
             var room: CGRect { stage.room }
             func run(_ seconds: Double) { for i in 0..<Int(seconds * 120) { stage.step(1 / 120, size: frame.size, at: CACurrentMediaTime() + Double(i) / 120) } }
             #expect(room.width > 900 && room.height > 500, "\(room)")
-            run(1.5)
+            // The voice shows once how it can be moved. Until that is over it isn't at its place.
+            run(4)
             func point(_ p: StagePoint) -> CGPoint { CGPoint(x: frame.minX + room.midX + p.x, y: hand.view.bounds.height - frame.maxY + room.midY + p.y) }
             for i in 0..<4 {
                 let from = stage.bodies.home(i), to = from * 0.4 + StagePoint(40, 20)
