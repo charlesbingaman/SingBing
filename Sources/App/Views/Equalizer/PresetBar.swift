@@ -5,7 +5,6 @@ import SwiftUI
 struct PresetBar: View {
     private static let height = 30.0
     let control: EqualizerControl
-    let save: () -> Void
     let rename: (EqualizerControl.Preset) -> Void
     let delete: (EqualizerControl.Preset) -> Void
     @Namespace private var bar
@@ -23,7 +22,6 @@ struct PresetBar: View {
                     }
                 } else { segment }
             }
-            segment("Save as…", isOn: false, action: save)
         }
         .padding(3).background(Capsule(style: .circular).fill(DS.Ink.fillFaint))
         .animation(isStill ? DS.Motion.still : DS.Motion.move, value: chosen)

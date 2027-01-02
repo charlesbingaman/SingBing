@@ -7,9 +7,13 @@ import SwiftUI
 struct AppleResultsPage: View {
     let words: String
     @Environment(AppModel.self) private var app
-    @State private var loading: CatalogKind?
-    /// More couldn't be loaded.
-    @State private var isStuck = false
+    @State private var loading: Set<CatalogKind> = []
+    /// More of these couldn't be loaded.
+    @State private var stuck: Set<CatalogKind> = []
+    /// Apple has nothing for the words.
+    @State private var isNothing = false
+    /// The question came to an end without an answer, and what Command+K asked since then stands in the model.
+    @State private var hasAsked = false
 
     /// What came so far stays for the way back.
     private var results: AppleMusic.Results { app.apple.kept[words] ?? .init() }
@@ -25,11 +29,12 @@ struct AppleResultsPage: View {
                 // In a narrow window it moves sideways.
                 ViewThatFits(in: .horizontal) { parts; ScrollView(.horizontal, showsIndicators: false) { parts } }
                 if isFirst, let line = AppleLine(app, words: words) { line }
-                else if isFirst, apple.state == .ready, apple.findsFor == words { AppleLine(text: "Nothing in Apple Music for “\(words)”.") }
+                else if isFirst, isNothing { AppleLine(text: "Nothing in Apple Music for “\(words)”.") }
+                else if isFirst, hasAsked { AppleLine(text: "Apple Music did not answer.", link: ("Try again", { apple.tryAgain() })) }
                 else if isFirst { VStack(spacing: 2) { ForEach(0..<8, id: \.self) { WaitingRow(tile: DS.Size.thumb, number: $0).frame(height: DS.Size.songRow) } } }
                 else {
                     if let kind = results.kind { list(kind) } else { top }
-                    if isStuck { AppleLine(text: "Apple Music did not answer.", link: ("Try again", { if let kind = results.kind { more(kind) } })) }
+                    if let kind = results.kind, stuck.contains(kind) { AppleLine(text: "Apple Music did not answer.", link: ("Try again", { more(kind) })) }
                     AppleFoot()
                 }
             }.padding(.bottom, DS.Space.l)
@@ -37,8 +42,11 @@ struct AppleResultsPage: View {
         .pageScrollBar().followsPicks().keepsPlace(results.kind?.rawValue ?? "")
         .task(id: apple.attempt) {
             guard all.isEmpty else { return }
-            await apple.look(for: words)
-            if apple.findsFor == words, !apple.finds.isEmpty { change { $0.all = apple.finds } }
+            hasAsked = false
+            let found = await apple.look(for: words)
+            guard !Task.isCancelled else { return }
+            (isNothing, hasAsked) = (found?.isEmpty == true, true)
+            if let found, !found.isEmpty { change { $0.all = found } }
         }
     }
 
@@ -85,20 +93,21 @@ struct AppleResultsPage: View {
         case .lists: AppleGrid(hits: all.lists.map(CatalogHit.list)) { more(kind) }
         }
         if all.count(kind) == 0 { AppleLine(text: "Nothing in Apple Music for “\(words)”.") }
-        if loading == kind { WaitingRow(tile: DS.Size.thumb).frame(height: DS.Size.songRow) }
+        if loading.contains(kind) { WaitingRow(tile: DS.Size.thumb).frame(height: DS.Size.songRow) }
     }
     private func more(_ kind: CatalogKind) {
-        guard loading == nil, !results.ended.contains(kind), all.count(kind) > 0 else { return }
-        (loading, isStuck) = (kind, false)
+        guard !loading.contains(kind), !results.ended.contains(kind), all.count(kind) > 0 else { return }
+        loading.insert(kind)
+        stuck.remove(kind)
         Task {
-            defer { loading = nil }
+            defer { loading.remove(kind) }
             do {
                 let old = all.count(kind), new = try await app.apple.more(kind, for: words, from: old)
                 change { $0.all.append(new) }
                 if all.count(kind) == old { change { $0.ended.insert(kind) } }
             } catch {
                 // The end of a list can look like an error.
-                if CatalogTrouble(error) == .notFound { change { $0.ended.insert(kind) } } else { isStuck = true }
+                if CatalogTrouble(error) == .notFound { change { $0.ended.insert(kind) } } else { stuck.insert(kind) }
             }
         }
     }

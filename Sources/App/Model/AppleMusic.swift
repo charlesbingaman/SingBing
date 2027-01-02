@@ -76,7 +76,12 @@ enum ApplePlace: Hashable, Codable {
     }
 
     /// Looks for the words, once nobody has typed for a moment. Cancel it when the words change.
-    func look(for text: String) async {
+    /// - Returns: what there is for the words, or nil if it isn't known. Another search may have answered since, so `finds` can belong to that one.
+    @discardableResult func look(for text: String) async -> CatalogFinds? {
+        await ask(for: text)
+        return Self.words(text).flatMap { words in recent.first { $0.words == words }?.finds }
+    }
+    private func ask(for text: String) async {
         guard isHere, let catalog, let words = Self.words(text) else { return settle(.idle, CatalogFinds(), "") }
         if findsFor == words, state == .ready { return }
         if let known = recent.first(where: { $0.words == words }) { return settle(.ready, known.finds, words) }
@@ -99,6 +104,8 @@ enum ApplePlace: Hashable, Codable {
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
                 switch CatalogTrouble(error) {
+                // Too slow is not the same as no internet.
+                case .offline where net != nil && !isOffline: settle(.failed(isLast: wait == nil), CatalogFinds(), words)
                 case .offline: watchNet(); return settle(.offline, CatalogFinds(), words)
                 case .notAllowed: return settle(.refused, CatalogFinds(), words)
                 case .notFound, .noAnswer: settle(.failed(isLast: wait == nil), CatalogFinds(), words)
@@ -149,6 +156,7 @@ enum ApplePlace: Hashable, Codable {
         guard let catalog else { return }
         if await catalog.askPermission() == .allowed { tryAgain() } else { state = .refused }
     }
+    var wasNeverAsked: Bool { catalog?.permission == .notAsked }
     func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Media") { NSWorkspace.shared.open(url) }
     }
@@ -177,7 +185,8 @@ enum ApplePlace: Hashable, Codable {
 
     private func askForSubscription() async {
         guard !knowsSubscription, let catalog, let can = try? await catalog.canPlay() else { return }
-        (knowsSubscription, hasSubscription) = (true, can)
+        // Without one it is asked again with the next search, because it may have been the sign-in that was late, or somebody subscribes.
+        (knowsSubscription, hasSubscription) = (can, can)
     }
 
     /// Which songs are in the music folder. Read again when the library has grown or shrunk.
@@ -311,16 +320,21 @@ enum ApplePlace: Hashable, Codable {
         case .artist: break
         case .album, .list:
             guard let place = Self.place(hit) else { return }
-            Task {
+            let before = app.player.queue.source
+            let work: @MainActor @Sendable () async -> Void = { [self] in
                 do {
                     guard let (songs, source) = Self.songs(try await page(place)) else { return }
+                    // Something else was chosen while Apple looked it up.
+                    guard use != .play || !Task.isCancelled && app.player.queue.source == before else { return }
                     guard let first = songs.firstIndex(where: canPlay) else { return app.say(whyNot) }
                     switch use { case .play: play(songs, at: first, from: source); case .next: playNext(songs); case .last: playLast(songs) }
                 } catch {
+                    guard !Task.isCancelled else { return }
                     let text = switch CatalogTrouble(error) { case .offline: "Apple Music needs the internet."; case .notAllowed: "SingBing may not use Apple Music."; case .notFound: "Apple Music doesn't have this any more."; case .noAnswer: "Apple Music did not answer." }
                     app.say(text, isProblem: true, action: .init(title: "Try again") { self.use(hit, use) })
                 }
             }
+            if use == .play { begin(nil, work) } else { Task { await work() } }
         }
     }
     /// For a drag: the songs are looked up when they land.
@@ -381,8 +395,9 @@ enum ApplePlace: Hashable, Codable {
 
 extension CatalogTrack {
     /// What a list on the screen selects and the arrow keys go through. It always has the same number, and isn't in the library.
-    var shown: Track {
-        let n = Array(SHA256.hash(data: Data(("apple music song " + id).utf8)))
+    /// - Parameter before: how often the song stands above it in the same list, so that the arrow keys can tell them apart.
+    func shown(_ before: Int = 0) -> Track {
+        let n = Array(SHA256.hash(data: Data(("apple music song " + id + (before > 0 ? " again \(before)" : "")).utf8)))
         let number = UUID(uuid: (n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]))
         var track = Track(id: TrackID(number), path: Track.streamPrefix + id, access: canPlay ? .protected : .unsupported, title: song.title)
         (track.artist, track.album, track.seconds) = (song.artist, song.album, song.seconds)

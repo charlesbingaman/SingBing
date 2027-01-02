@@ -47,7 +47,7 @@ enum Shaders {
             float top = max3(c.r, c.g, c.b), knee = most * 0.85;
             float bent = top < knee ? top : knee + (most - knee) * (1 - exp((knee - top) / (most - knee)));
             c *= bent / max(top, 1e-5);
-            c = mix(c, float3(bent), 0.35 * smoothstep(most, most * 3, top));
+            c = mix(c, float3(bent), 0.25 * smoothstep(most, most * 3, top));
         } else {
             c = max(c, 0);
             // Behind text the light is pressed together, not cut off, so that bright and dark parts stay apart.
@@ -92,13 +92,18 @@ enum Shaders {
                         grow.y * float2(0.62 + 0.15 * cos(t * 0.38), 0.84 - 0.18 * cos(t * 0.38)));
         float c = shape(q, float2(aspect * 0.27 * sin(t * 0.29 + 2.2), 0.24 * cos(t * 0.45 + 0.6)), t * 0.33,
                         size * float2(0.80 + 0.22 * sin(t * 0.52 + 1), 0.42 + 0.12 * cos(t * 0.52)));
+        // Without a tint the land between the shapes is off. With it they reach further, over a deep tone of the cover.
+        float tint = saturate(luminance(u.ground.rgb) / 0.0018);
+        a = mix(smoothstep(0.30, 1.06, a), a, tint);
+        b = mix(smoothstep(0.30, 1.06, b), b, tint);
+        float there = mix(saturate(1.4 * max(a, b)), 1.0, tint);
         float glow = 0.80 + 0.32 * u.sound.z;
-        float3 color = u.ground.rgb * 1.6;
+        float3 color = u.ground.rgb * 8;
         color = mix(color, u.field1.rgb, a * 0.96);
         color = mix(color, u.field2.rgb, b * 0.92);
-        color += u.accent.rgb * (0.02 + 0.07 * amount) * c;
-        color += mix(u.field1.rgb, u.accent.rgb, 0.25) * 0.55 * amount * u.voices.x * smoothstep(0.35, 1.05, uv.y);
-        color += u.accent.rgb * 0.12 * amount * u.voices.y * shape(q, float2(0), t * 0.2, float2(0.55 * aspect, 0.34));
+        color += u.accent.rgb * (0.02 + 0.07 * amount) * c * there;
+        color += mix(u.field1.rgb, u.accent.rgb, 0.25) * 0.55 * amount * u.voices.x * smoothstep(0.35, 1.05, uv.y) * there;
+        color += u.accent.rgb * 0.12 * amount * u.voices.y * shape(q, float2(0), t * 0.2, float2(0.55 * aspect, 0.34)) * there;
         // Wide, faint folds, like light on cloth.
         float fold = sin(dot(q, float2(cos(t * 0.17), sin(t * 0.17))) * 7 + 3.2 * a - 2.6 * b + t * 0.9);
         color *= 1 + (0.05 + 0.13 * amount) * fold * (0.4 + 0.6 * max(a, b));
@@ -109,6 +114,9 @@ enum Shaders {
     // ---- Halftone: waves of dots from two wandering places over a second, finer layer.
 
     static float3 bright(float3 c) { return c / max(luminance(c), 0.02) * 0.20 + c * 0.4; }
+
+    // The same light with more color, so that a loud page never turns pale.
+    static float3 rich(float3 c) { float l = luminance(c); return max(float3(0), l + (c - l) * 1.55); }
 
     // Bends the plane, so that the waves roll like water and never read as a target or an eye.
     static float2 bend(float2 p, float t) {
@@ -129,6 +137,12 @@ enum Shaders {
         float tight = mix(0.75, 1.3, u.more.x), swing = ((0.82 + 0.40 * amount) * (0.78 + 0.35 * u.sound.z) + u.more.w) * (1 - 0.25 * force(u) + 0.42 * u.ground.w);
         // Calm has little light, so less of it goes out.
         float empty = mix(0.35, 1.0, smoothstep(0.30, 0.55, amount));
+        // The harder the music may hit, the more of the page stays black and the sooner a dot stops growing.
+        // The loudest dots get brighter, never so wide that they touch.
+        float hard = smoothstep(0.55, 0.9, amount), low = 0.06 * hard, widest = mix(0.48, 0.35, hard);
+        // Calm is quiet but never invisible: more dots, and already in the accent.
+        float calm = smoothstep(0.0, 0.35, amount) * (1 - smoothstep(0.35, 0.55, amount));
+        swing *= 1 + 0.35 * calm;
         float2 one = float2(0.5 + 0.34 * sin(place_ * 0.71), 0.5 + 0.28 * cos(place_ * 0.53));
         float2 two = float2(0.5 + 0.38 * cos(place_ * 0.43 + 2), 0.5 + 0.32 * sin(place_ * 0.79 + 1));
         float3 color = u.ground.rgb;
@@ -142,8 +156,8 @@ enum Shaders {
             float4 parts = pow(0.5 + 0.5 * sin(float4(w.x * 3.1, w.y * 4.3, w.x * 2.3 + w.y * 3.7, w.y * 2.9 - w.x * 3.9) + float4(0, 2, 4, 1) + t * 0.5), 3);
             float high = dot(parts, u.high) / (0.35 + dot(parts, float4(1)));
             float a = (0.5 + 0.5 * sin(d * 12 * tight + t * 1.4)) * (0.16 + 0.30 * u.low.w) + 0.55 * high * (0.6 + 0.4 * sin(w.y * 9 - t * 1.6));
-            a = smoothstep(0.04, 1.0, quiet(a * swing, 0.20 * empty));
-            float r = cell * 0.25 * sqrt(a);
+            a = smoothstep(0.04, 1.0, quiet(max(0.0, a - 0.6 * low) * swing, 0.20 * empty));
+            float r = cell * mix(0.25, 0.20, hard) * sqrt(a);
             float2 s = spot(length(pixel - corner), r);
             color = mix(color, bright(u.field2.rgb) * (0.35 + 0.75 * a) * s.x, s.y * step(0.6, r));
         }
@@ -165,11 +179,10 @@ enum Shaders {
             float arc = dot(from / (d + 0.10), float2(cos(t * 0.3), sin(t * 0.3)));
             a += ring * power * 1.05 * smoothstep(-0.55, 0.65, arc);
             a += 0.22 * u.sound.y * (0.5 + 0.5 * sin(e * 14 + t));
-            a = clamp(quiet(a * swing, 0.24 * empty), 0.0, 1.25);
-            float r = cell * 0.48 * sqrt(min(a, 1.0));
-            float3 ink = mix(bright(u.field1.rgb), u.accent.rgb, smoothstep(0.38, 0.85, a));
-            ink = mix(ink, float3(1), 0.18 * smoothstep(1.05, 1.25, a));
-            ink *= (0.55 + 0.45 * min(a, 1.0)) * (0.75 + 0.45 * amount);
+            a = clamp(quiet(max(0.0, a - low) * swing, 0.24 * empty), 0.0, 1.25);
+            float r = cell * widest * sqrt(min(a, 1.0));
+            float3 ink = mix(bright(u.field1.rgb), u.more.z > 1.5 ? rich(u.accent.rgb) : u.accent.rgb, smoothstep(0.38 - 0.22 * calm, 0.85 - 0.19 * calm, a));
+            ink *= (0.55 + 0.45 * min(a, 1.0) + 2.0 * hard * a * min(1.0, u.sound.w - 1)) * (0.75 + 0.45 * amount) * (1 + 0.32 * calm);
             float away = length(pixel - center);
             float2 s = spot(away, r);
             // The brightest dots burn in the middle: much light from few pixels.
@@ -268,7 +281,7 @@ enum Shaders {
             slope -= d / (wide * wide) * g;
             // The color lies on the hills only. The land between them is black. Hills that the music raises
             // are wider too, so there the color begins higher up and grows faster.
-            float lie = max(0.0, g - 0.16 - 0.32 * force(u)) * (1.15 + 0.35 * force(u));
+            float lie = max(0.0, g - 0.16 - 0.32 * force(u) - 0.30 * smoothstep(0.55, 0.9, amount)) * (1.15 + 0.35 * force(u) + 0.25 * smoothstep(0.55, 0.9, amount));
             if (i == 0 || i == 2) { warm += lie; } else { cool += lie; }
         }
         // Relief: a low lamp that wanders around the land.
@@ -276,6 +289,9 @@ enum Shaders {
         float3 normal = normalize(float3(-slope * 0.22, 1)), lamp = normalize(float3(cos(t * 0.13 + 4), sin(t * 0.13 + 4), 0.9));
         float lit = max(0.0, dot(normal, lamp));
         float3 color = u.ground.rgb + (u.field1.rgb * warm + u.field2.rgb * cool) * (0.12 + 0.75 * lit * lit);
+        // Strong music lifts the hills, not the light that lies on them: that stays a glow under the lines.
+        float under = luminance(color), limit = mix(1.0, 0.35, smoothstep(0.55, 0.9, amount)) * luminance(u.accent.rgb);
+        color *= limit / (limit + under * smoothstep(0.55, 0.9, amount));
         color += u.accent.rgb * 0.10 * amount * pow(lit, 8) * high;
         // A glint where the lamp meets the slope.
         color += u.accent.rgb * 0.30 * (u.sound.w - 1) * amount * pow(lit, 60) * high;
@@ -318,7 +334,9 @@ enum Shaders {
         // A ringing string has a little light beside it, never more than three points.
         float glow = 0.13 * smoothstep(0.3, 0.8, e) * exp(-max(0.0, away - in.half_) / u.screen.z) * smoothstep(in.half_ + 3 * u.screen.z, in.half_, away);
         float3 ink = mix(bright(mix(u.field2.rgb, u.field1.rgb, in.across)), u.accent.rgb, smoothstep(0.05, 0.7, e));
-        ink *= (0.17 + 0.88 * e) * (0.55 + 0.82 * u.voices.w);
+        // At rest as bright as the energy says, in the scheme's color: 6, 8, 10 and 14 % of white's light at the four stops.
+        float x = u.voices.w, rests = x < 0.55 ? 0.06 + 0.073 * x : 0.10 + 0.114 * (x - 0.55);
+        ink = mix(ink / max(luminance(ink), 0.02) * rests, ink * 1.05 * (0.55 + 0.82 * x), smoothstep(0.0, 0.6, e));
         if (u.more.z > 1.5) {
             // Just touched: a thin white core, far brighter than white where the screen can show it.
             float hot = saturate((e - 0.5) * 1.8) * smoothstep(0.5 * u.screen.z + 0.6, 0.5 * u.screen.z - 0.6, away);

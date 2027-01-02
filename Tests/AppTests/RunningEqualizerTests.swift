@@ -145,20 +145,19 @@ extension OneApp {
         #expect(app.escape() && app.songView == nil)
     }
 
-    /// Every height that a window can have: nothing of the page may lie below its end from 960 points on.
+    /// The graph gives way first, then the channels become compact, and then the page scrolls with everything whole.
     @Test func fitsTheWindow() async throws {
         let (app, first) = try await open(); first.close()
         defer { app.songView = nil; app.player.pause() }
-        for (size, isWhole) in [(CGSize(width: 1728, height: 1117), true), (CGSize(width: 1728, height: 1080), true), (CGSize(width: 1500, height: 960), true), (CGSize(width: 1440, height: 900), false)] {
-            let hand = DragTests.Hand(app, size); defer { hand.close() }
+        for (width, height, hasFaders, fits) in [(1728.0, 1117.0, true, true), (1728, 1080, true, true), (1500, 960, true, true), (1440, 900, false, true), (1280, 800, true, false), (1080, 700, true, false)] {
+            let size = CGSize(width: width, height: height), hand = DragTests.Hand(app, size); defer { hand.close() }
             try await hand.settle(1)
-            let fader = try fader("Band 1 level", in: hand), scroll = try #require(fader.enclosingScrollView), plot = try plot(in: hand)
-            let needs = scroll.documentView?.frame.height ?? 0
-            print("MEASURED fits", size, "plot", plot.frame.size, "fader", fader.frame.height, "needs", needs, "has", scroll.contentSize.height)
-            #expect(!isWhole || needs <= scroll.contentSize.height + 0.5)
-            try hand.picture("fits-\(Int(size.height))")
+            let plot = try plot(in: hand), scroll = try #require(plot.enclosingScrollView), needs = scroll.documentView?.frame.height ?? 0
+            print("MEASURED fits", size, "plot", plot.frame.size, "needs", needs, "has", scroll.contentSize)
+            #expect(plot.frame.height >= EQSize.plotLeast && (needs <= scroll.contentSize.height + 0.5) == fits, "\(size)")
+            #expect(all(hand.view).contains { $0.accessibilityLabel() == "Band 1 level" } == hasFaders, "\(size)")
+            try hand.picture("fits-\(Int(size.width))x\(Int(size.height))")
         }
     }
-
 }
 }

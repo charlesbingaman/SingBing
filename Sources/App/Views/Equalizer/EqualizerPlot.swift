@@ -270,7 +270,7 @@ final class EqualizerPlotView: NSView, TakesKeys {
             let meter = scope.after[column], x = map.left + Double(column) * EQSize.pitch
             guard meter.level > Float(EQSize.floor) || meter.peak > Float(EQSize.floor) else { continue }
             let (band, next, share) = Self.owners(log2(20) + (Double(column) + 0.5) * step, dots)
-            let color = look.marks[band] * (1 - share) + look.marks[next] * share
+            let color = look.marks[share > 0.5 ? next : band]
             let isOwn = spokenOf.map { (band == $0 && share <= 0.5) || (next == $0 && share > 0.5) }
             let bright = isOwn == nil ? look.bars : isOwn == true ? max(look.bars, look.numbers) : look.otherBars
             let y = map.floor(Double(meter.level))

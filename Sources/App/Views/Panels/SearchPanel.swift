@@ -143,7 +143,7 @@ struct SearchPanel: View {
                 Button("Add to Queue") { submit(.last) }.keyboardShortcut(.return, modifiers: .option)
                 // Otherwise this key turns the volume down.
                 Button("Show Apple Music") { goToApple() }.keyboardShortcut(.downArrow, modifiers: .command).disabled(!answer.groups.contains { $0.id == Self.apple } && !(needsAllowing && asksApple(answer.name)))
-                Button("Clear or Close") { if text.isEmpty { close() } else { text = "" } }.keyboardShortcut(.cancelAction)
+                Button("Clear or Close") { if text.isEmpty { close() } else { text = ""; isFocused = true } }.keyboardShortcut(.cancelAction)
             }.opacity(0).accessibilityHidden(true)
         }
     }

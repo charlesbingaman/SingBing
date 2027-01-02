@@ -33,7 +33,7 @@ struct QueueList: View {
                 case .past(let item): QueueRow(item: item, state: RowState(isQuiet: state.isQuiet)) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
                     .popMenu(isRow: true) { if let track = app.index[item.track] { PopItem("Add to Up Next") { app.playNext([track]) }; PopItem("Add to Queue") { app.playLast([track]) }; PopItem.divider; app.places(of: track) } }
                 case .upNextHead: header("Up next", app.player.queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
-                case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing queued. Drag songs here, or press ⌥Return on any song." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+                case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing queued. Drag songs here, or press ⌥↩ on any song." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                     // An empty queue makes room as its rows would. Above other songs the words would be in the way.
                     .offset(x: state.isAboveGap && app.player.queue.rest.isEmpty && !isStill ? DS.Space.m : 0).opacity(state.isAboveGap && !app.player.queue.rest.isEmpty ? 0 : 1).animation(DS.Motion.carry, value: state.isAboveGap)
                 case .restHead: header(restTitle, "Clear", help: "Take out everything that is left") { app.change { $0.clear(.rest, position: $1) } }

@@ -429,4 +429,77 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
             }
         }
     }
+
+    /// In the loudest moment at full intensity the dots still stand apart on black, and the hills leave land between them.
+    @Test func aLoudMomentLeavesBlack() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 1736, 1133)
+        for subject in [Painter.Subject.halftone, .contour] {
+            var least = 1.0
+            for name in ["neon", "blue and amber"] {
+                var clock = Clockwork(), now = input()
+                (now.strength, now.speed) = (0.9, 0.65)
+                now.scheme = Composer.scheme(cover: try #require(ComposerTests.covers.first { $0.0 == name }).1, genre: "Electronic", tempo: 120, name: name, pairing: nil)
+                for frame in 0..<1500 {
+                    // Almost silent, then everything at once.
+                    clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: [Float](repeating: frame / 45 % 2 == 0 ? 0.05 : 1, count: 48), isStill: false)
+                    guard frame > 300, frame % 7 == 0 else { continue }
+                    let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [1736, 1133], scale: 2), into: texture))
+                    await done.completed()
+                    var raw = [UInt32](repeating: 0, count: 1736 * 1133)
+                    texture.getBytes(&raw, bytesPerRow: 1736 * 4, from: MTLRegionMake2D(0, 0, 1736, 1133), mipmapLevel: 0)
+                    let some = stride(from: 0, to: raw.count, by: 97)
+                    least = min(least, Double(some.count { raw[$0] & 0x3FFF_FFFF == 0 }) / Double(some.underestimatedCount))
+                }
+            }
+            print("LOUD \(subject): least \(Int(least * 100)) % black")
+            #expect(least > (subject == .halftone ? 0.38 : 0.28), "\(subject)")
+        }
+    }
+
+    private func pixels(_ painter: Painter, _ subject: Painter.Subject, _ frame: Clockwork.Frame, _ texture: any MTLTexture, behind: Bool = false) async throws -> [SIMD3<Float>] {
+        let (w, h) = (texture.width, texture.height)
+        let done = try #require(painter.draw(subject, frame, on: .init(size: [Float(w), Float(h)], scale: 2, isBehindText: behind), into: texture))
+        await done.completed()
+        var raw = [UInt32](repeating: 0, count: w * h)
+        texture.getBytes(&raw, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        return stride(from: 0, to: raw.count, by: 97).map { SIMD3(Float(raw[$0] >> 20 & 1023), Float(raw[$0] >> 10 & 1023), Float(raw[$0] & 1023)) / 1023 }
+    }
+
+    /// The switch "Tinted background" has to be seen at a glance: black land between the shapes, or a deep tone of the cover.
+    @Test func aTintedBackgroundLooksDifferent() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 1736, 1133)
+        for (index, (name, image, _)) in ComposerTests.covers.enumerated() {
+            var looks: [[SIMD3<Float>]] = []
+            for black in [true, false] {
+                var clock = Clockwork(), now = input()
+                (now.strength, now.blackGround) = (0.55, black)
+                now.scheme = Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil)
+                for frame in 0..<(300 + index * 97) { clock.step(now, time: Double(frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
+                looks.append(try await pixels(painter, .field, clock.frame, texture))
+                try save(texture, "ground \(name) \(black ? "off" : "on")")
+            }
+            let count = Double(looks[0].count)
+            let off = Double(looks[0].count { $0 == SIMD3() }) / count, on = Double(looks[1].count { $0 == SIMD3() }) / count
+            let differ = Double(zip(looks[0], looks[1]).count { simd_reduce_max(simd_abs($0 - $1)) > 0.05 }) / count
+            print("TINT \(name): \(Int(off * 100)) % black without, \(Int(on * 100)) % with, \(Int(differ * 100)) % differ")
+            #expect(off > 0.10 && on == 0 && differ > 0.3, "\(name)")
+            #expect(looks.joined().allSatisfy { $0.contrast(with: [1, 1, 1]) >= 4.5 }, "\(name)")
+        }
+    }
+
+    /// Size, shine and the number of lit strings at the four stops, from the design check.
+    @Test func theBallGrowsWithTheEnergy() {
+        for (x, share, strings) in [(0, 0.03, 3), (0.35, 0.05, 5), (0.55, 0.07, 8), (0.9, 0.10, 14)] as [(Double, Double, Int)] {
+            var tumble = Tumble(), sizes: [Double] = []
+            for frame in 0...14400 {
+                tumble.move(to: Double(frame) / 120, .init(energy: x, trust: 0)) { _ in nil }
+                sizes.append(tumble.shown.radius * 2 * 1728 / 1117)
+            }
+            var still = Tumble()
+            for frame in 0...240 { still.move(to: Double(frame) / 120, .init(energy: x, pace: 0, trust: 0)) { _ in nil } }
+            let lit = (0..<still.shown.count).count { still.shown.light[$0] > 0.3 }, mean = sizes.reduce(0, +) / Double(sizes.count)
+            print("BALL \(x): \(String(format: "%.1f", mean * 100)) % of the height, \(lit) strings lit")
+            #expect(abs(mean - share) < share * 0.15 && abs(lit - strings) <= 1, "\(x)")
+        }
+    }
 }

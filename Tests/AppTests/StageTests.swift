@@ -337,6 +337,7 @@ extension OneApp {
                 app.windowSize = size
                 func run(_ seconds: Double) { let all = Self.canvas(in: hand.view)?.bounds.size ?? size; for i in 0..<Int(seconds * 120) { stage.step(1 / 120, size: all, at: CACurrentMediaTime() + Double(i) / 120) } }
                 func take(_ name: String) async throws {
+                    try await AppTests.until("the stage") { Self.canvas(in: hand.view) != nil }
                     try await hand.settle(0.4); run(0.05); try await hand.settle(0.1)
                     let canvas = try #require(Self.canvas(in: hand.view), "\(name) \(String(describing: app.songView)) \(app.visualizerIsFull)"), frame = canvas.convert(canvas.bounds, to: nil)
                     var scene = stage.scene; scene.scale = 2
@@ -351,6 +352,8 @@ extension OneApp {
                     let done = NSBitmapImageRep(cgImage: try #require(whole.makeImage()))
                     try #require(done.representation(using: .png, properties: [:])).write(to: URL(filePath: folder).appending(path: "stage-" + name + small + ".png"))
                 }
+                // A window that isn't drawn yet can miss what changes in the same moment.
+                try await hand.settle(0.5)
                 app.perform(.karaoke)
                 try await AppTests.until("the song") { stage.shop.isAwake }
                 app.player.seek(to: 20); try await hand.settle(0.5); run(2)

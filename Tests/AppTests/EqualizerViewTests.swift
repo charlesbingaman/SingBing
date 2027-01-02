@@ -151,6 +151,10 @@ import Testing
             Shot(name: "16-inch", seconds: 3.4),
             Shot(name: "tall", size: CGSize(width: 1700, height: 1048)),
             Shot(name: "narrow", size: CGSize(width: 1080, height: 1000)),
+            Shot(name: "large", size: CGSize(width: 1728, height: 824)),
+            Shot(name: "low", size: CGSize(width: 1440, height: 572)),
+            Shot(name: "1280x800", size: CGSize(width: 1280, height: 467)),
+            Shot(name: "1080x700", size: CGSize(width: 1080, height: 367)),
             Shot(name: "drag") { $0.take(.init(band: 3, grip: .dot)) },
             Shot(name: "hover") { $0.hovered = .init(band: 4, grip: .dot) },
             Shot(name: "focus") { $0.isKeyed = true },
@@ -265,13 +269,13 @@ import Testing
         control.edit { $0.move(2, to: 250, gain: 5) }
         control.keep(as: "Mine")
         var asked: [String] = []
-        let bar = PresetBar(control: control, save: {}, rename: { asked.append("rename " + $0.name) }, delete: { asked.append("delete " + $0.name) })
+        let bar = PresetBar(control: control, rename: { asked.append("rename " + $0.name) }, delete: { asked.append("delete " + $0.name) })
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 60), styleMask: [.borderless], backing: .buffered, defer: false)
         let view = NSHostingView(rootView: bar.fixedSize().frame(width: 700, height: 60, alignment: .leading))
         window.contentView = view
         for _ in 0..<5 { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
         defer { PopMenu.shared.eventForTests = nil; PopMenu.shared.close(); window.contentView = nil }
-        // From left to right until the right edge of "Save as…", whatever the words' widths are.
+        // From left to right until the right edge, whatever the words' widths are.
         var found: [[String]] = []
         for x in stride(from: 10.0, to: 690, by: 10) {
             let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: CGPoint(x: x, y: 30), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))

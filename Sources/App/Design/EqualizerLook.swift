@@ -5,7 +5,7 @@ import SwiftUI
 enum EQSize {
     /// The light of what can't be used during an Apple Music song. The cards behind it keep their black.
     static let locked = 0.38
-    static let gap = 10.0, output = 212.0, outputRow = 168.0, wide = 1280.0, least = 1016.0
+    static let gap = 10.0, output = 212.0, outputRow = 168.0, wide = 1280.0, tight = 1016.0, least = 780.0, plotLeast = 220.0
     static let left = 46.0, right = 14.0, top = 14.0, bottom = 30.0
     static let bar = 3.0, pitch = 5.0, cap = 1.5
     static let dot = 9.0, dotHovered = 11.0, dotHeld = 13.0, dotRing = 3.0, reach = 22.0
@@ -39,7 +39,7 @@ struct EqualizerLook: Equatable {
     static let white = SIMD3<Float>(1, 1, 1)
     static let color = EqualizerLook(
         marks: [0xFF5A4D, 0xFF9440, 0xFFC847, 0x9BD85A, 0x3FD0A4, 0x3DB8FF, 0x7D8BFF, 0xC77DFF].map(rgb),
-        bars: 0.9, otherBars: 0.9, before: 0.3, caps: 0.7, dotGrowth: 0, numbers: 0, otherWave: 1, otherWaveWidth: 1.6,
+        bars: 0.55, otherBars: 0.55, before: 0.3, caps: 0.9, dotGrowth: 0, numbers: 0, otherWave: 1, otherWaveWidth: 1.6,
         near: rgb(0xFFB020), clip: rgb(0xFF6B6B), out: rgb(0xE9E9E6), isMono: false)
     static let mono = EqualizerLook(
         marks: Array(repeating: white, count: 8),

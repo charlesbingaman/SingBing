@@ -140,7 +140,7 @@ extension OneApp {
         await apple.look(for: "quill"); await apple.look(for: "harbor")
         #expect(pretend.asked == ["harbor", "quill"] && apple.findsFor == "harbor")
         pretend.isSlow = true
-        let old = Task { await apple.look(for: "har") }
+        let old = Task<Void, Never> { await apple.look(for: "har") }
         try await until("the question") { pretend.asked.last == "har" }
         #expect(apple.state == .asking && apple.findsFor == "harbor", "The old rows stay")
         old.cancel(); pretend.isSlow = false
@@ -324,6 +324,40 @@ extension OneApp {
         #expect(app.browser.place == .section(.albums))
         app.goForward()
         #expect(app.browser.place == .apple(.results("harbor")))
+    }
+
+    /// What happens when things overlap.
+    @Test func oneAfterTheOther() async throws {
+        let (app, pretend) = try await make(), apple: AppleMusic = app.apple
+        let album = try #require(try await app.library.albums().first { $0.trackCount > 4 }), (own, source) = try #require(await app.songs(in: .album(album.id)))
+        // An album that Apple takes long for doesn't push aside what was chosen meanwhile.
+        pretend.isSlow = true
+        apple.use(.album(PretendApple.album(3)), .play)
+        try await until("the question") { pretend.asked.contains("album " + PretendApple.albumName(3)) }
+        app.play(own, from: source, at: 0)
+        pretend.isSlow = false
+        try await until("the album") { apple.ready(.album(PretendApple.album(3))) != nil }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(app.player.current?.id == own[0].id && app.player.queue.source == source)
+        // The page and Command+K ask at the same time, and each gets its own answer.
+        async let page = apple.look(for: "harbor"); async let panel = apple.look(for: "zzz")
+        let (harbor, nothing) = await (page, panel)
+        #expect(harbor?.songs.count == 25 && nothing?.isEmpty == true)
+        pretend.faults = Array(repeating: .noAnswer, count: 9)
+        #expect(await apple.look(for: "never") == nil)
+        pretend.faults = []
+        // A subscription that came later counts.
+        pretend.hasSubscription = false
+        let (late, other) = try await make()
+        other.hasSubscription = false; await late.apple.look(for: "harbor"); #expect(!late.apple.hasSubscription)
+        other.hasSubscription = true; await late.apple.look(for: "quill"); #expect(late.apple.hasSubscription)
+        // The arrow keys get past a song that a playlist has twice.
+        let twice = [1, 2, 1, 3].map { PretendApple.song($0) }, shown = zip(twice, AppleSongs.repeats(twice)).map { $0.shown($1) }
+        #expect(Set(shown.map(\.id)).count == 4 && shown[0].id == twice[0].shown().id)
+        var played: Int?
+        app.picks.offer(shown) { played = $0 }
+        for _ in 0..<4 { _ = app.picks.step(1, extends: false) }
+        #expect(app.picks.play() && played == 3)
     }
 
     /// Songs from Apple Music among those of the library: in the queue, in playlists, at the equalizer and in the small window.

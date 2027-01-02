@@ -39,7 +39,7 @@ private struct Picture: View {
     var body: some View {
         Host(input: input, subject: subject, isBehindText: isBehindText, isMiniature: isMiniature, levels: levels, isStill: reduceMotion)
             // Seen until the shaders are ready, a few hundredths of a second after the first start.
-            .background(subject == .field ? input.scheme.groundColor : .black)
+            .background(subject == .field && !input.blackGround ? input.scheme.groundColor : .black)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

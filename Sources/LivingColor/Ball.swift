@@ -110,25 +110,29 @@ struct Ball: Equatable {
         let alone = (near + far) / 2 + (near - far) / 2 * 0.69 * sin(hours * 0.5)
         depth += ((far + (near - far) * target) * follows + alone * (1 - follows) - depth) * (1 - exp(-3.5 * time))
         // In a small picture the ball is larger beside its frame, so it can still be seen.
-        radius = max(0.017, 5 / width) * depth
+        // Its usual size is a share of the picture's height, and the depth goes around that.
+        let share = Self.at(energy, [0.03, 0.05, 0.07, 0.095])
+        radius = max(share * tall / (near + far), 5 / width) * depth
         let room = radius * (1 + 0.18 * pulse)
         for axis in 0..<2 {
             let end = axis == 0 ? 1 : tall
             if place[axis] < room { place[axis] = room; speed[axis] = abs(speed[axis]) * 0.9 }
             if place[axis] > end - room { place[axis] = max(room, end - room); speed[axis] = -abs(speed[axis]) * 0.9 }
         }
+        // How many strings shine beside it, as half their width together.
+        let lit = Float(Self.at(energy, [3, 5, 8, 14])) / Float(count) / 2
         // It rolls the way it flies.
         let quick = simd_length(speed)
         turn = simd_normalize(simd_quatd(angle: time * (0.9 + 9 * quick), axis: simd_normalize(SIMD3(-speed.y, speed.x, 0.25 * quick + 0.05))) * turn)
-        bend(elapsed, tall: Float(tall), ring: Float(Self.at(energy, [0.1, 0.6, 1, 1.35])))
-        if lands { pluck() }
+        bend(elapsed, tall: Float(tall), ring: Float(Self.at(energy, [0.1, 0.6, 1, 1.35])), lit: lit)
+        if lands { pluck(lit) }
     }
 
     func rest(_ string: Int) -> Float { (Float(string) + 0.5) / Float(count) }
 
     /// Each string is a spring that the ball pushes aside. When the ball has passed its middle it slips behind it to
     /// the other side, and rings on once the ball is gone. So it never jumps and is never seen across the ball.
-    private mutating func bend(_ time: Double, tall: Float, ring: Float) {
+    private mutating func bend(_ time: Double, tall: Float, ring: Float, lit: Float) {
         let dt = Float(time), r = Float(radius), center = SIMD2<Float>(place), wide = r * 3.2
         let fades = exp(-1.5 * dt), quick = 1 - exp(-dt / 0.018), spread = 1 - exp(-dt / 0.5), glows = 1 - exp(-dt / 0.02)
         for i in 0..<count {
@@ -141,17 +145,17 @@ struct Ball: Equatable {
             offset[i] += push[i] * dt
             height[i] += (center.y - height[i]) * quick * min(1, near * 1.5)
             reach[i] += near > 0.3 ? (r * 2.4 - reach[i]) * quick : (0.16 * tall - reach[i]) * spread
-            let wanted = exp(-away * away / (2 * r * r))
+            let wanted = exp(-1.2 * away * away / (lit * lit))
             light[i] = max(light[i] * fades, light[i] + (wanted - light[i]) * glows)
         }
     }
 
     /// The beat itself shakes the strings next to the ball.
-    private mutating func pluck() {
+    private mutating func pluck(_ lit: Float) {
         for i in 0..<count {
             let away = rest(i) - Float(place.x), near = max(0, 1 - abs(away) / 0.05)
-            push[i] += (away < 0 ? -1 : 1) * near * Float(radius) * 14
-            light[i] = max(light[i], near)
+            push[i] += (away < 0 ? -1 : 1) * near * Float(radius) * 11
+            light[i] = max(light[i], exp(-1.2 * away * away / (lit * lit)))
         }
     }
 

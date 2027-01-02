@@ -35,15 +35,17 @@ struct EqualizerPage: View {
 
     var body: some View {
         GeometryReader { space in
-            let isNarrow = space.size.width < EQSize.wide, width = max(EQSize.least, space.size.width)
+            let isNarrow = space.size.width < EQSize.wide, isTight = space.size.width < EQSize.tight, width = max(EQSize.least, space.size.width)
             // Tools, band row and three gaps.
-            let rows = DS.Size.field + BandRow.height(isNarrow) + 3 * EQSize.gap + (isNarrow ? EQSize.outputRow + EQSize.gap : 0)
-            // Too narrow for the compact channels, which are wider: then the page scrolls.
-            let room = isNarrow ? .full : MixerMap.Room.best(for: space.size.height - rows)
-            let plot = max(room.plot, space.size.height - rows - MixerMap.height(room))
+            let rows = DS.Size.field * (isTight ? 2 : 1) + (isTight ? EQSize.gap : 0) + BandRow.height(isNarrow) + 3 * EQSize.gap + (isNarrow ? EQSize.outputRow + EQSize.gap : 0)
+            // The graph gives way first, then the channels. If the page scrolls anyway, they are whole and have everything.
+            let spare = space.size.height - rows - EQSize.plotLeast
+            // In the smallest window the channels are too narrow for a fader with keys beside it.
+            let room: MixerMap.Room = isTight ? .compact : spare >= MixerMap.Room.full.height || spare < MixerMap.Room.compact.height ? .full : .compact
+            let plot = max(EQSize.plotLeast, space.size.height - rows - room.height)
             ScrollView(space.size.width < EQSize.least ? [.vertical, .horizontal] : .vertical) {
                 VStack(spacing: EQSize.gap) {
-                    tools
+                    tools(isTight)
                     HStack(spacing: EQSize.gap) {
                         EqualizerPlot(desk: desk).overlay { if desk.isLocked { locked } }
                             // SwiftUI takes the corners away from the view's own layer.
@@ -54,7 +56,7 @@ struct EqualizerPage: View {
                     if isNarrow { EqualizerOutput(desk: desk, isRow: true).frame(height: EQSize.outputRow) }
                     Group {
                         BandRow(desk: desk, isNarrow: isNarrow)
-                        EqualizerMixer(desk: desk, room: room)
+                        EqualizerMixer(desk: desk, room: room, isSlim: MixerMap.isSlim(width))
                     }.disabled(desk.isLocked).tip(lockedWords ?? "")
                 }.frame(width: width)
             }
@@ -78,32 +80,51 @@ struct EqualizerPage: View {
             .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip(help, shortcut: key).accessibilityLabel(name)
     }
 
-    private var tools: some View {
-        let control = desk.control
-        return HStack(spacing: 12) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 12) {
-                    Text("Preset").labelStyle().fixedSize()
-                    PresetBar(control: control, save: { withAnimation(DS.Motion.calm()) { desk.naming = .new } }, rename: { preset in withAnimation(DS.Motion.calm()) { desk.naming = .rename(preset) } },
-                              delete: { preset in control.delete(preset); notify("Deleted “\(preset.name)”") { desk.undo() } }).tip(lockedWords ?? "")
-                }
-                // Or the scroll view would end where the bar does, and a finger has to find it a little above and below too.
-                .frame(height: DS.Size.touch)
-            }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize, axes: .horizontal).modifier(FadingEnds())
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                symbol("arrow.uturn.backward", "Undo", why("Undo", unless: control.canUndo ? nil : "Nothing to undo"), key: control.canUndo && !desk.isLocked ? undoKey : nil) { desk.undo() }.disabled(!control.canUndo)
-                symbol("arrow.uturn.forward", "Redo", why("Redo", unless: control.canRedo ? nil : "Nothing to redo"), key: control.canRedo && !desk.isLocked ? redoKey : nil) { desk.redo() }.disabled(!control.canRedo)
-                symbol("arrow.counterclockwise", "Reset", why("Reset every band, mute, solo and the output")) { control.reset(); notify("EQ reset") { desk.undo() } }
+    /// One row, or two in the smallest window.
+    private func tools(_ isTight: Bool) -> some View {
+        Group {
+            if isTight { VStack(spacing: EQSize.gap) { HStack(spacing: 12) { keeping }.frame(height: DS.Size.field); HStack(spacing: 12) { working }.frame(height: DS.Size.field).frame(maxWidth: .infinity, alignment: .trailing) } }
+            else { HStack(spacing: 12) { keeping; working }.frame(height: DS.Size.field) }
+        }.disabled(desk.isLocked).opacity(desk.isLocked ? EQSize.locked : 1)
+    }
+
+    @ViewBuilder private var keeping: some View {
+        Text("Preset").labelStyle().fixedSize()
+        // Where the bar has no room it scrolls, and saving stays in sight.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { presets; save }
+            HStack(spacing: 8) {
+                ScrollView(.horizontal) { presets }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize, axes: .horizontal).modifier(FadingEnds())
+                save
             }
-            SegmentBar(options: [(EqualizerControl.Side.a, "A"), (.b, "B")], selected: control.summary.side, isGlass: false, isSmall: true, explain: { $0 == .a ? "Setting A" : "Setting B" }, why: lockedWords) { control.choose($0) }
-                .popMenu(isRow: false, light: nil) { PopItem(control.summary.side == .a ? "Copy to B" : "Copy to A") { control.copyToOther() } }
-            Text("Acts on").labelStyle().fixedSize()
-            SegmentBar(options: [(Equalizer.Part.stereo, "Stereo"), (.mid, "Mid"), (.side, "Side")], selected: control.summary.part, isGlass: false, isSmall: true,
-                       explain: { switch $0 { case .stereo: "The curve for everything"; case .mid: "The curve for what left and right share"; case .side: "The curve for what left and right don't share" } }, why: lockedWords) { part in control.edit { $0.part = part } }
-            reach
         }
-        .frame(height: DS.Size.field).disabled(desk.isLocked).opacity(desk.isLocked ? EQSize.locked : 1)
+        Spacer(minLength: 0)
+    }
+
+    @ViewBuilder private var working: some View {
+        let control = desk.control
+        HStack(spacing: 0) {
+            symbol("arrow.uturn.backward", "Undo", why("Undo", unless: control.canUndo ? nil : "Nothing to undo"), key: control.canUndo && !desk.isLocked ? undoKey : nil) { desk.undo() }.disabled(!control.canUndo)
+            symbol("arrow.uturn.forward", "Redo", why("Redo", unless: control.canRedo ? nil : "Nothing to redo"), key: control.canRedo && !desk.isLocked ? redoKey : nil) { desk.redo() }.disabled(!control.canRedo)
+            symbol("arrow.counterclockwise", "Reset", why("Reset every band, mute, solo and the output")) { control.reset(); notify("EQ reset") { desk.undo() } }
+        }
+        SegmentBar(options: [(EqualizerControl.Side.a, "A"), (.b, "B")], selected: control.summary.side, isGlass: false, isSmall: true, explain: { $0 == .a ? "Setting A" : "Setting B" }, why: lockedWords) { control.choose($0) }
+            .popMenu(isRow: false, light: nil) { PopItem(control.summary.side == .a ? "Copy to B" : "Copy to A") { control.copyToOther() } }
+        Text("Acts on").labelStyle().fixedSize()
+        SegmentBar(options: [(Equalizer.Part.stereo, "Stereo"), (.mid, "Mid"), (.side, "Side")], selected: control.summary.part, isGlass: false, isSmall: true,
+                   explain: { switch $0 { case .stereo: "The curve for everything"; case .mid: "The curve for what left and right share"; case .side: "The curve for what left and right don't share" } }, why: lockedWords) { part in control.edit { $0.part = part } }
+        reach
+    }
+
+    private var presets: some View {
+        let control = desk.control
+        return PresetBar(control: control, rename: { preset in withAnimation(DS.Motion.calm()) { desk.naming = .rename(preset) } },
+                         delete: { preset in control.delete(preset); notify("Deleted “\(preset.name)”") { desk.undo() } }).tip(lockedWords ?? "")
+            // Or the scroll view would end where the bar does, and a finger has to find it a little above and below too.
+            .frame(height: DS.Size.touch)
+    }
+    private var save: some View {
+        ActionButton(title: "Save as…", isQuiet: true, help: "Keep this curve as a preset", why: lockedWords) { withAnimation(DS.Motion.calm()) { desk.naming = .new } }.fixedSize()
     }
 
     private var reach: some View {

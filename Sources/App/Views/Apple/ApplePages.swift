@@ -38,7 +38,7 @@ private struct AppleLoader: View {
                 if page != nil { AppleFoot() }
             }.padding(.bottom, DS.Space.l)
         }
-        .pageScrollBar(fades: false).followsPicks().keepsPlace()
+        .pageScrollBar().followsPicks().keepsPlace()
         .task(id: [tries, app.apple.attempt]) {
             trouble = nil
             do {
@@ -51,6 +51,8 @@ private struct AppleLoader: View {
     private func problem(_ trouble: CatalogTrouble) -> some View {
         switch trouble {
         case .offline: AppleLine(text: "Apple Music needs the internet. Your own music still works.", warns: true, link: ("Try again", { tries += 1 }))
+        // Such as the album of a song in a playlist, before anything was searched for.
+        case .notAllowed where app.apple.wasNeverAsked: AppleLine(text: "Allow SingBing to use Apple Music to see this.", button: ("Allow", { Task { await app.apple.allow() } }))
         case .notAllowed: AppleLine(text: "Allow SingBing to use Apple Music to see this.", button: ("Open settings", { app.apple.openPrivacySettings() }))
         case .notFound: AppleLine(text: "Apple Music doesn't have this any more.")
         case .noAnswer: AppleLine(text: "Apple Music did not answer.", link: ("Try again", { tries += 1 }))
@@ -111,12 +113,14 @@ struct AppleSongRow: View {
     enum Style { case numbered, cover }
     let song: CatalogTrack
     let style: Style
+    /// How often the same song stands above it.
+    var before = 0
     let play: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     @State private var isHovered = false
     var body: some View {
-        let apple: AppleMusic = app.apple, shown = song.shown, isNow = apple.isNow(song), isStarting = apple.starting == song.id, canPlay = apple.canPlay(song)
+        let apple: AppleMusic = app.apple, shown = song.shown(before), isNow = apple.isNow(song), isStarting = apple.starting == song.id, canPlay = apple.canPlay(song)
         let isPicked = app.picks.ids.contains(shown.id), isOwn = apple.owned.track(for: song.song) != nil
         HStack(spacing: 14) {
             if style == .numbered {
@@ -169,12 +173,18 @@ struct AppleSongs: View {
     var atEnd: () -> Void = {}
     @Environment(AppModel.self) private var app
     var body: some View {
+        let before = Self.repeats(songs)
         let rows = LazyVStack(spacing: 2) {
             ForEach(Array(songs.enumerated()), id: \.offset) { at, song in
-                AppleSongRow(song: song, style: style) { app.apple.play(songs, at: at, from: source) }.onAppear { if at == songs.count - 1 { atEnd() } }
+                AppleSongRow(song: song, style: style, before: before[at]) { app.apple.play(songs, at: at, from: source) }.onAppear { if at == songs.count - 1 { atEnd() } }
             }
         }
-        if hasKeys { rows.picks(songs.map(\.shown)) { app.apple.play(songs, at: $0, from: source) } } else { rows }
+        if hasKeys { rows.picks(zip(songs, before).map { $0.shown($1) }) { app.apple.play(songs, at: $0, from: source) } } else { rows }
+    }
+    /// A playlist can have a song twice.
+    static func repeats(_ songs: [CatalogTrack]) -> [Int] {
+        var seen: [String: Int] = [:]
+        return songs.map { song in defer { seen[song.id, default: 0] += 1 }; return seen[song.id] ?? 0 }
     }
 }
 

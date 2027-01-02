@@ -93,7 +93,7 @@ private struct StageMessage: View {
     private func text(_ state: PartsShop.State) -> String? {
         switch state {
         case .idle: app.player.current == nil ? "Play a song, and it comes apart here." : nil
-        case .apple: "Apple Music songs can't be opened. Songs on this Mac can."
+        case .apple: "Apple Music songs can't be opened.\nSongs on this Mac can."
         case .failed: "This song could not be taken apart."
         case .tooLong: "This song is too long to take apart. Up to 30 minutes works."
         case .missing: "This copy of SingBing came without the part that takes songs apart."
