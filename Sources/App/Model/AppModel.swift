@@ -2,6 +2,7 @@ import Analysis
 import AppKit
 import AppSecurity
 import Commands
+import Link
 import LivingColor
 import MusicLibrary
 import Observation
@@ -29,6 +30,8 @@ import UniformTypeIdentifiers
     let equalizer: EqualizerDesk
     let devices: OutputDevices
     let analyzer: SongAnalyzer
+    /// Sharing with the iPhone.
+    let phones: PhoneDesk
     let lookups: Lookups
     let browser: Browser
     let levels: Levels
@@ -138,6 +141,10 @@ import UniformTypeIdentifiers
         player = Player(source: folder, storage: storage, files: FilePlayer(parts: shop.core, equalizer: equalizer.control.core), protected: engine.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
+        phones = PhoneDesk(storage: storage, sharing: LibrarySharing(library: library) { [folder] track in
+            guard case .ready(let root) = folder.status else { throw SourceError.missing(track.title) }
+            return (try folder.address(of: track), root)
+        } measured: { [analyzer] id in if case .ready(let found) = await analyzer.analysis(of: id) { found } else { nil } }, isDemo: isDemo)
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
         pictures = CatalogPictures(lookups)
         let last = storage.load(LastPlace.self, LastPlace.file) ?? LastPlace()
@@ -181,7 +188,18 @@ import UniformTypeIdentifiers
         start()
     }
 
+    /// What Settings says about sharing, now.
+    func usePhones() {
+        let choices = settings.choices
+        var new = LinkChoices()
+        (new.tellsAppleNames, new.allowsPlaylistEdits) = (choices.phoneHearsAppleNames, choices.phoneEditsPlaylists)
+        phones.use(choices.sharesWithPhone, new)
+    }
+
     private func start() {
+        tasks.append(Task { [weak self, settings] in
+            for await _ in Self.changes({ [settings.choices.sharesWithPhone, settings.choices.phoneHearsAppleNames, settings.choices.phoneEditsPlaylists] }) { self?.usePhones() }
+        })
         tasks.append(Task { [weak self, library] in
             for await change in await library.changes() { await self?.take(change) }
         })

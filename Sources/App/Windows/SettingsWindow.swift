@@ -42,6 +42,7 @@ struct SettingsPanes: View {
         }
         // What a button here did is said here, not in the window behind.
         .overlay(alignment: .bottom) { if isInFront || !app.isVisible { NoticeView(isPassingOnly: true).padding(DS.Space.n) } }
+        .phoneSheet()
         .ownWindow(.settings)
         .navigationTitle(pane.title)
         .frame(width: WindowSize.settings.width, height: WindowSize.settings.height)
@@ -152,6 +153,7 @@ private struct LibraryPane: View {
                 }
             }
         }
+        PhoneCard(choices: $choices)
         WindowCard(title: "Skipped folders", note: "Folders inside the music folder that don't hold songs. Logic's sounds and recording projects are always left out.") {
             ForEach(choices.skippedPaths.sorted(), id: \.self) { path in
                 WindowRow(title: path) {

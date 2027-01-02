@@ -65,6 +65,11 @@ struct Choices: Codable, Equatable {
     var start: Page?
     // Playback
     var isLeveling = false
+    // The iPhone
+    /// Off until the person turns it on. Nothing listens before that.
+    var sharesWithPhone = false
+    var phoneHearsAppleNames = true
+    var phoneEditsPlaylists = true
     // Library and lookups
     var services = Set(WebService.allCases)
     /// The services there were when this was saved. One that is new since then starts switched on.
@@ -89,6 +94,7 @@ struct Choices: Codable, Equatable {
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
         take(.albumView, \.albumView); take(.tileWidth, \.tileWidth); take(.isLeveling, \.isLeveling); take(.services, \.services); take(.skippedPaths, \.skippedPaths)
         take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.trackpadClicks, \.trackpadClicks); take(.keys, \.keys); take(.start, \.start); take(.origin, \.origin)
+        take(.sharesWithPhone, \.sharesWithPhone); take(.phoneHearsAppleNames, \.phoneHearsAppleNames); take(.phoneEditsPlaylists, \.phoneEditsPlaylists)
         // Once it was always a page, and Library was only what nobody had changed.
         if let old = try? decoder.container(keyedBy: OldKeys.self).decode(Page.self, forKey: .startPage), old != .library { start = old }
         let known = (try? c.decode(Set<WebService>.self, forKey: .knownServices)) ?? [.musicBrainz, .coverArtArchive, .lrclib, .wikipedia]

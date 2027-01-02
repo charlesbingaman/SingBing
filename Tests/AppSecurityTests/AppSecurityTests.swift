@@ -236,6 +236,6 @@ final class FakeBookmarks: Bookmarking {
         let data = try Data(contentsOf: root.appending(path: "Config/SingBing.entitlements"))
         let granted = try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Bool])
         #expect(granted == ["com.apple.security.app-sandbox": true, "com.apple.security.files.user-selected.read-only": true,
-                            "com.apple.security.files.bookmarks.app-scope": true, "com.apple.security.network.client": true])
+                            "com.apple.security.files.bookmarks.app-scope": true, "com.apple.security.network.client": true, "com.apple.security.network.server": true])
     }
 }

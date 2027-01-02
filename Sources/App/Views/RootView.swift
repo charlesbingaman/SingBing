@@ -37,6 +37,7 @@ struct RootView: View {
             TipLayer()
         }
         .showsLifted()
+        .phoneSheet()
         .background { GapView(style: app.gap).contentShape(Rectangle()).gesture(WindowDragGesture()) }
         .background(WindowWatcher(app: app))
         // A click on a song in a window behind others counts, as a click on a button does.
@@ -394,7 +395,7 @@ private struct TopBar: View {
                 PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown && app.songView == nil) { app.perform(.toggleQueue) }.disabled(app.songView != nil).accessibilityLabel("Queue").tip(app.songView != nil ? "The queue shows beside the library and Now Playing" : app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
                 if app.page == .nowPlaying, app.roomWidth > 1250 {
                     SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.calm()) { app.settings.choices.layout = new } }
-                        .accessibilityLabel("Layout").glassEffectTransition(.identity)
+                        .accessibilityElement(children: .contain).accessibilityLabel("Layout").glassEffectTransition(.identity)
                 } else if let source = app.player.queue.source, let place = app.playingFrom, app.roomWidth > 1250 {
                     // Shortened here, because a limit on the pill itself leaves a place around it that doesn't answer.
                     let name = source.name.count > 30 ? source.name.prefix(28).trimmingCharacters(in: .whitespaces) + "…" : source.name
