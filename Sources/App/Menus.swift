@@ -12,7 +12,7 @@ struct AppMenus: SwiftUI.Commands {
         CommandGroup(before: .toolbar) {
             MenuItems(app: app, groups: [[.showLibrary, .showPlaylists, .showNowPlaying], [.toggleQueue, .toggleAppearance]])
             Menu("Layout") { MenuItems(app: app, groups: [[.layoutReading, .layoutStage, .layoutParty]]) }
-            Menu("Visualizer") { MenuItems(app: app, groups: [[.visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour], [.fullScreenVisualizer]]) }
+            Menu("Visualizer") { MenuItems(app: app, groups: [[.visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings], [.fullScreenVisualizer]]) }
             Menu("Colors") { MenuItems(app: app, groups: [[.presetCalm, .presetStandard, .presetVivid, .presetStill], [.anotherPairing]]) }
             Menu("Control Strip") { MenuItems(app: app, groups: [[.stripBottom, .stripTop, .stripLeft, .stripRight]]) }
             Divider()

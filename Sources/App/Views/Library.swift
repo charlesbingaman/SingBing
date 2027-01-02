@@ -358,14 +358,20 @@ struct Actions: View {
     var body: some View {
         let queue = app.player.queue, isHere = queue.source == source && queue.current?.isAdded == false
         let isPlaying = isHere && app.player.isPlaying, isShuffled = isHere && queue.shuffle != .off
-        ScrollView(.horizontal) { HStack(spacing: 10) {
+        func row(isShort: Bool) -> some View { HStack(spacing: isShort ? 8 : 10) {
             ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, help: isPlaying ? "Pause" : isHere ? "Go on playing" : "Play from the start") {
                 if isHere { app.player.togglePlay() } else { app.play(songs, from: source) }
             }
             ActionButton(title: "Shuffle", symbol: "shuffle", isOn: isShuffled, help: "Play in a random order") { app.shuffle(songs, from: source) }
-            ActionButton(title: "Add to Up Next", done: "Added", help: "Plays right after this song") { app.playNext(songs) }
-            ActionButton(title: "Add to Queue", done: "Added", help: "Plays after everything else") { app.playLast(songs) }
-        }.padding(4) }.padding(-4).scrollIndicators(.never).scrollBounceBehavior(.basedOnSize, axes: .horizontal).disabled(songs.isEmpty)
+            ActionButton(title: "Add to Up Next", short: isShort ? "Up Next" : nil, symbol: isShort ? "plus" : nil, done: "Added", help: "Plays right after this song") { app.playNext(songs) }
+            ActionButton(title: "Add to Queue", short: isShort ? "Queue" : nil, symbol: isShort ? "plus" : nil, done: "Added", help: "Plays after everything else") { app.playLast(songs) }
+        } }
+        // In a small window the words get shorter. In the smallest one the row moves sideways.
+        return ViewThatFits(in: .horizontal) {
+            row(isShort: false)
+            row(isShort: true)
+            ScrollView(.horizontal) { row(isShort: true).padding(4) }.padding(-4).scrollIndicators(.never)
+        }.disabled(songs.isEmpty)
     }
 }
 
@@ -489,7 +495,7 @@ struct SongRow: View {
         let isNow = app.player.queue.current?.track == track.id, isPicked = app.picks.ids.contains(track.id)
         Button {
             // With Command or Shift a click only selects.
-            let keys = NSEvent.modifierFlags
+            let keys = NSApp.currentEvent?.modifierFlags ?? []
             if keys.contains(.shift) { app.picks.extend(to: track.id) } else if keys.contains(.command) { app.picks.toggle(track.id) } else { app.picks.clear(); play() }
         } label: {
             HStack(spacing: 14) {

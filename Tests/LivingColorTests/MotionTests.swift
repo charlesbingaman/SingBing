@@ -127,11 +127,30 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
                 let done = try #require(painter.draw(subject, clock.frame, on: .init(size: [3472, 2266], scale: 2), into: texture))
                 await done.completed()
                 try save(texture, "stop \(subject) \(name)")
+                if subject == .strings, name != "calm" {
+                    for later in 1...5 {
+                        for frame in 0..<22 { clock.step(now, time: 20.25 + Double(later * 22 + frame) / 60, elapsed: 1 / 60, levels: nil, isStill: false) }
+                        let next = try #require(painter.draw(.strings, clock.frame, on: .init(size: [3472, 2266], scale: 2), into: texture))
+                        await next.completed()
+                        try save(texture, "move \(name) \(later)")
+                    }
+                }
                 let behind = try #require(painter.draw(subject, clock.frame, on: .init(size: [3472, 2266], scale: 2, isBehindText: true), into: texture))
                 await behind.completed()
                 try save(texture, "behind \(subject) \(name)")
             }
         }
+    }
+
+    /// The small live picture beside the settings has fewer strings and a ball that can be seen.
+    @Test func stringsFitASmallPicture() async throws {
+        let painter = try await Painter(), texture = try canvas(painter, 200, 168)
+        var clock = Clockwork()
+        for frame in 0..<400 { clock.step(input(), time: Double(frame) / 30, elapsed: 1 / 30, levels: nil, isStill: false, size: [100, 84]) }
+        #expect(clock.frame.ball.count == 9 && clock.frame.ball.radius * 100 > 2)
+        let done = try #require(painter.draw(.strings, clock.frame, on: .init(size: [200, 168], scale: 2), into: texture))
+        await done.completed()
+        try save(texture, "tile strings")
     }
 
     /// Every ink the app writes with, on the brightest thing that can lie below it.
@@ -178,6 +197,47 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         }
         print("SMOOTH", most)
         #expect(most.bands < 0.05 && most.scene < 0.0055 && most.wave < 0.03)
+    }
+
+    /// The same song plays the same way, also with late frames and another frame rate, and after every beat it flies differently.
+    @Test func theBallKeepsItsPathWhateverTheFramesDo() {
+        func run(_ times: [Double], _ strength: Double = 0.55) -> (ball: Ball, places: [SIMD2<Double>]) {
+            var tumble = Tumble(), places: [SIMD2<Double>] = []
+            for time in times { tumble.move(to: time, .init(energy: strength, trust: 1)) { $0 * 2 }; places.append(tumble.shown.place) }
+            return (tumble.shown, places)
+        }
+        let times: [Double] = (0...3600).map { Double($0) / 120 }
+        // Every seventh frame comes late, and some are missing.
+        var late: [Double] = []
+        for (frame, time) in times.enumerated() where frame % 3600 == 0 || (frame % 7 != 3 && frame % 50 > 4) { late.append(time) }
+        let even = run(times), slow = run((0...1800).map { Double($0) / 60 }), rough = run(late)
+        #expect(simd_distance(even.ball.place, slow.ball.place) < 0.002 && simd_distance(even.ball.place, rough.ball.place) < 0.002)
+        // It uses the whole picture, and never leaves it.
+        var (low, high) = (SIMD2<Double>(9, 9), SIMD2<Double>(0, 0))
+        for place in even.places { (low, high) = (simd_min(low, place), simd_max(high, place)) }
+        #expect(low.x > 0 && low.y > 0 && high.x < 1 && high.y < 1117.0 / 1728)
+        #expect(high.x - low.x > 0.5 && high.y - low.y > 0.35)
+        // No place is further from the last than the top speed allows.
+        for (strength, top) in [(0.35, 0.4), (0.55, 0.95), (0.9, 1.3)] {
+            let places = run(times, strength).places
+            #expect(zip(places, places.dropFirst()).allSatisfy { simd_distance($0, $1) <= top / 120 + 1e-6 })
+        }
+        // At rest at the lowest energy.
+        let still = run((0...600).map { Double($0) / 120 }, 0).places
+        #expect(simd_distance(still.first!, still.last!) < 1e-6)
+    }
+
+    /// The strings bend and ring without a jump.
+    @Test func theStringsNeverSnap() {
+        var tumble = Tumble(), last = Ball(), most: Float = 0
+        for frame in 0...7200 {
+            tumble.move(to: Double(frame) / 120, .init(energy: 0.9, trust: 1, loudness: 1)) { $0 * 2 }
+            most = max(most, (tumble.shown.offset - last.offset).max(), -(tumble.shown.offset - last.offset).min())
+            last = tumble.shown
+        }
+        print("STRINGS move at most \(most * 1728) points in a frame")
+        // The ball itself moves up to 19 points in a frame, and a string has to get out of its way.
+        #expect(most * 1728 < 60)
     }
 
     /// The worst case: a fast, hard song at full strength and speed, with levels that jump on every beat.
@@ -250,7 +310,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         for (subject, all) in share {
             let mean = all.reduce(0, +) / Double(all.count)
             print("BLACK \(subject): mean \(String(format: "%.0f", mean * 100)) %, least \(String(format: "%.0f", all.min()! * 100)) %")
-            #expect(mean > (subject == .contour ? 0.25 : 0.45), "\(subject)")
+            #expect(mean > [.contour: 0.25, .strings: 0.7][subject, default: 0.45], "\(subject)")
         }
     }
 

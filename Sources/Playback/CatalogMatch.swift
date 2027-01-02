@@ -21,7 +21,7 @@ enum CatalogMatch {
 
     /// Lower is better. Nil if it is another song.
     static func score(_ song: CatalogSong, _ track: Track) -> Int? {
-        let isAlbum = same(track.album, song.album)
+        let isAlbum = isSameAlbum(song, track)
         // Without an artist's name only the album can tell.
         guard same(track.title, song.title), isNobody(track.artist) ? isAlbum
             : artist(track.artist, song.artist) || artist(track.albumArtist, song.artist) else { return nil }
@@ -30,6 +30,8 @@ enum CatalogMatch {
         guard apart <= 8 else { return nil }
         return (isAlbum ? 0 : 100) + Int(apart)
     }
+
+    static func isSameAlbum(_ song: CatalogSong, _ track: Track) -> Bool { same(track.album, song.album) }
 
     static func key(_ text: String) -> String { String(text.folded.filter { $0.isLetter || $0.isNumber }) }
 

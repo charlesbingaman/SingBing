@@ -29,6 +29,7 @@ struct Clockwork {
         var scene: Float = 0
         /// Eight parts of the sound, low to high, 0 to 1.
         var bands = SIMD8<Float>(repeating: 0)
+        var ball = Ball()
         var ground = SIMD3<Float>(), field1 = SIMD3<Float>(), field2 = SIMD3<Float>(), accent = SIMD3<Float>()
     }
 
@@ -40,6 +41,7 @@ struct Clockwork {
     /// The sound as it arrives, smoothed once. The picture follows this, so it neither starts nor stops with a jerk.
     private var heard = SIMD8<Float>(repeating: 0)
     private var isJumping = false
+    private var tumble = Tumble()
     private var turn = 0.0
     private var from: [Oklab] = [], to: [Oklab] = [], fade = 1.0
     private var target: (scheme: Scheme, black: Bool)?
@@ -52,7 +54,8 @@ struct Clockwork {
     ///   - time: the place in the song, in seconds.
     ///   - elapsed: seconds since the last picture.
     ///   - levels: what is heard, if the player says so.
-    mutating func step(_ input: LivingInput, time: Double, elapsed: Double, levels: [Float]?, isStill: Bool) {
+    ///   - size: of the picture in points, if it shows the ball.
+    mutating func step(_ input: LivingInput, time: Double, elapsed: Double, levels: [Float]?, isStill: Bool, size: SIMD2<Double>? = [1728, 1117]) {
         let elapsed = min(0.1, max(0, elapsed)), before = frame
         let moves = input.isPlaying && !isStill
         let chosen = Float(min(1, max(0, input.strength))), strength = chosen / 0.55, analysis = input.analysis
@@ -108,6 +111,16 @@ struct Clockwork {
         for band in 0..<8 {
             heard[band] = Self.near(heard[band], wantedBands[band], elapsed, wantedBands[band] > heard[band] ? 0.06 : 0.35)
             frame.bands[band] = Self.near(frame.bands[band], heard[band], elapsed, 0.07)
+        }
+
+        if let size {
+            if moves, input.speed > 0 {
+                let energy = Double(chosen), own = Self.haste(0.15 + 0.55 * energy)
+                let beats = input.drivers.contains(.beat) ? analysis?.beats ?? [] : []
+                tumble.move(to: time, .init(energy: energy, pace: min(2, Self.haste(input.speed) / own), trust: Double(analysis?.beatTrust ?? 0),
+                                            loudness: Double(frame.loudness), seed: (beats.first ?? 0).truncatingRemainder(dividingBy: 1) + tempo / 1000, size: size)) { Place.place($0, beats) }
+            }
+            frame.ball = tumble.shown
         }
 
         let section = moves && input.drivers.contains(.sections) ? song?.section : nil
@@ -252,7 +265,7 @@ private struct Place {
     func activity(_ instrument: SongAnalysis.Instrument) -> Float { analysis.activity[instrument]?.value(at: time) ?? 0 }
 
     /// The index of the last mark with the part of the way to the next. Nil outside the marks.
-    private static func place(_ time: Double, _ marks: [Double]) -> Double? {
+    static func place(_ time: Double, _ marks: [Double]) -> Double? {
         guard let index = last(marks.count, { marks[$0] <= time }), index + 1 < marks.count, marks[index + 1] > marks[index] else { return nil }
         return Double(index) + (time - marks[index]) / (marks[index + 1] - marks[index])
     }

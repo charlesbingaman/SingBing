@@ -39,19 +39,27 @@ import Shared
     /// can be an ending.
     private var hasPlayed = false
     private var clock = SongClock()
+    /// Waits to see whether Apple's player was only late.
+    private var doubt: Task<Void, Never>?
+    private let patience: Duration
 
     /// - Parameter track: the song behind a sound, for its title, artist, album and length.
-    public init(engine: any CatalogEngine, track: @escaping (Sound) -> Track?) {
+    public init(engine: any CatalogEngine, patience: Duration = .milliseconds(600), track: @escaping (Sound) -> Track?) {
         (events, report) = AsyncStream.makeStream()
+        self.patience = patience
         (self.engine, self.track) = (engine, track)
         engine.onChange = { [weak self] in self?.changed() }
     }
 
-    isolated deinit { report.finish() }
+    isolated deinit {
+        doubt?.cancel()
+        report.finish()
+    }
 
     public func start(_ sound: Sound, at seconds: Double, playing: Bool) async {
         turn += 1
         let mine = turn
+        forgetDoubt()
         engine.stop()
         (current, next, wantsToPlay, hasPlayed) = (nil, nil, playing, false)
         do {
@@ -85,6 +93,7 @@ import Shared
 
     public func play() async {
         guard let current else { return }
+        forgetDoubt()
         (wantsToPlay, hasPlayed) = (true, false)
         let mine = turn
         do { try await engine.play() } catch {
@@ -95,6 +104,7 @@ import Shared
     }
 
     public func pause() async {
+        forgetDoubt()
         wantsToPlay = false
         engine.pause()
         tellClock()
@@ -110,6 +120,7 @@ import Shared
 
     public func stop() async {
         turn += 1
+        forgetDoubt()
         (current, next, wantsToPlay, hasPlayed) = (nil, nil, false, false)
         engine.stop()
     }
@@ -123,19 +134,63 @@ import Shared
     private func changed() {
         guard let current else { return }
         if let after = next, engine.heard == after.name {
+            let place = clock.seconds(), isWhole = isNearEnd(current.song, place)
+            forgetDoubt()
             (self.current, next) = (after, nil)
-            report.yield(.movedOn(from: current.sound.item, to: after.sound.item))
-        } else if wantsToPlay, hasPlayed, !engine.isPlaying, engine.heard == nil || isNearEnd(current.song) {
+            report.yield(isWhole ? .movedOn(from: current.sound.item, to: after.sound.item)
+                                 : .skipped(current.sound.item, at: place, to: after.sound.item))
+        } else if isOdd {
+            let place = clock.seconds()
             // At the end it stops by itself, and may say so as a pause at the start of the song.
-            (self.current, next, wantsToPlay, hasPlayed) = (nil, nil, false, false)
-            report.yield(.ended(current.sound.item))
+            if wantsToPlay, next == nil, isNearEnd(current.song, place) { return finish(.ended(current.sound.item)) }
+            guard doubt == nil else { return }
+            doubt = Task { [weak self, patience] in
+                do { try await Task.sleep(for: patience) } catch { return }
+                self?.decide(place)
+            }
             return
         }
+        forgetDoubt()
         if wantsToPlay, engine.isPlaying { hasPlayed = true }
         tellClock()
     }
 
-    private func isNearEnd(_ song: CatalogSong) -> Bool { song.seconds > 0 && clock.seconds() >= song.seconds - 2 }
+    /// Apple's player does something else than it was told. It may only be late.
+    private var isOdd: Bool { wantsToPlay ? hasPlayed && !engine.isPlaying : engine.isPlaying }
+
+    /// It still does, so somebody else wanted it: a media key, Control Center or headphones.
+    /// - Parameter place: where the song was when it began.
+    private func decide(_ place: Double) {
+        doubt = nil
+        guard let current else { return }
+        guard isOdd else { return changed() }
+        if !wantsToPlay {
+            (wantsToPlay, hasPlayed) = (true, true)
+        } else if isNearEnd(current.song, place) {
+            return finish(.ended(current.sound.item))
+        } else if engine.heard == nil || engine.seconds < 1 && place > 3 {
+            // Skipped with nothing after it: it ends up as it does at the end of a song.
+            return finish(.skipped(current.sound.item, at: place, to: nil))
+        } else { wantsToPlay = false }
+        report.yield(.turned(current.sound.item, isPlaying: wantsToPlay))
+        tellClock()
+    }
+
+    private func finish(_ event: PlayerEvent) {
+        forgetDoubt()
+        (current, next, wantsToPlay, hasPlayed) = (nil, nil, false, false)
+        // Or it would stay in Control Center, paused, beside the song that follows.
+        engine.stop()
+        report.yield(event)
+    }
+
+    private func forgetDoubt() {
+        doubt?.cancel()
+        doubt = nil
+    }
+
+    /// Without a length nobody can tell, and it counts as heard.
+    private func isNearEnd(_ song: CatalogSong, _ place: Double) -> Bool { song.seconds <= 0 || place >= song.seconds - 2 }
 
     private func tellClock() {
         guard let current else { return }

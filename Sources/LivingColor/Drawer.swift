@@ -76,10 +76,12 @@ final class Drawer: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
             }
             if mustAsk { ask() }
         }
-        clockwork.step(scene.input, time: scene.input.position(now), elapsed: last.map { now - $0 } ?? 1 / 60, levels: levels, isStill: scene.isStill)
+        let drawable = update.drawable, texture = drawable.texture, hdr = texture.pixelFormat == Painter.bright
+        let size = SIMD2(Double(texture.width), Double(texture.height)) / Double(scene.scale)
+        clockwork.step(scene.input, time: scene.input.position(now), elapsed: last.map { now - $0 } ?? 1 / 60, levels: levels, isStill: scene.isStill,
+                       size: scene.subject == .strings ? size : nil)
         last = now
         count.withLock { $0 += 1 }
-        let drawable = update.drawable, texture = drawable.texture, hdr = texture.pixelFormat == Painter.bright
         let possible = hdr ? max(1, scene.possible) : 1
         // Up gently, down at once, so that nothing clips.
         headroom = min(possible, headroom + (possible - headroom) * 0.03)

@@ -52,7 +52,13 @@ import Shared
     @ObservationIgnored private let storage: Storage?
 
     /// The item that the sound side has, and which player has it.
-    @ObservationIgnored private var loaded: (item: Int, isProtected: Bool)?
+    @ObservationIgnored private var loaded: (item: Int, isProtected: Bool)? {
+        didSet { if isWithApple != (loaded?.isProtected == true) { isWithApple.toggle() } }
+    }
+    /// Apple's player has the song. It tells the Mac itself what is playing, and media keys go to it.
+    public private(set) var isWithApple = false
+    /// Orders on their way to the sound side.
+    @ObservationIgnored private var ordersWaiting = 0
     @ObservationIgnored private var orders: AsyncStream<@MainActor @Sendable () async -> Void>.Continuation?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var sleeper: Task<Void, Never>?
@@ -300,7 +306,11 @@ import Shared
 
     private func send(_ order: @escaping @MainActor @Sendable (any SongPlayer) async -> Void) {
         guard let player = loaded?.isProtected == true ? protected : files else { return }
-        orders?.yield { await order(player) }
+        ordersWaiting += 1
+        orders?.yield { [weak self] in
+            await order(player)
+            self?.ordersWaiting -= 1
+        }
     }
 
     private func sendGain() {
@@ -387,14 +397,17 @@ import Shared
         case .movedOn(let old, let new):
             guard let item = queue.current, item.id == old, loaded?.item == old else { return }
             left(item, at: item.seconds, isWhole: true)
-            let step = queue.finish()
-            if case .play(let next) = step, next.id == new {
-                loaded?.item = new
-                clock = SongClock(item: new, isRunning: isPlaying)
-                begun = 0
-                scrubbing = nil
-                lineUp()
-            } else { follow(step) }
+            arrive(queue.finish(), at: new)
+        case .skipped(let old, let seconds, let new):
+            guard let item = queue.current, item.id == old, loaded?.item == old else { return }
+            left(item, at: seconds, isWhole: false)
+            if new == nil { loaded = nil }
+            arrive(queue.next(), at: new)
+        case .turned(let id, let plays):
+            // An order that is on its way is newer.
+            guard loaded?.item == id, queue.current?.id == id, ordersWaiting == 0, plays != isPlaying else { return }
+            isPlaying = plays
+            clock = SongClock(item: id, seconds: clock.seconds(), isRunning: plays)
             save()
         case .ended(let old):
             guard let item = queue.current, item.id == old, loaded?.item == old else { return }
@@ -412,6 +425,21 @@ import Shared
                 handle(.ended(item.id))
             }
         }
+    }
+
+    /// The sound side went on by itself, to `new`. Nil if it only stopped.
+    private func arrive(_ step: PlayQueue.Step, at new: Int?) {
+        if case .play(let next) = step, next.id == new {
+            loaded?.item = next.id
+            clock = SongClock(item: next.id, isRunning: isPlaying)
+            begun = 0
+            scrubbing = nil
+            lineUp()
+        } else if case .play(let next) = step, !isPlaying {
+            scrubbing = nil
+            wait(next, at: 0)
+        } else { follow(step) }
+        save()
     }
 
     private func follow(_ step: PlayQueue.Step) {

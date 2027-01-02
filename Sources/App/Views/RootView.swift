@@ -67,14 +67,15 @@ struct RootView: View {
                 }
                 .padding(DS.Space.l)
                 .transition(.opacity)
+            } else {
+                // Only here: a double click that is waited for on the whole page makes every button on it answer late.
+                Color.clear.contentShape(Rectangle()).onTapGesture(count: 2) { app.perform(.fullScreenVisualizer) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(PieceShape(inner: app.isFullScreen ? nil : edge))
         // At the bottom, where it covers neither the way back nor a page's title.
         .overlay(alignment: .bottom) { NoticeView().padding(.bottom, DS.Space.l) }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { if app.visualizerIsFull { app.perform(.fullScreenVisualizer) } }
     }
 
     private var needsFolder: Bool {

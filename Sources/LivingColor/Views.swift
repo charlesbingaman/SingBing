@@ -24,7 +24,7 @@ public struct Visualizer: View {
         (self.input, self.style, self.isBehindText, self.isMiniature, self.levels) = (input, style, isBehindText, isMiniature, levels)
     }
     public var body: some View {
-        let subject: Painter.Subject = switch style { case .halftone: .halftone; case .ribbons: .ribbons; case .contour: .contour }
+        let subject: Painter.Subject = switch style { case .halftone: .halftone; case .ribbons: .ribbons; case .contour: .contour; case .strings: .strings }
         Picture(input: input, subject: subject, isBehindText: isBehindText, isMiniature: isMiniature, levels: levels)
     }
 }

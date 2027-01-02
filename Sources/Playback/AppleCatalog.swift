@@ -43,6 +43,19 @@ import Shared
 
     public func find(_ track: Shared.Track) async throws -> CatalogSong? {
         try await allow()
+        return try await match(track)
+    }
+
+    /// Where the cover of the song's album is, in Apple's catalog. Never makes macOS ask for permission: nil without
+    /// it, as when the album isn't there. A cover of another album that has the song doesn't count. For many albums,
+    /// ask for one after the other: Apple stops answering when it is asked too fast.
+    public func artwork(for track: Shared.Track, size: Int) async -> URL? {
+        guard Self.mayAsk, MusicAuthorization.currentStatus == .authorized, let found = try? await match(track),
+              CatalogMatch.isSameAlbum(found, track) else { return nil }
+        return songs[found.id]?.artwork?.url(width: size, height: size)
+    }
+
+    private func match(_ track: Shared.Track) async throws -> CatalogSong? {
         let key = track.id.description
         // Corrected song info asks again.
         if let known = matches[key], CatalogMatch.score(known, track) != nil {
@@ -55,7 +68,13 @@ import Shared
         }
         var request = MusicCatalogSearchRequest(term: CatalogMatch.term(track), types: [Song.self])
         request.limit = 25
-        let found = try await request.response().songs.filter { $0.playParameters != nil }
+        let answer: MusicCatalogSearchResponse
+        do { answer = try await request.response() } catch is DecodingError {
+            // Asked too often in a short time, Apple sends an empty answer. That says nothing about the song.
+            try await Task.sleep(for: .seconds(1))
+            answer = try await request.response()
+        }
+        let found = answer.songs.filter { $0.playParameters != nil }
         let offers = found.map {
             CatalogSong(id: $0.id.rawValue, title: $0.title, artist: $0.artistName, album: $0.albumTitle ?? "", seconds: $0.duration ?? 0)
         }
@@ -109,10 +128,12 @@ import Shared
         (isLoaded, current, next, watches) = (false, nil, nil, [])
     }
 
+    /// Without this text macOS would end the app instead of asking.
+    private static var mayAsk: Bool { Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") != nil }
+
     private func allow() async throws {
         guard !isAllowed else { return }
-        // Without this text macOS would end the app instead of asking.
-        guard Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") != nil else { throw CatalogFault.notAllowed }
+        guard Self.mayAsk else { throw CatalogFault.notAllowed }
         guard await MusicAuthorization.request() == .authorized else { throw CatalogFault.notAllowed }
         guard try await MusicSubscription.current.canPlayCatalogContent else { throw CatalogFault.noSubscription }
         isAllowed = true

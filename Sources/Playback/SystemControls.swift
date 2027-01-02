@@ -34,13 +34,16 @@ import Shared
         var isPlaying: Bool
         var shuffle: ShuffleMode
         var repeats: RepeatMode
+        /// Apple's player tells the Mac itself. A second entry would only compete with it for the media keys.
+        var isWithApple: Bool
         @MainActor init(_ player: Player) {
             (track, clock, isPlaying) = (player.current, player.clock, player.isPlaying)
             (shuffle, repeats) = (player.queue.shuffle, player.queue.repeatMode)
+            isWithApple = player.isWithApple
         }
 
         func info(at time: Double = CACurrentMediaTime()) -> [String: Any] {
-            guard let track else { return [:] }
+            guard let track, !isWithApple else { return [:] }
             var info: [String: Any] = [
                 // The system takes only a number here.
                 MPMediaItemPropertyPersistentID: NSNumber(value: UInt64(track.id.description.filter(\.isHexDigit).prefix(16), radix: 16) ?? 0),
@@ -64,16 +67,16 @@ import Shared
         var info = now.info()
         if let id = now.track?.cover, artwork?.id == id { info[MPMediaItemPropertyArtwork] = artwork?.image }
         center.nowPlayingInfo = info.isEmpty ? nil : info
-        center.playbackState = now.track == nil ? .stopped : now.isPlaying ? .playing : .paused
+        center.playbackState = info.isEmpty ? .stopped : now.isPlaying ? .playing : .paused
 
         let commands = MPRemoteCommandCenter.shared()
         commands.changeShuffleModeCommand.currentShuffleType = switch now.shuffle { case .off: .off; case .albums: .collections; case .songs, .spaced: .items }
         commands.changeRepeatModeCommand.currentRepeatType = switch now.repeats { case .off: .off; case .all: .all; case .one: .one }
 
         // The title doesn't wait for the picture.
-        guard let id = now.track?.cover, artwork?.id != id, let image = await cover(id) else { return }
+        guard !now.isWithApple, let id = now.track?.cover, artwork?.id != id, let image = await cover(id) else { return }
         artwork = (id, image)
-        guard player.current?.cover == id, var info = center.nowPlayingInfo else { return }
+        guard player.current?.cover == id, !player.isWithApple, var info = center.nowPlayingInfo else { return }
         info[MPMediaItemPropertyArtwork] = artwork?.image
         center.nowPlayingInfo = info
     }

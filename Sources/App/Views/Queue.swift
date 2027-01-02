@@ -200,7 +200,7 @@ private struct QueueRow: View {
         .onHover { isHovered = $0 }
         // Beside the list's own handling, which selects and drags. With Command or Shift a click only selects.
         .simultaneousGesture(TapGesture().onEnded {
-            guard NSEvent.modifierFlags.isDisjoint(with: [.command, .shift, .control]) else { return }
+            guard (NSApp.currentEvent?.modifierFlags ?? []).isDisjoint(with: [.command, .shift, .control]) else { return }
             isDown = true
             clicks += 1
             play()

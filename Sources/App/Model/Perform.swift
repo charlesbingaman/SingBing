@@ -22,7 +22,7 @@ extension AppModel {
         on(c1)
         let c2: AppCommand = switch choices.layout { case .reading: .layoutReading; case .stage: .layoutStage; case .party: .layoutParty }
         on(c2)
-        let c3: AppCommand = switch choices.visualizer { case nil: .visualizerOff; case .halftone: .visualizerHalftone; case .ribbons: .visualizerRibbons; case .contour: .visualizerContour }
+        let c3: AppCommand = switch choices.visualizer { case nil: .visualizerOff; case .halftone: .visualizerHalftone; case .ribbons: .visualizerRibbons; case .contour: .visualizerContour; case .strings: .visualizerStrings }
         on(c3)
         if let preset = choices.preset {
             let c4: AppCommand = switch preset { case .calm: .presetCalm; case .standard: .presetStandard; case .vivid: .presetVivid; case .still: .presetStill }
@@ -78,6 +78,7 @@ extension AppModel {
         case .visualizerHalftone: settings.choices.visualizer = .halftone
         case .visualizerRibbons: settings.choices.visualizer = .ribbons
         case .visualizerContour: settings.choices.visualizer = .contour
+        case .visualizerStrings: settings.choices.visualizer = .strings
         case .fullScreenVisualizer:
             if settings.choices.visualizer == nil { settings.choices.visualizer = .halftone }
             withAnimation(DS.Motion.move) { visualizerIsFull.toggle() }

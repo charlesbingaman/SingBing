@@ -42,7 +42,7 @@ import Testing
     let player: CatalogPlayer
 
     init() {
-        player = CatalogPlayer(engine: apple) { sound in
+        player = CatalogPlayer(engine: apple, patience: .milliseconds(30)) { sound in
             var track = Track(path: sound.url.path, title: sound.url.lastPathComponent)
             track.artist = "The Inventions"
             return track
@@ -64,6 +64,7 @@ import Testing
         await player.start(sound(1, "One"), at: 5, playing: true)
         await player.lineUp(sound(2, "Two"))
         #expect(apple.told == ["load One at 5", "play", "then Two"])
+        apple.change(heard: "One", seconds: 99, isPlaying: true)
         apple.change(heard: "Two", seconds: 0, isPlaying: true)
         apple.change(heard: "Two", seconds: 99, isPlaying: true)
         apple.change(heard: "Two", seconds: 0, isPlaying: false)
@@ -75,7 +76,7 @@ import Testing
         // It was told to play, but still says that nothing is heard.
         await player.play()
         apple.change(heard: nil, seconds: 0, isPlaying: false)
-        apple.change(heard: "One", seconds: 1, isPlaying: true)
+        apple.change(heard: "One", seconds: 99, isPlaying: true)
         apple.change(heard: nil, seconds: 0, isPlaying: false)
         #expect(await events(1) == [.ended(1)])
         #expect(apple.told == ["load One at 0", "play"])
@@ -89,6 +90,46 @@ import Testing
         apple.missing = ["Lost"]
         await player.start(sound(3, "Lost"), at: 0, playing: true)
         #expect(await events(1) == [.failed(3, CatalogFault.notFound.words)])
+    }
+
+    /// A media key goes straight to Apple's player, and SingBing hears of it.
+    @Test func aPauseFromOutsideIsTold() async {
+        await player.start(sound(1, "One"), at: 20, playing: true)
+        apple.change(heard: "One", seconds: 21, isPlaying: false)
+        #expect(await events(1) == [.turned(1, isPlaying: false)])
+        apple.change(heard: "One", seconds: 21, isPlaying: true)
+        #expect(await events(1) == [.turned(1, isPlaying: true)])
+    }
+
+    @Test func aShortStumbleIsNotTold() async {
+        await player.start(sound(1, "One"), at: 20, playing: true)
+        apple.change(heard: "One", seconds: 21, isPlaying: false)
+        apple.change(heard: "One", seconds: 21, isPlaying: true)
+        // Late: it was told to pause, but still says that it plays.
+        await player.pause()
+        apple.change(heard: "One", seconds: 22, isPlaying: true)
+        apple.change(heard: "One", seconds: 22, isPlaying: false)
+        try? await Task.sleep(for: .milliseconds(90))
+        apple.fault = CatalogFault.notFound
+        await player.start(sound(2, "Two"), at: 0, playing: true)
+        #expect(await events(1) == [.failed(2, CatalogFault.notFound.words)])
+    }
+
+    @Test func aSkipFromOutsideIsNotHeardWhole() async {
+        await player.start(sound(1, "One"), at: 20, playing: true)
+        await player.lineUp(sound(2, "Two"))
+        apple.change(heard: "Two", seconds: 0, isPlaying: true)
+        apple.change(heard: "Two", seconds: 40, isPlaying: true)
+        // Nothing comes after it, so it stands at the start as it does at the end.
+        apple.change(heard: "Two", seconds: 0, isPlaying: false)
+        let all = await events(2)
+        guard case .skipped(1, let first, 2) = all[0], case .skipped(2, let second, nil) = all[1] else { Issue.record("\(all)"); return }
+        #expect(abs(first - 20) < 1 && abs(second - 40) < 1)
+    }
+
+    /// As in tests, demos and on GitHub's Macs. Above all it must not ask.
+    @Test func noCoverWithoutPermission() async {
+        #expect(await AppleCatalog(storage: nil).artwork(for: Track(path: "a", title: "One"), size: 600) == nil)
     }
 
     @Test func reasonsAreTold() async {

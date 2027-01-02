@@ -82,8 +82,8 @@ public enum Manual {
             "Four presets set how strong and how lively this is. The Appearance panel has every part of it on its own.",
         ], commands: [.toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing]),
         Topic(id: "visualizer", title: "Visualizers", paragraphs: [
-            "Halftone draws the music as dots, Ribbons as flowing bands and Contour as the lines of a map. Each can fill the whole screen. Visualizers use more battery than a still page.",
-        ], commands: [.visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerOff, .fullScreenVisualizer]),
+            "Halftone draws the music as dots, Ribbons as flowing bands, Contour as the lines of a map and Strings as upright strings that a ball sets swinging. Each can fill the whole screen. Visualizers use more battery than a still page.",
+        ], commands: [.visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .visualizerOff, .fullScreenVisualizer]),
         Topic(id: "strip", title: "Where the controls are", paragraphs: [
             "The control strip can sit on any edge of the window. At the left or right it stands upright.",
             "In full screen the space between the parts is black, or frosted glass in the colors of the music. In a window it is frosted glass that lets through what is behind SingBing. You can change both in the Appearance panel.",

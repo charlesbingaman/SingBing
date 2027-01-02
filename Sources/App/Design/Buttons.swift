@@ -209,6 +209,8 @@ struct PillButton: View {
 /// Play, Shuffle and the like on a page. The first one is lit.
 struct ActionButton: View {
     let title: String
+    /// For where there is little room.
+    var short: String?
     var symbol: String?
     var isMain = false
     /// Lit while what it starts is going on, such as Shuffle.
@@ -223,13 +225,13 @@ struct ActionButton: View {
     var body: some View {
         Button { action(); if done != nil { isDone = true; clicks += 1 } } label: {
             ZStack {
-                words(title, symbol).opacity(isDone ? 0 : 1)
+                words(short ?? title, symbol).opacity(isDone ? 0 : 1)
                 // Always there, so that the button keeps its width.
                 if let done { words(done, "checkmark").opacity(isDone ? 1 : 0).accessibilityHidden(!isDone) }
             }
             .font(DS.Font.strong).lineLimit(1).fixedSize()
             .foregroundStyle(isMain || isOn || isDone ? scheme.accentColor : DS.Ink.primary)
-            .padding(.horizontal, 20).frame(minHeight: DS.Size.touch)
+            .padding(.horizontal, short == nil ? 20 : 14).frame(minHeight: DS.Size.touch)
             .overlay(Capsule(style: .circular).strokeBorder(isMain ? scheme.accentColor : .clear, lineWidth: 3))
         }
         .buttonStyle(PressStyle(kind: isMain ? .ring : .tonal, shape: AnyShape(Capsule(style: .circular))))

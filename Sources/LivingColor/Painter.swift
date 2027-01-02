@@ -3,9 +3,10 @@ import QuartzCore
 import simd
 import Synchronization
 
-/// Draws one picture into one texture, in one pass. Ribbons has a very small one before it. Shared by all views, so the shaders are compiled once.
+/// Draws one picture into one texture, in one pass. Ribbons has a very small one before it, and Strings draws only its
+/// lines and its ball. Shared by all views, so the shaders are compiled once.
 final class Painter: Sendable {
-    enum Subject: String, CaseIterable, Sendable { case field, halftone, ribbons, contour }
+    enum Subject: String, CaseIterable, Sendable { case field, halftone, ribbons, contour, strings }
 
     /// How the picture will be shown.
     struct Canvas {
@@ -47,13 +48,26 @@ final class Painter: Sendable {
         (self.device, self.queue) = (device, queue)
         let library = try await device.makeLibrary(source: Shaders.source, options: nil)
         var pipelines: [String: any MTLRenderPipelineState] = [:]
-        for subject in Subject.allCases {
+        for subject in Subject.allCases where subject != .strings {
             for format in [Self.plain, Self.bright] {
                 let plan = MTLRenderPipelineDescriptor()
                 plan.vertexFunction = library.makeFunction(name: "cover")
                 plan.fragmentFunction = library.makeFunction(name: subject.rawValue)
                 plan.colorAttachments[0].pixelFormat = format
                 pipelines[Self.key(subject, format)] = try await device.makeRenderPipelineState(descriptor: plan)
+            }
+        }
+        // Drawn over the ground, each with its own smooth edge.
+        for (vertex, fragment) in [("strand", "strand_ink"), ("ball_corner", "ball_ink")] {
+            for format in [Self.plain, Self.bright] {
+                let plan = MTLRenderPipelineDescriptor()
+                plan.vertexFunction = library.makeFunction(name: vertex)
+                plan.fragmentFunction = library.makeFunction(name: fragment)
+                let target = plan.colorAttachments[0]!
+                (target.pixelFormat, target.isBlendingEnabled) = (format, true)
+                (target.sourceRGBBlendFactor, target.destinationRGBBlendFactor) = (.sourceAlpha, .oneMinusSourceAlpha)
+                (target.sourceAlphaBlendFactor, target.destinationAlphaBlendFactor) = (.zero, .one)
+                pipelines["\(vertex) \(format.rawValue)"] = try await device.makeRenderPipelineState(descriptor: plan)
             }
         }
         self.pipelines = pipelines
@@ -68,7 +82,7 @@ final class Painter: Sendable {
 
     @discardableResult
     func draw(_ subject: Subject, _ frame: Clockwork.Frame, on canvas: Canvas, into texture: any MTLTexture, presenting drawable: (any CAMetalDrawable)? = nil) -> (any MTLCommandBuffer)? {
-        guard let pipeline = pipelines[Self.key(subject, texture.pixelFormat)], let buffer = queue.makeCommandBuffer() else { return nil }
+        guard let buffer = queue.makeCommandBuffer() else { return nil }
         let isAlone = subject != .field && !canvas.isBehindText
         let highest = isAlone ? min(Self.brightest, max(1, canvas.headroom)) : 1
         let limit = isAlone ? highest : subject == .field ? Self.fieldLimit : Self.textLimit
@@ -98,17 +112,41 @@ final class Painter: Sendable {
         }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
-        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].loadAction = subject == .strings ? .clear : .dontCare
+        let ground = SIMD3<Double>(canvas.isLinear ? frame.ground.linear : frame.ground)
+        pass.colorAttachments[0].clearColor = .init(red: ground.x, green: ground.y, blue: ground.z, alpha: 1)
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        encoder.setRenderPipelineState(pipeline)
-        for (place, curve) in made.enumerated() { encoder.setFragmentTexture(curve, index: place) }
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        if subject == .strings {
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            drawStrings(frame.ball, canvas, texture.pixelFormat, encoder)
+        } else if let pipeline = pipelines[Self.key(subject, texture.pixelFormat)] {
+            encoder.setRenderPipelineState(pipeline)
+            for (place, curve) in made.enumerated() { encoder.setFragmentTexture(curve, index: place) }
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
         encoder.endEncoding()
         if let drawable { buffer.present(drawable) }
         buffer.commit()
         return buffer
+    }
+
+    private func drawStrings(_ ball: Ball, _ canvas: Canvas, _ format: MTLPixelFormat, _ encoder: any MTLRenderCommandEncoder) {
+        guard let strand = pipelines["strand \(format.rawValue)"], let round = pipelines["ball_corner \(format.rawValue)"] else { return }
+        let axes = simd_float3x3(simd_quatf(vector: SIMD4<Float>(ball.turn.vector))), place = SIMD2<Float>(ball.place) * canvas.size.x
+        let strings: [SIMD4<Float>] = (0..<ball.count).map { SIMD4(ball.offset[$0], ball.height[$0], ball.reach[$0], ball.light[$0]) }
+        let radius = Float(ball.radius * (1 + 0.18 * ball.pulse)) * canvas.size.x
+        let hours = Float(ball.hours.truncatingRemainder(dividingBy: 4 * .pi))
+        let form: [SIMD4<Float>] = [SIMD4(place.x, place.y, radius, Float(ball.flash)), SIMD4(axes.columns.0, hours), SIMD4(axes.columns.1, 0), SIMD4(axes.columns.2, Float(ball.count))]
+        let size = MemoryLayout<SIMD4<Float>>.stride
+        encoder.setVertexBytes(strings, length: strings.count * size, index: 1)
+        encoder.setVertexBytes(form, length: form.count * size, index: 2)
+        encoder.setFragmentBytes(form, length: form.count * size, index: 2)
+        encoder.setRenderPipelineState(strand)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 256, instanceCount: ball.count)
+        encoder.setRenderPipelineState(round)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     private func curves(_ width: Int) -> [any MTLTexture] {

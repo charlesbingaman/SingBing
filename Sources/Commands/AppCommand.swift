@@ -13,7 +13,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case commandSearch, undoQueue, redoQueue, clearUpNext
     case showLibrary, showPlaylists, showNowPlaying, toggleQueue, toggleAppearance
     case layoutReading, layoutStage, layoutParty
-    case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, fullScreenVisualizer, fullScreen
+    case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, visualizerStrings, fullScreenVisualizer, fullScreen
     case presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
     case stripBottom, stripTop, stripLeft, stripRight
     case playPause, next, previous, back10, forward10, playAlbumAgain
@@ -69,6 +69,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .visualizerHalftone: Info("Halftone Visualizer", .view, .init("1", [.command, .control]), "dots viz effects animation", "Draws the music as a field of dots that grow and shrink.")
         case .visualizerRibbons: Info("Ribbons Visualizer", .view, .init("2", [.command, .control]), "waves bands viz effects animation", "Draws the music as flowing ribbons.")
         case .visualizerContour: Info("Contour Visualizer", .view, .init("3", [.command, .control]), "lines map viz effects animation", "Draws the music as drifting contour lines, like a map.")
+        case .visualizerStrings: Info("Strings Visualizer", .view, .init("4", [.command, .control]), "ball lines viz effects animation", "Draws the music as upright strings that a tumbling ball sets swinging.")
         case .fullScreenVisualizer: Info("Full-Screen Visualizer", .view, .init("f", [.command, .shift]), "fullscreen whole big viz effects animation", "Fills the whole screen with the visualizer, or ends that.")
         case .fullScreen: Info("Enter Full Screen", .view, .init("f", [.command, .control]), "fullscreen whole big window maximize", "Gives SingBing the whole screen, or goes back to the window.")
         case .presetCalm: Info("Calm Colors", .view, nil, "preset quiet slow soft relaxed appearance motion", "Sets the colors to soft tones and slow movement.")

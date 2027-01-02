@@ -113,7 +113,7 @@ extension AppCommand {
         case .toggleQueue: "list.bullet"
         case .toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintbrush.pointed.fill"
         case .layoutReading, .layoutStage, .layoutParty: "rectangle.3.group"
-        case .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour: "waveform"
+        case .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings: "waveform"
         case .fullScreenVisualizer, .fullScreen: "arrow.up.left.and.arrow.down.right"
         case .stripBottom: "rectangle.bottomthird.inset.filled"
         case .stripTop: "rectangle.topthird.inset.filled"

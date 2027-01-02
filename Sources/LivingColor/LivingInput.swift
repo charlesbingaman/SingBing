@@ -55,4 +55,4 @@ public struct LivingInput: Sendable {
     }()
 }
 
-public enum VisualizerStyle: String, Codable, CaseIterable, Sendable { case halftone, ribbons, contour }
+public enum VisualizerStyle: String, Codable, CaseIterable, Sendable { case halftone, ribbons, contour, strings }

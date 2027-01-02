@@ -287,5 +287,70 @@ enum Shaders {
         color = mix(color, ink, line);
         return finish(color, in.position.xy, u);
     }
+
+    // ---- Strings: only the strings and the ball are drawn. Every other pixel stays off.
+
+    struct Strand { float4 position [[position]]; float away; float light; float across; float half_; };
+
+    // string: offset, height, reach, light. Everything in parts of the width.
+    static float2 along(float4 string, float rest, float v, float tall, float hair, float t, float n) {
+        float y = v * tall, d = (y - string.y) / string.z, ends = sin(M_PI_F * v);
+        return float2(rest + ends * (string.x * exp(-0.5 * d * d) + hair * sin(v * 5 + t * 0.5 + n)), y);
+    }
+
+    vertex Strand strand(uint id [[vertex_id]], uint number [[instance_id]], constant Uniforms &u [[buffer(0)]], constant float4 *strings [[buffer(1)]], constant float4 *ball [[buffer(2)]]) {
+        uint i = number;
+        float4 string = strings[i];
+        float rest = (i + 0.5) / ball[3].w, tall = u.screen.y / u.screen.x, point = u.screen.z / u.screen.x, v = float(id / 2) / 127;
+        float2 here = along(string, rest, v, tall, 1.2 * point, ball[1].w, i), next = along(string, rest, v + 0.002, tall, 1.2 * point, ball[1].w, i);
+        float2 way = normalize(next - here), side = float2(way.y, -way.x);
+        float half_ = (0.6 + 0.7 * string.w) * u.screen.z, wide = half_ + 1 + 3 * u.screen.z * step(0.3, string.w), turn = id & 1 ? 1 : -1;
+        float2 at = here + side * turn * wide / u.screen.x;
+        return { float4(at.x * 2 - 1, 1 - at.y / tall * 2, 0, 1), turn * wide, string.w, rest, half_ };
+    }
+
+    fragment float4 strand_ink(Strand in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
+        float away = abs(in.away), e = saturate(in.light), cover = smoothstep(in.half_ + 0.6, in.half_ - 0.6, away);
+        // A ringing string has a little light beside it, never more than three points.
+        float glow = 0.13 * smoothstep(0.3, 0.8, e) * exp(-max(0.0, away - in.half_) / u.screen.z) * smoothstep(in.half_ + 3 * u.screen.z, in.half_, away);
+        float3 ink = mix(bright(mix(u.field2.rgb, u.field1.rgb, in.across)), u.accent.rgb, smoothstep(0.05, 0.7, e));
+        ink *= (0.17 + 0.88 * e) * (0.55 + 0.82 * u.voices.w);
+        if (u.more.z > 1.5) {
+            // Just touched: a thin white core, far brighter than white where the screen can show it.
+            float hot = saturate((e - 0.5) * 1.8) * smoothstep(0.5 * u.screen.z + 0.6, 0.5 * u.screen.z - 0.6, away);
+            ink = mix(ink, float3(u.sound.w), hot);
+        }
+        return float4(finish(ink, in.position.xy, u).rgb, saturate(cover + glow));
+    }
+
+    struct Round { float4 position [[position]]; float2 at; };
+
+    vertex Round ball_corner(uint id [[vertex_id]], constant Uniforms &u [[buffer(0)]], constant float4 *ball [[buffer(2)]]) {
+        float2 corner = float2(id & 1 ? 1 : -1, id & 2 ? 1 : -1) * (ball[0].z + 3 * u.screen.z);
+        float2 at = (ball[0].xy + corner) / u.screen.xy;
+        return { float4(at.x * 2 - 1, 1 - at.y * 2, 0, 1), corner };
+    }
+
+    // ball: 0 is place and radius in pixels and the beat, 1 to 3 the directions of its own axes.
+    fragment float4 ball_ink(Round in [[stage_in]], constant Uniforms &u [[buffer(0)]], constant float4 *ball [[buffer(2)]]) {
+        float r = ball[0].z, far = length(in.at), cover = smoothstep(r + 0.7, r - 0.7, far);
+        float2 p = in.at / max(r, max(far, 1.0));
+        float z = sqrt(max(0.0, 1 - dot(p, p)));
+        float3 normal = float3(p, z);
+        // Three dark bands run all the way round it.
+        float high = dot(normal, ball[2].xyz), soft = max(1e-4, length(ball[2].xy - ball[2].z * p / max(z, 0.12)) / r) * 0.8;
+        float gap = max(0.11 - abs(high), 0.075 - abs(abs(high) - 0.6)), band = smoothstep(-soft, soft, gap);
+        float lit = max(0.0, dot(normal, normalize(float3(-0.45, -0.55, 0.7)))), shade = pow(0.28 + 0.74 * lit, 2.2);
+        float shine = pow(max(0.0, dot(normal, normalize(float3(-0.38, -0.47, 0.8)))), 48.0);
+        bool alone = u.more.z > 1.5;
+        float flash = alone ? ball[0].w : 0;
+        float3 body = mix(u.accent.rgb * (0.75 + 0.45 * u.voices.w), float3(u.sound.w), flash * flash);
+        float3 color = mix(body, u.accent.rgb * 0.02, band) * shade;
+        color += (alone ? u.sound.w : 0.3) * shine * 0.7 * (1 - band);
+        // A black rim of two points parts it from the strings behind.
+        float rim = smoothstep(r + 2 * u.screen.z + 0.7, r + 2 * u.screen.z - 0.7, far);
+        float3 shown = finish(color, in.position.xy, u).rgb, ground = u.voices.z > 0.5 ? u.ground.rgb : encode(u.ground.rgb);
+        return float4(mix(ground, shown, cover), rim);
+    }
     """
 }

@@ -90,7 +90,12 @@ func windows() -> [String] { (value(root, "AXWindows") as? [AXUIElement] ?? []).
 
 // MARK: Mouse and keys
 
-func mouse(_ type: CGEventType, _ point: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap) }
+func mouse(_ type: CGEventType, _ point: CGPoint) {
+    let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+    // Otherwise a Command from the last shortcut is still on it.
+    event?.flags = []
+    event?.post(tap: .cghidEventTap)
+}
 func click(_ point: CGPoint) { mouse(.mouseMoved, point); wait(0.1); mouse(.leftMouseDown, point); wait(0.06); mouse(.leftMouseUp, point); wait(0.5) }
 func click(_ text: String, role: String? = nil, whole: Bool = true) {
     guard let element = appears(text, role: role, whole: whole) else { return check("There is a \"\(text)\" to click", false) }
@@ -120,7 +125,7 @@ func type(_ text: String) {
 }
 let (space, enter, escape, left, right, down, up): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (49, 36, 53, 123, 124, 125, 126)
 setbuf(stdout, nil) // So that a run that is stopped still says what it saw.
-let digits: [CGKeyCode] = [29, 18, 19, 20]
+let digits: [CGKeyCode] = [29, 18, 19, 20, 21]
 func load(_ name: String) { print("LOAD", name, run("/bin/ps", ["-o", "%cpu=,rss=", "-p", "\(app.processIdentifier)"]).trimmingCharacters(in: .whitespacesAndNewlines)) }
 
 // MARK: Does every control answer the pointer and the finger?
@@ -146,6 +151,7 @@ func changed(_ a: Shot?, _ b: Shot?) -> Double {
 }
 /// Goes over every button that can be seen and compares how it looks at rest, under the pointer and pressed. It
 /// lets go elsewhere, so nothing is set off. Of many alike, such as songs in a list, it takes two.
+var audited: Set<String> = []
 func audit(_ page: String) {
     guard let window = (value(root, "AXWindows") as? [AXUIElement])?.first(where: { frame($0).width > 700 }) else { return check("\(page): there is a window", false) }
     let area = frame(window), away = CGPoint(x: area.midX, y: area.minY + 4)
@@ -157,7 +163,8 @@ func audit(_ page: String) {
         guard box.width > 8, box.height > 8, area.contains(CGPoint(x: box.midX, y: box.midY)), !all.contains(where: { $0.box == box }) else { return false }
         let kind = "\(role) \(Int(box.height)) \(Int(box.width / 40)) \(name.contains(", "))"
         alike[kind, default: 0] += 1
-        if alike[kind]! <= 2 { all.append((name, box)) }
+        // What was on an earlier page already, such as the controls, isn't looked at again.
+        if alike[kind]! <= 2, audited.insert("\(name) \(box)").inserted { all.append((name, box)) }
         return false
     }
     var silent = 0
@@ -169,9 +176,14 @@ func audit(_ page: String) {
         let over = shot(box)
         mouse(.leftMouseDown, middle); wait(0.2)
         let down = shot(box)
+        // It lets go just outside, near enough that the control strip stays at its edge.
+        let out = CGPoint(x: middle.x, y: middle.y > area.maxY - 200 || middle.y < area.minY + 60 ? one.box.minY - 14 : one.box.maxY + 14)
         // Progress and volume act while they are held, so they are let go in place.
-        for step in 1...4 where one.name != "Progress" && one.name != "Volume" { mouse(.leftMouseDragged, CGPoint(x: middle.x + (away.x - middle.x) * Double(step) / 4, y: middle.y + (away.y - middle.y) * Double(step) / 4)); wait(0.02) }
-        mouse(.leftMouseUp, one.name == "Progress" || one.name == "Volume" ? middle : away); wait(0.25)
+        for step in 1...4 where one.name != "Progress" && one.name != "Volume" { mouse(.leftMouseDragged, CGPoint(x: middle.x, y: middle.y + (out.y - middle.y) * Double(step) / 4)); wait(0.02) }
+        mouse(.leftMouseUp, one.name == "Progress" || one.name == "Volume" ? middle : out); wait(0.25)
+        if frame(window).origin != area.origin { var place = area.origin; AXUIElementSetAttributeValue(window, "AXPosition" as CFString, AXValueCreate(.cgPoint, &place)!); wait(0.3) }
+        // What can be dragged flies back first, and until then nothing answers.
+        if one.name.contains(", ") { wait(1.5) }
         let noise = changed(rest, still), hover = changed(rest, over), press = changed(over, down)
         let works = hover > max(3, noise * 2) && press > max(3, noise * 2)
         if !works { silent += 1; _ = shot(box, "silent \(page) \(n)") }
@@ -235,7 +247,7 @@ if let roller = find("Volume") {
 }
 
 key(digits[2], [.maskCommand, .maskAlternate])
-for (n, name) in [(1, "halftone"), (2, "ribbons"), (3, "contour")] { key(digits[n], [.maskCommand, .maskControl]); picture("stage " + name, after: 2); picture("stage " + name + " later", after: 1); load(name) }
+for (n, name) in [(1, "halftone"), (2, "ribbons"), (3, "contour"), (4, "strings")] { key(digits[n], [.maskCommand, .maskControl]); picture("stage " + name, after: 2); picture("stage " + name + " later", after: 1); load(name) }
 key(digits[3], [.maskCommand, .maskAlternate]); picture("party", after: 1.5)
 key(digits[1], [.maskCommand, .maskAlternate]); key(digits[0], [.maskCommand, .maskControl])
 key(digits[1], .maskCommand)
@@ -382,7 +394,7 @@ press("F again", 3) { has("Add to favorites") }
 press("Option+Command+2", digits[2], [cmd, option]) { isMarked("Stage Layout") }
 press("Option+Command+3", digits[3], [cmd, option]) { isMarked("Party Layout") }
 press("Option+Command+1", digits[1], [cmd, option]) { isMarked("Reading Layout") }
-for (n, name) in [(1, "Halftone Visualizer"), (2, "Ribbons Visualizer"), (3, "Contour Visualizer"), (0, "Visualizer Off")] { press("Control+Command+\(n)", digits[n], [cmd, control]) { isMarked(name) } }
+for (n, name) in [(1, "Halftone Visualizer"), (2, "Ribbons Visualizer"), (3, "Contour Visualizer"), (4, "Strings Visualizer"), (0, "Visualizer Off")] { press("Control+Command+\(n)", digits[n], [cmd, control]) { isMarked(name) } }
 press("Shift+Command+F", 3, [cmd, shift]) { find("Appearance") == nil }
 press("Shift+Command+F again", 3, [cmd, shift]) { find("Appearance") != nil }
 key(digits[0], [cmd, control])
@@ -401,7 +413,7 @@ if let window = main.map(frame) {
 press("Option+Command+A", 0, [cmd, option]) { has("Chosen for this cover") }
 picture("appearance")
 audit("Appearance")
-for style in ["Halftone", "Ribbons", "Contour"] { click(style); picture("visualizer \(style)", after: 1.5) }
+for style in ["Halftone", "Ribbons", "Contour", "Strings"] { click(style); picture("visualizer \(style)", after: 1.5) }
 click("Vivid"); picture("vivid", after: 1.5)
 click("Reset"); picture("reset")
 check("Reset can be undone", has("Appearance reset"))

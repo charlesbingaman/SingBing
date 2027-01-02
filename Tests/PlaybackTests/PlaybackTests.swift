@@ -316,4 +316,46 @@ struct PretendSource: AudioSource {
         #expect(info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double == 7)
         #expect(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 1)
     }
+
+    /// Apple's player announces itself, so SingBing says nothing beside it.
+    @Test func controlCenterIsLeftToApplesPlayer() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 3)
+        await settle()
+        #expect(player.isWithApple && SystemControls.Shown(player).info().isEmpty)
+        player.play(songs, from: source, startingAt: 0)
+        #expect(!player.isWithApple && !SystemControls.Shown(player).info().isEmpty)
+    }
+
+    @Test func aPauseFromOutsideShows() async {
+        let player = player()
+        player.play(songs, from: source, startingAt: 3)
+        await settle()
+        protected.forgetAll()
+        let id = player.queue.current!.id
+        protected.report.yield(.turned(id, isPlaying: false))
+        await settle()
+        #expect(!player.isPlaying && !player.clock.isRunning)
+        protected.report.yield(.turned(id, isPlaying: true))
+        await settle()
+        #expect(player.isPlaying && player.clock.isRunning)
+        // It was told, so it needs no order.
+        #expect(protected.told.isEmpty)
+    }
+
+    @Test func aSkipFromOutsideCountsAsSkipped() async {
+        let player = player()
+        var heard: [Player.Heard] = []
+        player.onHeard = { heard.append($0) }
+        player.play([songs[3], songs[3], songs[0]], from: source, startingAt: 0)
+        await settle()
+        protected.forgetAll()
+        protected.report.yield(.skipped(player.queue.current!.id, at: 12, to: player.queue.rest[0].id))
+        await settle()
+        #expect(player.isPlaying && player.queue.rest.count == 1 && !protected.told.contains { $0.hasPrefix("start") })
+        protected.report.yield(.skipped(player.queue.current!.id, at: 7, to: nil))
+        await settle()
+        #expect(player.current?.title == "A1" && files.told.contains("start A1 at 0"))
+        #expect(heard.map(\.seconds) == [12, 7] && !heard.contains { $0.isWhole })
+    }
 }

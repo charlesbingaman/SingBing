@@ -177,7 +177,7 @@ private struct PlaylistRow: View {
         .onHover { isHovered = $0 }
         // With Command or Shift a click only selects.
         .simultaneousGesture(TapGesture().onEnded {
-            guard track.access != .unsupported, NSEvent.modifierFlags.isDisjoint(with: [.command, .shift, .control]) else { return }
+            guard track.access != .unsupported, (NSApp.currentEvent?.modifierFlags ?? []).isDisjoint(with: [.command, .shift, .control]) else { return }
             isDown = true
             clicks += 1
             play()

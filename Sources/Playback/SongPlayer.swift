@@ -38,6 +38,10 @@ public enum PlayerEvent: Sendable, Equatable {
     /// It ended and nothing was lined up.
     case ended(Int)
     case failed(Int, String)
+    /// Somebody outside SingBing paused it or let it go on, such as a media key that reached Apple's player.
+    case turned(Int, isPlaying: Bool)
+    /// Somebody outside skipped the rest of it, at that place. `to` is the lined-up song if it plays already.
+    case skipped(Int, at: Double, to: Int?)
     case clock(SongClock)
 }
 
