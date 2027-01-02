@@ -181,6 +181,24 @@ import Testing
         #expect(try JSONDecoder().decode(Choices.self, from: JSONEncoder().encode(choices)).services == choices.services)
     }
 
+    @Test func theSongCanSetTheIntensity() throws {
+        var choices = Choices(), before = choices
+        #expect(!choices.songSetsEnergy)
+        choices.use(.still)
+        choices.songSetsEnergy = true
+        #expect(!choices.standsStill && choices.hasOwnLook && choices.drivers == .all)
+        #expect(try JSONDecoder().decode(Choices.self, from: JSONEncoder().encode(choices)).songSetsEnergy)
+        before = choices
+        choices.hold(0.35)
+        #expect(!choices.songSetsEnergy && choices.energy == 0.35 && choices.lookChange(from: before)?.name == "Calm Colors")
+        before.songSetsEnergy = false
+        var auto = before
+        auto.songSetsEnergy = true
+        #expect(auto.lookChange(from: before)?.name == "Automatic Intensity" && before.lookChange(from: auto)?.name == "Intensity")
+        choices.takeLook(of: Choices())
+        #expect(!choices.hasOwnLook)
+    }
+
     @Test func energyChoosesWhatMoves() {
         var choices = Choices()
         #expect(choices.preset == .standard && choices.drivers == .all && !choices.hasOwnLook)

@@ -50,6 +50,43 @@ extension DragTests {
         #expect(!app.queueIsFolded && app.menuWidth == PanelSize.appearance)
     }
 
+    /// The song sets the strength until a hand does, and nothing jumps when Auto goes off.
+    @Test func theSongSetsTheIntensity() async throws {
+        let app = try await AppTests.app()
+        let album = try #require(try await app.library.albums(sort: .artist).first { $0.trackCount > 5 })
+        let (songs, source) = try #require(await app.songs(in: .album(album.id)))
+        app.play(songs, from: source, at: 0)
+        app.player.pause()
+        let before = app.settings.choices
+        defer { app.settings.choices = before }
+        app.settings.choices.hold(0.9)
+        app.perform(.intensityAuto)
+        #expect(app.settings.choices.songSetsEnergy && app.commandContext.isActive(.intensityAuto) && !app.commandContext.isActive(.presetVivid))
+        #expect((0.2...0.9).contains(app.intensity))
+        let live = app.intensity
+        app.perform(.intensityAuto)
+        #expect(!app.settings.choices.songSetsEnergy && abs(app.settings.choices.energy - live) < 0.01)
+        app.perform(.intensityAuto); app.perform(.presetCalm)
+        #expect(!app.settings.choices.songSetsEnergy && app.intensity == Preset.calm.energy)
+        guard let folder = ProcessInfo.processInfo.environment["SINGBING_PICTURES"] else { return }
+        app.panel = .appearance
+        app.settings.choices.edge = .left
+        defer { app.panel = nil }
+        for isAuto in [false, true] {
+            app.settings.choices.songSetsEnergy = isAuto
+            for (window, width) in [(1080.0, PanelSize.appearanceNarrowest), (2000, PanelSize.appearance)] {
+                app.windowSize = CGSize(width: window, height: 1000)
+                let view = NSHostingView(rootView: AppearancePanel().environment(app).environment(\.scheme, app.now.scheme).frame(width: width, height: 760).background(DS.Ink.stripTop).preferredColorScheme(.dark))
+                view.frame = CGRect(x: 0, y: 0, width: width, height: 760)
+                let end = Date(timeIntervalSinceNow: 2)
+                while Date() < end { view.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+                guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "auto-\(isAuto)-\(Int(width)).png"))
+            }
+        }
+    }
+
     /// All of it at once, as if the window were high enough, in its three widths.
     @Test func inAllWidths() async throws {
         let app = try await AppTests.app()

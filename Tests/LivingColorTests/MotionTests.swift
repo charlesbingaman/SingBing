@@ -296,10 +296,14 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
     @Test func nothingFlickersOrFlashes() async throws {
         let painter = try await Painter(), texture = try canvas(painter, 480, 312)
         let (columns, rows) = (12, 8)
-        for subject in Painter.Subject.allCases {
+        // By hand at its strongest, and on Auto while a fast song goes from a quiet part into a loud one.
+        for (subject, isAuto) in Painter.Subject.allCases.flatMap({ [($0, false), ($0, true)] }) {
             // The sound and the analysis are of the same song.
-            var clock = Clockwork(), now = input(song(tempo: 170))
+            var analysis = song(tempo: 170)
+            if isAuto { analysis.loudness = .init(step: 1, values: (0..<200).map { $0 < 16 ? 0.4 : 1 }) }
+            var clock = Clockwork(), now = input(analysis)
             (now.strength, now.speed) = (1, 0.7)
+            if isAuto { now.auto = .init(SongIntensity(genre: "Electronic", analysis: analysis)) }
             now.scheme = Composer.scheme(cover: nil, genre: "Electronic", tempo: 170, name: "hard", pairing: nil)
             var tiles: [[Float]] = [], before: [Float] = [], moved = 0.0
             for frame in 0..<480 {
@@ -335,7 +339,7 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
                 for first in turns { most = max(most, turns.count { $0 >= first && $0 < first + 30 } / 2) }
             }
             let calm = moved / Double(tiles.count)
-            print("MOTION \(subject): light moved \(String(format: "%.3f", calm)) a second, most flashes in a second \(most)")
+            print("MOTION \(subject)\(isAuto ? " auto" : ""): light moved \(String(format: "%.3f", calm)) a second, most flashes in a second \(most)")
             #expect(most <= 3, "\(subject)")
         }
     }
@@ -345,7 +349,8 @@ func input(_ analysis: SongAnalysis? = song(), playing: Bool = true) -> LivingIn
         let painter = try await Painter(), texture = try canvas(painter, 1736, 1133)
         var share: [Painter.Subject: [Double]] = [:]
         for (index, (name, image, _)) in ComposerTests.covers.enumerated() {
-            for strength in [0.55, 0.9] {
+            // On Auto a song may choose any level, not only the named ones.
+            for strength in [0.55, 0.9, [0.45, 0.5, 0.65, 0.72, 0.8][index % 5]] {
                 var clock = Clockwork(), now = input()
                 (now.strength, now.scheme) = (strength, Composer.scheme(cover: image, genre: "Rock", tempo: 120, name: name, pairing: nil))
                 // A tinted background is for the plain one only.

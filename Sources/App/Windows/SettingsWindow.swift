@@ -257,7 +257,8 @@ private struct AppearancePane: View {
             if let album = app.now.track?.albumID.value {
                 ChoiceRow(title: "Colors for this album", options: pairings, selected: Binding { choices.albumPairings[album] } set: { choices.albumPairings[album] = $0 }, setsFirstApart: true)
             }
-            SliderRow(title: "Intensity", value: $choices.energy, range: 0...1, stops: Preset.allCases.map(\.energy), hasEnds: false) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
+            SwitchRow(title: "Automatic intensity", detail: "Each song sets how strong its colors are.", isOn: Binding { choices.songSetsEnergy } set: { _ in app.toggleAutoIntensity() })
+            SliderRow(title: "Intensity", value: Binding { choices.songSetsEnergy ? app.intensity : choices.energy } set: { choices.hold($0) }, range: 0...1, stops: Preset.allCases.map(\.energy), hasEnds: false, isLoose: choices.songSetsEnergy) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
         }
         WindowCard(title: "Layout") {
             ChoiceRow(title: "Now Playing", options: CardLayout.allCases.map { ($0, $0.title) }, selected: $choices.layout)

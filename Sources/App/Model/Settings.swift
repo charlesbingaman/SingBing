@@ -26,6 +26,8 @@ struct Choices: Codable, Equatable {
     // Appearance
     /// How much the colors move and follow the music, 0 to 1. The presets are four places on it.
     var energy = 0.55
+    /// Each song decides instead, and `energy` keeps what the person had before.
+    var songSetsEnergy = false
     /// Nil lets SingBing choose by the kind of cover.
     var pairing: Pairing?
     /// Chosen for one album, by its id.
@@ -87,7 +89,7 @@ struct Choices: Codable, Equatable {
         func take<V: Decodable>(_ key: CodingKeys, _ path: WritableKeyPath<Choices, V>) {
             if let value = try? c.decode(V.self, forKey: key) { self[keyPath: path] = value }
         }
-        take(.energy, \.energy); take(.pairing, \.pairing); take(.albumPairings, \.albumPairings); take(.tintedGround, \.tintedGround)
+        take(.energy, \.energy); take(.songSetsEnergy, \.songSetsEnergy); take(.pairing, \.pairing); take(.albumPairings, \.albumPairings); take(.tintedGround, \.tintedGround)
         take(.handSet, \.handSet); take(.handOn, \.handOn); take(.showsMore, \.showsMore); take(.visualizer, \.visualizer)
         take(.highlights, \.highlights); take(.glass, \.glass)
         take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
@@ -105,14 +107,19 @@ struct Choices: Codable, Equatable {
         gapWidth = min(max(gapWidth, 8), 24); tileWidth = min(max(tileWidth, 110), 280)
     }
 
-    mutating func use(_ new: Preset) { energy = new.energy }
+    mutating func use(_ new: Preset) { hold(new.energy) }
+    /// Chosen by hand, so Auto ends.
+    mutating func hold(_ new: Double) { (energy, songSetsEnergy) = (new, false) }
+    /// Nothing moves. Auto never does that.
+    var standsStill: Bool { !songSetsEnergy && energy < 0.005 }
     /// Nil between the named places.
     var preset: Preset? { Preset.allCases.first { abs($0.energy - energy) < 0.005 } }
 
     var strength: Double { energy }
     var speed: Double { energy < 0.005 ? 0 : 0.15 + 0.55 * energy }
     /// What moves the colors: what the energy brings along, and what was switched by hand.
-    var drivers: LivingInput.Drivers {
+    var drivers: LivingInput.Drivers { drivers(at: songSetsEnergy ? Preset.vivid.energy : energy) }
+    func drivers(at energy: Double) -> LivingInput.Drivers {
         let fitting: LivingInput.Drivers = energy < 0.005 ? [] : energy < 0.45 ? [.tempo, .sections, .songType] : .all
         return fitting.subtracting(handSet).union(handOn.intersection(handSet))
     }
@@ -123,7 +130,7 @@ struct Choices: Codable, Equatable {
 
     /// Everything in the Appearance panel, in a window and in full screen. Colors chosen for single albums and the folded part are not in it.
     mutating func takeLook(of other: Choices) {
-        (energy, handSet, handOn, pairing, tintedGround) = (other.energy, other.handSet, other.handOn, other.pairing, other.tintedGround)
+        (energy, songSetsEnergy, handSet, handOn, pairing, tintedGround) = (other.energy, other.songSetsEnergy, other.handSet, other.handOn, other.pairing, other.tintedGround)
         (visualizer, highlights, glass) = (other.visualizer, other.highlights, other.glass)
         (pageOrder, layout, edge, fullScreenEdge) = (other.pageOrder, other.layout, other.edge, other.fullScreenEdge)
         (fullScreenGap, windowGap, gapWidth) = (other.fullScreenGap, other.windowGap, other.gapWidth)
@@ -140,6 +147,8 @@ struct Choices: Codable, Equatable {
         func see<V: Equatable>(_ path: KeyPath<Choices, V>, _ name: (V) -> String) {
             if self[keyPath: path] != old[keyPath: path], !names.contains(name(self[keyPath: path])) { names.append(name(self[keyPath: path])) }
         }
+        // A hand on the slider also ends Auto, which is one change and not two.
+        if songSetsEnergy || energy == old.energy { see(\.songSetsEnergy) { $0 ? "Automatic Intensity" : "Intensity" } }
         see(\.energy) { _ in preset.map { $0.title + " Colors" } ?? "Intensity" }
         see(\.gapWidth) { _ in "Gap Width" }
         slides = !names.isEmpty

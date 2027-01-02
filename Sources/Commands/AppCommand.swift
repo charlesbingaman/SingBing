@@ -14,7 +14,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case showLibrary, showPlaylists, showNowPlaying, goBack, goForward, toggleQueue, toggleAppearance, karaoke, insideTheSong, equalizer, equalizerMono
     case layoutReading, layoutStage, layoutParty
     case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, visualizerStrings, fullScreenVisualizer, fullScreen
-    case presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
+    case intensityAuto, presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
     case stripBottom, stripTop, stripLeft, stripRight
     case playPause, next, previous, back10, forward10, playAlbumAgain
     case volumeUp, volumeDown, mute
@@ -81,6 +81,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .fullScreen: Info("Enter Full Screen", .view, .init("f", [.command, .control]), "fullscreen whole big window maximize", "Gives SingBing the whole screen, or goes back to the window.")
         case .presetCalm: Info("Calm Colors", .view, nil, "preset quiet slow soft relaxed appearance motion", "Sets the colors to soft tones and slow movement.")
         case .presetStandard: Info("Standard Colors", .view, nil, "preset default normal reset appearance motion", "Sets the colors and their movement back to the normal mix.")
+        case .intensityAuto: Info("Automatic Intensity", .view, nil, "auto intensity song decides strength motion appearance", "Lets each song set how strong its colors and visualizer are.")
         case .presetVivid: Info("Vivid Colors", .view, nil, "preset bright strong bold lively appearance motion", "Sets the colors to strong tones that follow the music closely.")
         case .presetStill: Info("Still Colors", .view, nil, "preset static frozen none reduce appearance motion", "Keeps the album's colors and stops their movement.")
         case .anotherPairing: Info("Another Color Pairing", .view, .init("p", [.command, .option]), "palette scheme album change new different shuffle theme", "Tries another set of colors for the playing album and remembers it.")
@@ -129,7 +130,7 @@ extension AppCommand {
              .showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .toggleQueue, .toggleAppearance, .karaoke, .insideTheSong, .equalizer, .equalizerMono,
              .layoutReading, .layoutStage, .layoutParty,
              .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .fullScreenVisualizer, .fullScreen,
-             .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing, .stripBottom, .stripTop, .stripLeft, .stripRight,
+             .intensityAuto, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing, .stripBottom, .stripTop, .stripLeft, .stripRight,
              .addToPlaylist, .goToAlbum, .goToArtist, .allShortcuts: true
         case .settings, .trackpadClicks, .chooseFolder, .rescan, .undoQueue, .redoQueue, .clearUpNext,
              .playPause, .next, .previous, .back10, .forward10, .playAlbumAgain, .volumeUp, .volumeDown, .mute,

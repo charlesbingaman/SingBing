@@ -873,9 +873,30 @@ import UniformTypeIdentifiers
         input.strength = choices.strength
         input.speed = reduceMotion ? 0 : choices.speed
         input.drivers = reduceMotion ? [] : choices.drivers
+        if choices.songSetsEnergy {
+            // For small pictures with a made-up song, and while nothing plays.
+            let level = now.intensity?.level ?? Preset.standard.energy
+            (input.strength, input.speed, input.drivers) = (level, reduceMotion ? 0 : 0.15 + 0.55 * level, reduceMotion ? [] : choices.drivers(at: level))
+            // Without motion it stays calm, and steady for the whole song.
+            if reduceMotion { input.strength = min(level, Preset.calm.energy) }
+            else { input.auto = now.intensity.map { .init($0, calm: choices.drivers(at: 0.35), full: choices.drivers(at: 0.9)) } }
+        }
         input.hdr = choices.highlights
         input.blackGround = !choices.tintedGround
         return input
+    }
+
+    /// What Intensity stands at now: the slider's value, or the level the song has chosen at this place.
+    /// Ask again while the song plays, about four times a second is enough.
+    var intensity: Double {
+        guard settings.choices.songSetsEnergy else { return settings.choices.energy }
+        guard let song = now.intensity else { return Preset.standard.energy }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return min(song.level, Preset.calm.energy) }
+        return song.value(at: player.clock.seconds(at: CACurrentMediaTime()))
+    }
+    /// Turned off, the strength stays where the song had it, so that nothing jumps.
+    func toggleAutoIntensity() {
+        if settings.choices.songSetsEnergy { settings.choices.hold(intensity) } else { settings.choices.songSetsEnergy = true }
     }
 
     var edge: Edge { isFullScreen ? settings.choices.fullScreenEdge : settings.choices.edge }

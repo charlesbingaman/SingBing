@@ -138,7 +138,7 @@ extension AppCommand {
         case .goBack: "chevron.left"
         case .goForward: "chevron.right"
         case .toggleQueue: "list.bullet"
-        case .toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintbrush.pointed.fill"
+        case .toggleAppearance, .intensityAuto, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintbrush.pointed.fill"
         case .equalizer, .equalizerMono: "slider.vertical.3"
         case .karaoke: "music.microphone"
         case .insideTheSong: "circle.grid.cross"

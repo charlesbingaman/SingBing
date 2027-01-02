@@ -17,6 +17,8 @@ struct GlideSlider: View {
     /// Places that click, and whether its ends do.
     let stops: [Double]
     let hasEnds: Bool
+    /// Something else moves it: the thumb is hollow until a hand takes it.
+    let isLoose: Bool
     @Environment(\.scheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var isStill
@@ -29,8 +31,8 @@ struct GlideSlider: View {
     /// How near to a stop is on it, in points.
     private static let reach = 3.0
 
-    init(title: String, value: Binding<Double>, in range: ClosedRange<Double>, stops: [Double] = [], hasEnds: Bool = true, snap: ((Double) -> Double)? = nil) {
-        (self.title, _value, self.range, self.stops, self.hasEnds, self.snap) = (title, value, range, stops, hasEnds, snap)
+    init(title: String, value: Binding<Double>, in range: ClosedRange<Double>, stops: [Double] = [], hasEnds: Bool = true, isLoose: Bool = false, snap: ((Double) -> Double)? = nil) {
+        (self.title, _value, self.range, self.stops, self.hasEnds, self.isLoose, self.snap) = (title, value, range, stops, hasEnds, isLoose, snap)
     }
 
     var body: some View {
@@ -39,8 +41,11 @@ struct GlideSlider: View {
             let way = max(space.size.width - Self.inset * 2, 1), x = Self.inset + way * part
             ZStack(alignment: .leading) {
                 Capsule(style: .circular).fill(DS.Ink.fill).frame(height: DS.Size.track)
-                Capsule(style: .circular).fill(scheme.accentColor).frame(width: x, height: DS.Size.track)
-                Circle().fill(.white).frame(width: knob, height: knob).shadow(color: .black.opacity(0.4), radius: 3, y: 2).nudged(by: nudges)
+                Capsule(style: .circular).fill(scheme.accentColor.opacity(isLoose ? 0.38 : 1)).frame(width: x, height: DS.Size.track)
+                ZStack {
+                    Circle().fill(.white).shadow(color: .black.opacity(0.4), radius: 3, y: 2).opacity(isLoose ? 0 : 1)
+                    Circle().strokeBorder(scheme.accentColor, lineWidth: 3).opacity(isLoose ? 1 : 0)
+                }.frame(width: knob, height: knob).nudged(by: nudges)
                     .overlay { if isFocused, Keyboard.shared.isUsed { Circle().stroke(.white, lineWidth: 2).padding(-3) } }
                     .offset(x: x - knob / 2)
             }
@@ -48,7 +53,11 @@ struct GlideSlider: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 // On the thumb it is taken where it is. Beside it, the thumb comes to the pointer.
                 let off = grip ?? (abs(drag.startLocation.x - x) <= DS.Size.knobHeld / 2 ? drag.startLocation.x - x : 0)
-                if grip == nil { grip = off; feel.begin(notches(way), at: value) }
+                if grip == nil {
+                    grip = off; feel.begin(notches(way), at: value)
+                    // Taken without moving it is in the hand, too.
+                    if isLoose { value = value }
+                }
                 set((drag.location.x - off - Self.inset) / way)
                 if feel.move(to: value, title) { nudges += 1 }
             }.onEnded { _ in
@@ -77,6 +86,6 @@ struct GlideSlider: View {
     private func notches(_ way: Double) -> Notches { .slider(range, stops: stops, reach: Self.reach / way * (range.upperBound - range.lowerBound), hasEnds: hasEnds) }
     private func set(_ part: Double) {
         let new = range.lowerBound + min(max(part, 0), 1) * (range.upperBound - range.lowerBound)
-        if new != value { value = new }
+        if new != value || isLoose { value = new }
     }
 }

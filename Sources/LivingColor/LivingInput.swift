@@ -27,6 +27,17 @@ public struct LivingInput: Sendable {
     /// 0 to 1. The design's default is 0.45. At 0 the shapes stand still.
     public var speed = 0.45
     public var drivers = Drivers.all
+    /// Intensity on Auto: the song decides, and the picture takes its strength, speed and drivers from here instead
+    /// of from `strength`, `speed` and `drivers`. Only a speed of 0 still means that nothing moves. Nil for the slider.
+    public var auto: Auto?
+    public struct Auto: Sendable {
+        public var song: SongIntensity
+        /// What may move the picture where the song is under `SongIntensity.beatStarts`, and from there on.
+        public var calm: Drivers, full: Drivers
+        public init(_ song: SongIntensity, calm: Drivers = [.tempo, .sections, .songType], full: Drivers = .all) {
+            (self.song, self.calm, self.full) = (song, calm, full)
+        }
+    }
     /// Peaks may be brighter than white where the screen can show it.
     public var hdr = true
     /// The plain background's ground is pure black. Otherwise it is the scheme's own dark tone. Visualizers always lie on pure black.
@@ -37,7 +48,8 @@ public struct LivingInput: Sendable {
     /// The same look with a made-up song, for a small live picture beside the settings. It moves when nothing plays too.
     public var preview: LivingInput {
         var copy = self
-        (copy.isPlaying, copy.analysis, copy.genre) = (true, Self.sample, "")
+        // The sample is another song, so the level chosen for the real one stays as it is.
+        (copy.isPlaying, copy.analysis, copy.genre, copy.auto) = (true, Self.sample, "", nil)
         copy.position = { $0.truncatingRemainder(dividingBy: 256) }
         return copy
     }

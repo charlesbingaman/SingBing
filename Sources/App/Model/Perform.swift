@@ -37,7 +37,7 @@ extension AppModel {
         on(c2)
         let c3: AppCommand = switch choices.visualizer { case nil: .visualizerOff; case .halftone: .visualizerHalftone; case .ribbons: .visualizerRibbons; case .contour: .visualizerContour; case .strings: .visualizerStrings }
         on(c3)
-        if let preset = choices.preset {
+        if choices.songSetsEnergy { on(.intensityAuto) } else if let preset = choices.preset {
             let c4: AppCommand = switch preset { case .calm: .presetCalm; case .standard: .presetStandard; case .vivid: .presetVivid; case .still: .presetStill }
             on(c4)
         }
@@ -117,6 +117,7 @@ extension AppModel {
         case .fullScreen: mainWindow?.toggleFullScreen(nil)
         case .presetCalm: settings.choices.use(.calm)
         case .presetStandard: settings.choices.use(.standard)
+        case .intensityAuto: toggleAutoIntensity()
         case .presetVivid: settings.choices.use(.vivid)
         case .presetStill: settings.choices.use(.still)
         case .anotherPairing: anotherPairing()

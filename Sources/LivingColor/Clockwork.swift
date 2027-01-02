@@ -47,6 +47,8 @@ struct Clockwork {
     /// Seconds since each part's last full hit, how much of the current one is shown, and if it has fallen since.
     private var since = SIMD8<Double>(repeating: 9), share = SIMD8<Float>(repeating: 1), isDown = SIMD8<Float>(repeating: 1)
     private var isJumping = false
+    /// The strength there is now. On Auto it glides to another song's, and nil is before the first picture.
+    private var held: Double?
     private var tumble = Tumble()
     private var turn = 0.0
     /// Moves the slow waves of songs that can't be heard. Runs faster the stronger the energy is.
@@ -63,8 +65,8 @@ struct Clockwork {
     ///   - elapsed: seconds since the last picture.
     ///   - levels: what is heard, if the player says so.
     ///   - size: of the picture in points, if it shows the ball.
-    mutating func step(_ input: LivingInput, time: Double, elapsed: Double, levels: [Float]?, isStill: Bool, size: SIMD2<Double>? = [1728, 1117]) {
-        let elapsed = min(0.1, max(0, elapsed)), before = frame
+    mutating func step(_ given: LivingInput, time: Double, elapsed: Double, levels: [Float]?, isStill: Bool, size: SIMD2<Double>? = [1728, 1117]) {
+        let elapsed = min(0.1, max(0, elapsed)), before = frame, input = decide(given, time, elapsed)
         let moves = input.isPlaying && !isStill
         let chosen = Float(min(1, max(0, input.strength))), strength = chosen / 0.55, analysis = input.analysis
         let song = analysis.flatMap { moves ? Place($0, at: time) : nil }
@@ -151,7 +153,21 @@ struct Clockwork {
             frame.scene += min(0.3 * Float(elapsed), max(-0.3 * Float(elapsed), way))
         }
         color(input, section: section, strength: Double(chosen), elapsed: elapsed, isStill: isStill)
-        isSettled = !moves && rate == 0 && fade >= 1 && Self.isClose(before, frame)
+        isSettled = !moves && (given.auto == nil || held == given.auto?.song.value(at: time)) && rate == 0 && fade >= 1 && Self.isClose(before, frame)
+    }
+
+    /// On Auto, what the song wants at this place. Within a song the level comes as a slow curve; another song's,
+    /// or another place's, is reached in about 1.2 seconds.
+    private mutating func decide(_ given: LivingInput, _ time: Double, _ elapsed: Double) -> LivingInput {
+        guard let auto = given.auto else { held = given.strength; return given }
+        let wanted = auto.song.value(at: time), now = held ?? wanted
+        let next = now + (wanted - now) * (1 - exp(-elapsed / 0.4))
+        held = abs(wanted - next) < 0.0005 ? wanted : next
+        var input = given
+        input.strength = held!
+        input.speed = given.speed > 0 ? 0.15 + 0.55 * input.strength : 0
+        input.drivers = given.speed > 0 ? input.strength < SongIntensity.beatStarts ? auto.calm : auto.full : given.drivers
+        return input
     }
 
     // MARK: Color

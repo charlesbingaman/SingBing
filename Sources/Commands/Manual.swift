@@ -80,7 +80,7 @@ public enum Manual {
         Topic(id: "color", title: "Living color", paragraphs: [
             "The colors begin with the album cover and add others that suit it. They move with the song's tempo, beat and mood. If you don't like the colors of an album, ask for another pairing, and SingBing remembers it.",
             "Four presets set how strong and how lively this is. The Appearance panel has every part of it on its own.",
-        ], commands: [.toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing]),
+        ], commands: [.toggleAppearance, .intensityAuto, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing]),
         Topic(id: "visualizer", title: "Visualizers", paragraphs: [
             "Halftone draws the music as dots, Ribbons as flowing bands, Contour as the lines of a map and Strings as upright strings that a ball sets swinging. Each can fill the whole screen. Visualizers use more battery than a still page.",
         ], commands: [.visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .visualizerOff, .fullScreenVisualizer]),

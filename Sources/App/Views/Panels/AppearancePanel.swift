@@ -1,5 +1,6 @@
 import Commands
 import LivingColor
+import Playback
 import Shared
 import SwiftUI
 
@@ -22,7 +23,7 @@ struct AppearancePanel: View {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
                     part("Visualizer") { visualizers }
                     part("Colors for this album") { colors }
-                    part("Intensity") { IntensitySlider(); if let energyNote { note(energyNote) } }
+                    IntensityPart(note: energyNote)
                     Rectangle().fill(DS.Ink.line).frame(height: 1)
                     MoreHead()
                     if app.settings.choices.showsMore { MoreParts().transition(.opacity) }
@@ -72,8 +73,14 @@ struct AppearancePanel: View {
         return nil
     }
     private var energyNote: String? {
-        guard !isStill, app.player.current != nil else { return nil }
-        if app.settings.choices.energy < 0.005 { return "The colors stand still." }
+        guard app.player.current != nil else { return nil }
+        if isStill { return app.settings.choices.songSetsEnergy ? "Reduce Motion keeps Auto at Calm or lower." : nil }
+        if app.settings.choices.standsStill { return "The colors stand still." }
+        if app.settings.choices.songSetsEnergy {
+            if !Heard.sound(app) || app.now.track?.isStream == true { return "Streamed songs can't be heard, so Auto holds a steady level." }
+            if app.now.isUnmeasurable { return "This song couldn't be read, so Auto uses its kind." }
+            if app.now.analysis == nil { return "Listening to this song…" }
+        }
         guard app.settings.choices.drivers.contains(.beat) else { return nil }
         if Heard.beat(app) { return nil }
         return app.settings.choices.visualizer == .strings ? "The ball has no beat to bounce to in this song, so it drifts." : "This song's sound can't be read, so the colors drift without a pulse."
@@ -202,20 +209,68 @@ private struct SwatchButton: View {
     }
 }
 
+/// How strong everything is: by hand, or as each song wants it.
+private struct IntensityPart: View {
+    let note: String?
+    @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    /// Where the song has it, asked for four times a second.
+    @State private var live: Double?
+    private struct Ask: Equatable { var isAuto: Bool, track: TrackID?, isMeasured: Bool, clock: SongClock }
+
+    var body: some View {
+        let isAuto = app.settings.choices.songSetsEnergy, level = isAuto ? live ?? app.intensity : app.settings.choices.energy
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            HStack(spacing: DS.Space.s) {
+                Text("Intensity").labelStyle().accessibilityAddTraits(.isHeader)
+                Spacer(minLength: DS.Space.s)
+                if isAuto, app.now.track != nil {
+                    ViewThatFits(in: .horizontal) { Text("This song").labelStyle().lineLimit(1).fixedSize(); Color.clear.frame(width: 0, height: 0) }.accessibilityHidden(true)
+                }
+                Text("\(Int((level * 100).rounded()))").font(DS.Font.number).foregroundStyle(DS.Ink.secondary).contentTransition(.numericText(value: level)).accessibilityHidden(true)
+                Button { withAnimation(DS.Motion.calm()) { app.toggleAutoIntensity() } } label: {
+                    Text("Auto").font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(isAuto ? scheme.accentColor : DS.Ink.secondary)
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background { Capsule(style: .circular).fill(isAuto ? scheme.accentColor.opacity(0.18) : .clear).overlay { Capsule(style: .circular).strokeBorder(isAuto ? scheme.accentColor : .white.opacity(0.2)) } }
+                }
+                .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)), reach: .reach(from: 30)))
+                .tip("Let each song set the intensity").accessibilityLabel("Automatic intensity").accessibilityValue(isAuto ? "On" : "Off").accessibilityAddTraits(isAuto ? .isSelected : [])
+            }.frame(height: 30)
+            IntensitySlider(level: level, isAuto: isAuto)
+            // It keeps its place when there is nothing to say, so the page below never moves.
+            Text(note ?? " ").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(2).fixedSize(horizontal: false, vertical: true).accessibilityHidden(note == nil)
+        }
+        .task(id: Ask(isAuto: isAuto, track: app.now.track?.id, isMeasured: app.now.analysis != nil, clock: app.player.clock)) {
+            guard isAuto else { live = nil; return }
+            // Nothing plays any more: it stays where the last song had it.
+            guard app.now.track != nil else { return }
+            // Another song, or just turned on: it glides there as the picture does.
+            withAnimation(isStill ? nil : .easeInOut(duration: live == nil ? 0.6 : 1.2)) { live = app.intensity }
+            guard app.player.clock.isRunning, !isStill, (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
+            while !Task.isCancelled {
+                let new = app.intensity
+                if abs(new - (live ?? 0)) > 0.001 { withAnimation(.linear(duration: 0.25)) { live = new } }
+                guard (try? await Task.sleep(for: .seconds(0.25))) != nil else { return }
+            }
+        }
+    }
+}
+
 /// From standing still to vivid, with four names under their places to jump to.
 private struct IntensitySlider: View {
+    let level: Double, isAuto: Bool
     @Environment(AppModel.self) private var app
     private static let points = 3.0
     @State private var width = 0.0
     var body: some View {
-        @Bindable var settings = app.settings
-        let energy = settings.choices.energy, run = max(width - 2 * GlideSlider.inset, 1)
+        let settings = app.settings, energy = level, run = max(width - 2 * GlideSlider.inset, 1)
         let near = Preset.allCases.min { abs($0.energy - energy) < abs($1.energy - energy) }
         VStack(spacing: 0) {
-            GlideSlider(title: "Intensity", value: $settings.choices.energy, in: 0...1, stops: Preset.allCases.map(\.energy), hasEnds: false) { value in
+            GlideSlider(title: "Intensity", value: Binding { level } set: { settings.choices.hold($0) }, in: 0...1, stops: Preset.allCases.map(\.energy), hasEnds: false, isLoose: isAuto) { value in
                 Preset.allCases.first { abs($0.energy - value) * run <= Self.points }?.energy ?? value
             }
-            .accessibilityValue(near?.title ?? "")
+            .accessibilityValue(isAuto ? "\(Int((level * 100).rounded())), set by this song" : near?.title ?? "")
             .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
             ZStack(alignment: .topLeading) {
                 ForEach(Preset.allCases, id: \.self) { one in
@@ -350,7 +405,7 @@ private struct MoreParts: View {
     /// The switch that was used last, which is explained below them.
     @State private var last: Driver?
 
-    private var moves: Bool { !isStill && app.player.current != nil && app.settings.choices.energy >= 0.005 }
+    private var moves: Bool { !isStill && app.player.current != nil && !app.settings.choices.standsStill }
     private func works(_ one: Driver) -> Bool {
         guard moves else { return false }
         return switch one {

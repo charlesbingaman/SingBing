@@ -9,8 +9,10 @@ import SongInfo
 
 /// Everything about the playing song beyond the song itself: words, credits, texts, analysis and its colors.
 @MainActor @Observable final class NowModel {
-    private(set) var track: Track?
-    private(set) var analysis: SongAnalysis?
+    private(set) var track: Track? { didSet { weigh() } }
+    private(set) var analysis: SongAnalysis? { didSet { weigh() } }
+    /// How strong the song wants its picture, for Intensity on Auto. By its kind until it is measured. Nil without a song.
+    private(set) var intensity: SongIntensity?
     /// A song that never gets an analysis, such as an Apple Music download.
     private(set) var isUnmeasurable = false
     var lyrics: Lyrics?
@@ -42,6 +44,12 @@ import SongInfo
     init(_ app: AppModel) {
         self.app = app
         scheme = .resting
+    }
+
+    private func weigh() {
+        // What an online database knows about a song without a file would go into `known`, too.
+        let new = track.map { SongIntensity(genre: $0.genre, analysis: analysis, known: .init(tempo: $0.taggedTempo)) }
+        if new != intensity { intensity = new }
     }
 
     func show(_ new: Track?) {

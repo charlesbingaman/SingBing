@@ -64,7 +64,7 @@ private struct Glow: ViewModifier {
     @Environment(\.appearsActive) private var isInFront
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     func body(content: Content) -> some View {
-        let isLit = isOn && isInFront && !isOpaque && app.settings.choices.energy >= 0.005
+        let isLit = isOn && isInFront && !isOpaque && !app.settings.choices.standsStill
         content.shadow(color: scheme.accentColor.opacity(isLit ? DS.Words.glow : 0), radius: DS.Words.blur)
     }
 }

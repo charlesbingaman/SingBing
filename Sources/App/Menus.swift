@@ -15,7 +15,7 @@ struct AppMenus: SwiftUI.Commands {
             MenuItems(app: app, groups: [[.showLibrary, .showPlaylists, .showNowPlaying], [.goBack, .goForward], [.toggleQueue, .toggleAppearance], [.equalizer, .equalizerMono, .karaoke, .insideTheSong]])
             Menu("Layout") { MenuItems(app: app, groups: [[.layoutReading, .layoutStage, .layoutParty]]) }
             Menu("Visualizer") { MenuItems(app: app, groups: [[.visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings], [.fullScreenVisualizer]]) }
-            Menu("Colors") { MenuItems(app: app, groups: [[.presetCalm, .presetStandard, .presetVivid, .presetStill], [.anotherPairing]]) }
+            Menu("Colors") { MenuItems(app: app, groups: [[.intensityAuto], [.presetCalm, .presetStandard, .presetVivid, .presetStill], [.anotherPairing]]) }
             Menu("Control Strip") { MenuItems(app: app, groups: [[.stripBottom, .stripTop, .stripLeft, .stripRight]]) }
             Divider()
         }
