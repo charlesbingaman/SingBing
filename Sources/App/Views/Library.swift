@@ -735,11 +735,14 @@ private struct Group_: View {
     var body: some View {
         let source = QueueSource(kind: kind == .genres ? .genre : kind == .composers ? .composer : .artist, name: title)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: DS.Space.n) {
-                Text(title).font(DS.Font.title).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-                Actions(songs: songs, source: source)
-                if !albums.isEmpty { Text("Albums").labelStyle().padding(.top, 10); AlbumGrid(all: albums) }
-                Text("Songs").labelStyle().padding(.top, 10)
+            // The songs stand as close as in every other list.
+            LazyVStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DS.Space.n) {
+                    Text(title).font(DS.Font.title).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                    Actions(songs: songs, source: source)
+                    if !albums.isEmpty { Text("Albums").labelStyle().padding(.top, 10); AlbumGrid(all: albums) }
+                    Text("Songs").labelStyle().padding(.top, 10)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, DS.Space.m)
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, track in SongRow(track: track, style: .cover) { app.play(songs, from: source, at: i) }.padding(.horizontal, rowInset) }
             }.givesRowsKeys().padding(.bottom, DS.Space.l).insideRoom()
         }.pageScrollBar().picks(songs) { app.play(songs, from: source, at: $0) }.followsPicks().keepsPlace().withRoom()

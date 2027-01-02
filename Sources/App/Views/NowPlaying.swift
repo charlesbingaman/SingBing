@@ -137,11 +137,13 @@ private struct SongTitle: View {
 }
 
 private struct FactsView: View {
+    /// Where a line is full, the dot stays at its end.
+    private static let dot = "\u{00A0}· "
     @Environment(AppModel.self) private var app
     var body: some View {
         if let track = app.player.current {
             VStack(alignment: .leading, spacing: 5) {
-                Text([place(track), track.genre, track.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([place(track), track.genre, track.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: Self.dot))
                 Text(sound(track))
                 Text(output)
             }
@@ -158,7 +160,7 @@ private struct FactsView: View {
         if let rate = track.bitRate, rate > 0 { parts.append("\(rate >= 1000 ? rate / 1000 : rate) kbps") }
         if let tempo = app.now.analysis.flatMap({ $0.beatTrust >= 0.35 ? $0.tempo : nil }) ?? track.taggedTempo { parts.append("\(Int(tempo.rounded())) BPM") }
         if let key = app.now.analysis?.key { parts.append(key + (app.now.analysis?.mode == .minor ? " minor" : app.now.analysis?.mode == .major ? " major" : "")) }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        return parts.filter { !$0.isEmpty }.joined(separator: Self.dot)
     }
     private var output: String {
         let id = app.player.output ?? app.devices.standard

@@ -64,9 +64,9 @@ struct ControlStrip: View {
                         SongName(titleFont: DS.Font.small, artistFont: DS.Font.caption, lines: 2).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        cover(DS.Radius.key).frame(width: DS.Size.stripCover).frame(maxWidth: .infinity)
-                        SongName(titleFont: DS.Font.strong, artistFont: DS.Font.small, lines: 2).frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(spacing: 10) {
+                        cover(DS.Radius.key).frame(width: DS.Size.stripCover)
+                        SongName(titleFont: DS.Font.strong, artistFont: DS.Font.small, lines: 2, side: .center).frame(maxWidth: .infinity)
                     }
                 }
                 TransportKeys(isUpright: true, isTight: isLow, can: can)
@@ -218,13 +218,15 @@ private struct Starting: ViewModifier {
 struct SongName: View {
     let titleFont: Font, artistFont: Font
     var lines = 1
+    var side = HorizontalAlignment.leading
     @Environment(AppModel.self) private var app
     var body: some View {
         let track = app.player.current
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: side, spacing: 1) {
             Text(track?.title ?? "Nothing playing").font(titleFont).fontWeight(.semibold).foregroundStyle(track == nil ? DS.Ink.tertiary : DS.Ink.primary).lineLimit(lines)
             if let track, !track.artist.isEmpty { Text(track.artist).font(artistFont).foregroundStyle(DS.Ink.secondary).lineLimit(1) }
         }
+        .multilineTextAlignment(side == .center ? .center : .leading)
         .modifier(WholeName(track: track))
     }
 }
