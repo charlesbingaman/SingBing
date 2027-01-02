@@ -32,9 +32,6 @@ public struct Heading: Identifiable, Hashable, Sendable {
 /// Where a song came from. An Apple Music download is locked, everything else is a file of one's own.
 public enum TrackOrigin: String, Codable, Sendable, CaseIterable {
     case all, local, appleMusic
-    public func includes(_ track: Track) -> Bool {
-        switch self { case .all: true; case .local: track.access != .protected; case .appleMusic: track.access == .protected }
-    }
     /// For the files of the library, or nil when every file counts.
     var condition: String? {
         switch self { case .all: nil; case .local: "f.access <> 'protected'"; case .appleMusic: "f.access = 'protected'" }

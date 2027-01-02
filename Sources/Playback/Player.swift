@@ -217,8 +217,6 @@ import Shared
         seek(to: target)
     }
 
-    public func cancelScrub() { scrubbing = nil }
-
     public func seek(to seconds: Double) {
         guard let item = queue.current, seconds.isFinite else { return }
         let target = min(max(0, seconds), item.seconds > 0 ? item.seconds : .infinity)

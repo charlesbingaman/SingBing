@@ -43,7 +43,6 @@ public struct Scheme: Codable, Equatable, Sendable {
     public var field1Color: Color { Self.color(field1) }
     public var field2Color: Color { Self.color(field2) }
     public var accentColor: Color { Self.color(accent) }
-    public var onAccentColor: Color { Self.color(onAccent) }
     /// What small text in the accent stands on. Text of 20 points or more, rings and fills use `accent` itself.
     public enum Card: Sendable, CaseIterable {
         /// The Mac's clear glass, with its dark scrim.

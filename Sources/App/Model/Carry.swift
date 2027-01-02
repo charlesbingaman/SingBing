@@ -29,6 +29,7 @@ import SwiftUI
         var landing: () -> CGPoint? = { nil }
         /// The songs, and a word for when they are there.
         var drop: ([Track]) -> Void = { _ in }
+        fileprivate(set) weak var owner: Owner?
     }
 
     private(set) var item: Item?
@@ -41,7 +42,11 @@ import SwiftUI
     var began: CGPoint?
     /// How many songs are on their way, also if a list shows them itself.
     private(set) var count = 0
-    @ObservationIgnored var spots: [UUID: Spot] = [:]
+    /// Every place that takes songs, as long as its view lives. A view can be drawn once more after it went.
+    var spots: [UUID: Spot] { places.filter { $0.value.owner != nil } }
+    @ObservationIgnored fileprivate var places: [UUID: Spot] = [:]
+    /// Lives as long as the view that takes the songs.
+    final class Owner { let id = UUID() }
     /// The page's frame in the window, and how wide the gap around it is. A queue's song is taken out by dropping it there.
     @ObservationIgnored fileprivate(set) var page = CGRect.zero
     @ObservationIgnored fileprivate(set) var gap = 0.0
@@ -218,19 +223,19 @@ private struct TakesSongs: ViewModifier {
     let given: UUID?
     let accepts: Bool
     let over: (CGPoint) -> Void, leave: () -> Void, landing: () -> CGPoint?, drop: ([Track]) -> Void
-    @State private var own = UUID()
+    @State private var own = Carry.Owner()
     @State private var frame = CGRect.zero
     func body(content: Content) -> some View {
-        let id = given ?? own
+        let id = given ?? own.id
         // What is called is always from the newest drawing, because a list's rows change.
-        let _ = Carry.shared.spots[id] = Carry.Spot(frame: frame, accepts: accepts, isList: given != nil, over: over, leave: leave, landing: landing, drop: drop)
+        let _ = Carry.shared.places[id] = Carry.Spot(frame: frame, accepts: accepts, isList: given != nil, over: over, leave: leave, landing: landing, drop: drop, owner: own)
         content
             .onGeometryChange(for: CGRect.self) { space in
                 let all = space.frame(in: .global)
                 // The part that can be seen, for a row in a list that scrolls.
                 return space.bounds(of: .scrollView).map { all.intersection($0.offsetBy(dx: all.minX, dy: all.minY)) } ?? all
             } action: { frame = $0 }
-            .onDisappear { Carry.shared.spots[id] = nil }
+            .onDisappear { Carry.shared.places[id] = nil }
     }
 }
 
