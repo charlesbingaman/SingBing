@@ -201,4 +201,16 @@ extension DragTests {
         #expect(try white() > 50 && ButtonFocus.count == 1)
         try look(hand, "ring")
     }
+
+    /// Nothing is shared before somebody turns it on, and only a look at the numbers and a click lets a phone in.
+    @Test func sharingIsOffAndAsks() async throws {
+        let app = try await AppTests.app()
+        #expect(!Choices().sharesWithPhone && !app.settings.choices.sharesWithPhone && app.phones.state == .off)
+        let pane = DragTests.Hand(SettingsPanes(pane: .constant(.library)).environment(app), CGSize(width: WindowSize.settings.width, height: WindowSize.settings.height))
+        try await pane.settle(1); try pane.picture("sharing-off"); pane.close()
+        let hand = DragTests.Hand(app, CGSize(width: 1500, height: 800))
+        defer { app.phones.request = nil; hand.close() }
+        app.phones.request = .init(phone: "A phone", digits: "482913")
+        try await hand.settle(1); try hand.picture("sharing-asks")
+    }
 }

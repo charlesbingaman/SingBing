@@ -100,6 +100,29 @@ extension OneApp {
             #expect(app.player.position > 18 && app.player.isPlaying, "A click goes on from that line: \(app.player.position)")
         }
 
+        /// The sung words glow, slightly, and only in a window that is in front.
+        @Test(arguments: [CardLayout.reading, .stage]) func theSungWordsGlow(_ layout: CardLayout) async throws {
+            let (app, hand, close) = try await Self.open(layout)
+            defer { close() }
+            app.player.seek(to: 17.4); app.player.pause(); try await hand.settle(1)
+            var pictures: [NSBitmapImageRep] = []
+            for isInFront in [false, true] {
+                let front = DragTests.Hand(RootView().environment(app).environment(\.appearsActive, isInFront), CGSize(width: 1500, height: 800))
+                defer { front.close() }
+                try await front.settle(1.2); try front.picture("glow-\(layout)-\(isInFront)")
+                let bitmap = try #require(front.view.bitmapImageRepForCachingDisplay(in: front.view.bounds))
+                front.view.cacheDisplay(in: front.view.bounds, to: bitmap); pictures.append(bitmap)
+            }
+            var most = 0.0
+            for x in stride(from: 0, to: pictures[0].pixelsWide * 2 / 3, by: 3) { for y in stride(from: pictures[0].pixelsHigh / 8, to: pictures[0].pixelsHigh * 3 / 4, by: 3) {
+                let (a, b) = (pictures[0].colorAt(x: x, y: y), pictures[1].colorAt(x: x, y: y))
+                // Beside the letters, where it was dark.
+                if let a, let b, a.brightnessComponent < 0.12 { most = max(most, b.brightnessComponent - a.brightnessComponent) }
+            } }
+            print("GLOW", layout, most)
+            #expect(most > 0.05, "It brightens the dark beside the letters by \(most)")
+        }
+
         /// Words without times move evenly with the song, and a hand keeps those too.
         @Test func wordsWithoutTimes() async throws {
             let (app, hand, close) = try await Self.open(.reading), timed = app.now.lyrics

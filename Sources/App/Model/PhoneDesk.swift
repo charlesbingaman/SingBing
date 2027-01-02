@@ -10,7 +10,7 @@ import Shared
     private(set) var state = State.off
     private(set) var phones: [KnownPhone] = []
     /// A phone that wants in, with the digits to compare.
-    private(set) var request: PairingDesk.Request?
+    var request: PairingDesk.Request?
     /// Allowed here, and the phone hasn't been tapped yet.
     private(set) var hasAllowed = false
 

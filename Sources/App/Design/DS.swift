@@ -102,6 +102,8 @@ enum DS {
         static let glow = 0.24, blur = 18.0
         /// The stage: the line that is sung, how large the two others are beside it, and the space above and below it.
         static let stage = 43.0, stageQuiet = 26.0 / 43, above = 12.0, below = 14.0, stageWidth = 0.46, stageHeight = 46.0, stageFoot = 28.0
+        /// The soft black field behind the three lines. Together with the blur it reaches 40 pt past the words.
+        static let fieldReach = 16.0, fieldBlur = 24.0
         /// How white a line is that was sung, that is still to come, and on the stage before and after the one that is sung.
         static let past = 0.38, coming = 0.62, before = 0.46, after = 0.66
         /// The chip under the line that the pointer is on: how far it reaches past the words.

@@ -341,6 +341,23 @@ do {
     click("Reading")
 }
 
+// Sharing with an iPhone, in the real app with its real permissions.
+press("Command+, for sharing", 43, cmd) { windows().contains { $0 == "General" || $0 == "Library" } }
+click("Library", role: "AXButton"); wait(0.8)
+do {
+    func isOn() -> Bool { find("Share with my iPhone", whole: false).flatMap { value($0, "AXValue") }.map { "\($0)" == "1" || "\($0)" == "On" } ?? false }
+    func listens() -> Bool { run("/usr/sbin/lsof", ["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", "\(app.processIdentifier)"]).contains("LISTEN") }
+    for _ in 0..<12 where find("Share with my iPhone", whole: false).map({ frame($0).midY > 900 }) != false { wait(0.1); CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -120, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap) }
+    picture("sharing off")
+    check("Nothing listens before sharing is turned on", !listens())
+    click("Share with my iPhone", whole: false)
+    check("Sharing starts", holds(10) { listens() })
+    print("SHARING", isOn()); picture("sharing on", after: 1.5)
+    click("Share with my iPhone", whole: false)
+    check("Nothing listens after sharing is turned off", holds(5) { !listens() })
+}
+key(13, cmd); wait(0.5)
+
 if let window = mainWindow() {
     var size = CGSize(width: 1080, height: 700)
     AXUIElementSetAttributeValue(window, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!)

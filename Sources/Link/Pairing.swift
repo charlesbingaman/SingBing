@@ -30,7 +30,7 @@ public struct KnownPhone: Codable, Sendable, Identifiable, Equatable {
 
 /// The Mac's side of pairing. One attempt at a time, 60 seconds for each, and only a few before it takes a rest.
 public actor PairingDesk {
-    public struct Request: Sendable, Equatable { public let phone: String, digits: String }
+    public struct Request: Sendable, Equatable { public let phone: String, digits: String; public init(phone: String, digits: String) { (self.phone, self.digits) = (phone, digits) } }
     enum Fault: Error { case busy, tooMany, unknown }
     private struct Attempt {
         let id: Data, phone: String, promise: Data, mac: Data, ends: Date

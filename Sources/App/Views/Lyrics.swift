@@ -263,10 +263,10 @@ struct TimedWords: View {
             Dots(lit: isNow ? spot.lit : 0, size: 8, gap: 10, rest: DS.Words.past).frame(height: DS.Words.height).padding(.vertical, DS.Words.gap / 2)
         }
     }
-    /// The large line needs more room the more rows it has. What stands around it makes way, and nothing is laid out anew.
+    /// The large line needs more room the more rows it has. What comes after it makes way, and nothing is laid out anew.
     private func push(_ id: Int) -> Double {
-        guard !isStill, let now = spot.now, id != now, rows.rows[now].text != nil, let place = places.rows[now] else { return 0 }
-        return (place.height - DS.Words.gap) * (DS.Words.grown - 1) / (id > now ? 2 : -2)
+        guard !isStill, let now = spot.now, id > now, rows.rows[now].text != nil, let place = places.rows[now] else { return 0 }
+        return (place.height - DS.Words.gap) * (DS.Words.grown - 1)
     }
     /// One chip for all lines. It glides from one to the next.
     @ViewBuilder private var under: some View {
@@ -274,7 +274,7 @@ struct TimedWords: View {
         if let at, let place = places.rows[at], rows.rows.indices.contains(at) {
             let row = rows.rows[at], box = chipBox(at, place)
             Chip(time: box.hasTime ? row.start : nil, isPressed: isPressed, hasRing: isByKeys && Keyboard.shared.isUsed)
-                .frame(width: box.width, height: place.height - DS.Words.gap + DS.Words.chipEnds * 2)
+                .frame(width: box.width, height: (place.height - DS.Words.gap) * (at == spot.now && !isStill ? DS.Words.grown : 1) + DS.Words.chipEnds * 2)
                 .offset(x: -DS.Words.chipSides, y: place.minY + push(at) + DS.Words.gap / 2 - DS.Words.chipEnds)
                 .transition(.opacity)
         }
@@ -299,7 +299,8 @@ struct TimedWords: View {
     /// Before the first line the text stands at its top.
     private func target(_ id: Int?) -> Double? {
         guard let id else { return 0 }
-        return places.rows[id].map { min(max($0.midY - places.seen * DS.Words.place, 0), places.most) }
+        let isLarge = !isStill && rows.rows[id].text != nil
+        return places.rows[id].map { min(max($0.midY + (isLarge ? ($0.height - DS.Words.gap) * (DS.Words.grown - 1) / 2 : 0) - places.seen * DS.Words.place, 0), places.most) }
     }
     /// Without a movement: it was just opened, or got another size.
     private func place() { if moved == nil, let y = target(spot.now) { move(y) } }
@@ -370,7 +371,7 @@ private struct WordLine: View {
                 // In bold instead of larger. The bold words decide where the lines break.
                 words(DS.Words.size, isHeavy: true).opacity(isNow ? ink : 0).overlay(alignment: .topLeading) { light(DS.Words.size, isHeavy: true) }.overlay(alignment: .topLeading) { words(DS.Words.size).opacity(isNow ? 0 : ink) }
             } else {
-                Widened { Room(part: 1 / DS.Words.grown) { words(DS.Words.size * DS.Words.grown).opacity(ink).overlay(alignment: .topLeading) { light(DS.Words.size * DS.Words.grown) }.scaleEffect(isNow ? 1 : 1 / DS.Words.grown, anchor: .leading) } }
+                Widened { Room(part: 1 / DS.Words.grown) { words(DS.Words.size * DS.Words.grown).opacity(ink).overlay(alignment: .topLeading) { light(DS.Words.size * DS.Words.grown) }.scaleEffect(isNow ? 1 : 1 / DS.Words.grown, anchor: .topLeading) } }
             }
         }
         .animation(isStill ? DS.Motion.still : isNow ? DS.Words.light : DS.Words.dim, value: isNow)
@@ -468,7 +469,7 @@ struct StageLyrics: View {
             }
             // Room for two rows of each, so that the title and the line that is sung stay where they are.
             .frame(width: width, height: Self.top + Self.row * 2 + DS.Words.below + Self.row * Self.quiet * 2, alignment: .topLeading)
-            .background { Ellipse().fill(.black.opacity(0.3)).blur(radius: 50).padding(-30).allowsHitTesting(false) }
+            .background { RoundedRectangle(cornerRadius: DS.Words.fieldBlur).fill(.black.opacity(0.3)).padding(-DS.Words.fieldReach).blur(radius: DS.Words.fieldBlur).allowsHitTesting(false) }
             .opacity(spot.isOver ? 0 : 1).animation(DS.Words.leave, value: spot.isOver)
             .padding(.bottom, DS.Words.stageFoot)
             .modifier(FollowsRows(rows: rows, spot: Binding { spot } set: { new in
