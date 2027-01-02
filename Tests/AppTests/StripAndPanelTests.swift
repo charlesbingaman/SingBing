@@ -53,6 +53,28 @@ extension DragTests {
         }
     }
 
+    /// A window that gets smaller shows the whole page, with the customization menu and without it.
+    @Test func aSmallerWindowShowsTheWholePage() async throws {
+        let app = try await AppTests.app(), before = app.settings.choices
+        defer { app.panel = nil; app.settings.choices = before }
+        app.settings.choices.edge = .bottom
+        app.perform(.showLibrary)
+        let hand = Hand(app, CGSize(width: 1728, height: 1080))
+        defer { hand.close() }
+        for isOpen in [false, true] {
+            app.panel = isOpen ? .appearance : nil
+            for width in [1728.0, 1300, 1080, 1500] {
+                let size = CGSize(width: width, height: width * 0.625)
+                hand.window.setContentSize(size); hand.view.setFrameSize(size)
+                try await hand.settle(0.8)
+                let page = Carry.shared.page
+                #expect(abs(Double(app.windowSize.width) - width) < 0.5, "The window is \(app.windowSize.width) for \(width), menu \(isOpen)")
+                #expect(page.minX >= 0 && page.maxX <= width + 0.5 && abs(page.width - app.pageWidth) < 1, "\(page) in \(width), menu \(isOpen)")
+                if width == 1080 { try hand.picture("smaller-\(isOpen)") }
+            }
+        }
+    }
+
     /// Nothing behind a panel answers, and a click beside it closes it. The notice is above it and does.
     @Test func panelCovers() async throws {
         let app = try await AppTests.app(), before = app.settings.choices
