@@ -140,9 +140,9 @@ struct QueueList: View {
             }
             if let action, !detail.isEmpty {
                 Button(action: action) { Text(detail).labelStyle().frame(minHeight: 30) }.buttonStyle(PressStyle(kind: .link)).help(help)
-            } else { Text(detail).labelStyle().frame(minHeight: 30) }
+            } else if !detail.isEmpty { Text(detail).labelStyle().frame(minHeight: 30) }
         }
-        .padding(.horizontal, 8).padding(.top, 10)
+        .frame(minHeight: 30).padding(.horizontal, 8).padding(.top, 10)
     }
 
     private var footer: some View {

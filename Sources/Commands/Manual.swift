@@ -31,7 +31,7 @@ public enum Manual {
         Topic(id: "start", title: "Your music folder", paragraphs: [
             "SingBing plays the music in a folder you choose. It reads that folder and never changes anything in it. Covers, corrected names, play counts and playlists are kept in SingBing's own storage.",
             "New and changed files are noticed while SingBing is open. You can also ask it to look again.",
-            "Songs downloaded from Apple Music are locked by Apple. SingBing shows them, and leaves the playing to the Mac. If the Mac refuses a song, SingBing says so. It can't read the sound of these songs, so they have a plain progress bar and no visualizer that follows the beat.",
+            "Songs downloaded from Apple Music are locked by Apple. Only Apple's Music app can play them. SingBing shows them a little dimmer and leaves them out when you play an album or a playlist.",
         ], commands: [.chooseFolder, .rescan, .settings]),
         Topic(id: "search", title: "Search and commands", paragraphs: [
             "One field finds music and controls the app. Type a name to look through your library, or type what you want to happen. Small typing mistakes and a different word order are fine.",
@@ -65,13 +65,13 @@ public enum Manual {
             "The music can stop after this song, after this album, or after a while. For another length of time, open the search field and type “sleep” with the minutes.",
         ], commands: [.stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff]),
         Topic(id: "lists", title: "Playlists and favorites", paragraphs: [
-            "Make as many playlists as you like from songs you own. Use the plus button in the side menu, choose Add to Playlist on a song, or drag songs onto a playlist or onto the word Playlists. They live in SingBing and don't touch your music files. Apple Music downloads can't be in them, but they can go in the queue.",
+            "Make as many playlists as you like from songs you own. Use the plus button in the side menu, choose Add to Playlist on a song, or drag songs onto a playlist or onto the word Playlists. They live in SingBing and don't touch your music files. Apple Music downloads can't be in them.",
             "Every playlist can be sorted by name, artist, album, date added, release year or length, and SingBing remembers it. Its own order stays as it was: choose Playlist order to see it again, and to drag songs to another place. Playing a playlist queues it in the order you see.",
             "Mark songs you love as favorites to find them again quickly.",
         ], commands: [.newPlaylist, .addToPlaylist, .favorite]),
         Topic(id: "import", title: "Playlists from Apple Music", paragraphs: [
             "In the Music app, choose File, then Library, then Export Library, and save the file. It holds all your playlists and no music. Export Playlist, in the same menu, saves a single one: choose XML as its format. Then import that file here and pick the lists you want.",
-            "Apple Music playlists can be sorted, played and queued here, but not changed. Once they play, you can put the songs in any order in the queue. Later changes in Apple Music don't arrive by themselves: save a new file and import it again to update them.",
+            "Apple Music playlists can be looked at and sorted here, but not changed. Playing one plays the songs in it that are your own files, and you can put those in any order in the queue. Later changes in Apple Music don't arrive by themselves: save a new file and import it again to update them.",
             "Only songs in your music folder can be in a playlist. Songs that were never downloaded to this Mac are left out, and SingBing lists them when the import is done. Playlists from other players work too, if they are saved as M3U or M3U8. Those become your own, and you can edit them.",
         ], commands: [.importPlaylists]),
         Topic(id: "layouts", title: "Now Playing layouts", paragraphs: [

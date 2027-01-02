@@ -32,7 +32,7 @@ struct SettingsWindow: View {
             List(Pane.allCases, selection: Binding { pane } set: { if let new = $0 { pane = new } }) { pane in
                 Label(pane.title, systemImage: pane.symbol)
             }
-            .navigationSplitViewColumnWidth(200)
+            .frame(minWidth: 200).navigationSplitViewColumnWidth(min: 200, ideal: 210, max: 240)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Form { content }
