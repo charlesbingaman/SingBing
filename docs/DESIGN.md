@@ -166,8 +166,8 @@ Exact values are in `tokens.json`. The app's Swift is written by the build from 
 | **SearchField** | 46 tall, `fill-2`, radius 14, magnifier, ⌘K key hint on the right. Focus ring 2 pt white. A tap or ⌘K or ⌘F opens the Command+K panel with the cursor in it. |
 | **CardFrame** | Glass card, radius 28, padding 24, head is either a mono label or pill tabs 38 tall. Cards never nest. |
 | **Queue card** | Two lanes: "Up next, added by you" above "Playing from <album>", History folded above. Footer in mono: time left, end time, Undo ⌘Z. Songs are dragged by any part of their row. A click plays, ⌘ and ⇧ select, Delete removes. |
-| **Lyrics** | Current line `lyric-now` in `ink`, others `lyric` in `ink-3`, flush left, current line sits at one third of the card height. No synced lyrics: plain text scrolls with position. None: the Album tab opens instead. |
-| **Layouts** | Fixed first: Reading (cover 25%, lyrics and credits, queue 29%), Stage (visualizer fills the page, title bottom left, one lyric line), Party (cover 34%, large queue 38%, visualizer and clock 28%). The card editor comes later. |
+| **Lyrics** | Every line is laid out once, 32 pt on 40, 14 apart, broken at 80% of the width. The line that is sung is drawn at 125% and fills in the accent from left to right; sung lines are white 38%, coming ones 62%. It rests one third down the card. The text glides to each new line (response 0.55, no bounce), stays for 4 s after somebody scrolls, and a small "Now" leads back. A line under the pointer gets one chip with its time, which glides from line to line, never an underline. A silence of more than 8 s is a row of three dots. Words without times move evenly with the song. None: the Album tab opens instead. |
+| **Layouts** | Fixed first: Reading (cover 25%, lyrics and credits, queue 29%), Stage (visualizer fills the page, title bottom left, above it the line before, the line that is sung at 43 pt, and the line after), Party (cover 34%, large queue 38%, visualizer and clock 28%). The card editor comes later. |
 
 ## Command+K
 
