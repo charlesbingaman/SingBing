@@ -262,7 +262,7 @@ part("Other songs") {
     if tap("Songs", in: sideBox()) { wait(1); let rows = songRows(ofList); rowStates(rows1, "Song in the songs list", rows, playing: rows.firstIndex { $0.name.hasPrefix("Barometer, ") }) }
 }
 part("A playlist") {
-    key(45, cmd)
+    key(45, [cmd, shift])
     wait(0.6)
     states1.row("Ring button, disabled: Create", states("Ring button Create", seek("Create")))
     type(list); key(36); wait(1)
@@ -373,7 +373,7 @@ part("Menus") {
     check("The search finds Pier 41", find("Pier 41", whole: false) != nil)
     menus.row("Search panel", [cell("with \"pier\" typed", CGRect(x: window.midX - 420, y: window.minY + 110, width: 840, height: 700), zoom: 1.5).0])
     key(53); key(53)
-    key(45, cmd); wait(0.6)
+    key(45, [cmd, shift]); wait(0.6)
     let panel = CGRect(x: window.midX - 280, y: window.midY - 180, width: 560, height: 360)
     var named = [cell("empty", panel).0]
     type("Rainy Windows"); named.append(cell("with a name", panel).0)
