@@ -40,6 +40,8 @@ import UniformTypeIdentifiers
     @ObservationIgnored private let filler: InfoFiller
     private let streamCovers: StreamCovers
     @ObservationIgnored private var system: SystemControls?
+    /// Whether the Mac's play, next and previous keys may come here.
+    var takesMediaKeys: Bool { system != nil }
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
     // What the window shows
@@ -166,7 +168,8 @@ import UniformTypeIdentifiers
         shop.place = { [weak player] in player?.position ?? 0 }
         stage.open = { [weak self] new in withAnimation(DS.Motion.calm()) { self?.songView = new } }
         devices.onRemoval = { [weak player, weak devices] gone in player?.devicesRemoved(gone, standard: devices?.standard) }
-        system = SystemControls(player) { [covers] in await covers.artwork($0) }
+        // Only the app itself. Tests play too, without a sound, and macOS would give them the media keys of the app that is open.
+        if Bundle.main.bundleURL.pathExtension == "app" { system = SystemControls(player) { [covers] in await covers.artwork($0) } }
         start()
     }
 

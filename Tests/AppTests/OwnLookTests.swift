@@ -43,7 +43,7 @@ extension DragTests {
         app.play(songs, from: source, at: 0)
         app.player.pause()
         app.player.edit { queue, place in queue.clear(.upNext, position: place) }
-        let hand = Hand(app), row = CGPoint(x: 950, y: 488)
+        let hand = Hand(app), row = CGPoint(x: 950, y: 452)
         defer { menu.close(); hand.close() }
         try await hand.settle(1)
 
@@ -68,7 +68,7 @@ extension DragTests {
         #expect(!menu.isOpen)
         try await hand.click(row, .control)
         #expect(menu.isOpen && app.player.queue.current?.track == songs[0].id)
-        try await hand.click(CGPoint(x: 950, y: 430))
+        try await hand.click(CGPoint(x: 950, y: 394))
         #expect(!menu.isOpen && app.player.queue.current?.track == songs[0].id)
 
         // By the mouse, near the corner of the window.

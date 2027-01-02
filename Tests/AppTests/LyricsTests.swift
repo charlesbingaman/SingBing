@@ -1,0 +1,114 @@
+import AppKit
+import Foundation
+import MusicLibrary
+import Playback
+import Shared
+import SwiftUI
+import Testing
+@testable import SingBing
+
+extension OneApp {
+    /// The words of the song on Now Playing, in motion.
+    @MainActor @Suite struct LyricsTests {
+        private static func list(in view: NSView) -> NSScrollView? {
+            if let one = view as? NSScrollView, one.documentView.map({ $0.frame.height > one.frame.height * 1.05 }) == true, one.frame.width > 400 { return one }
+            for sub in view.subviews { if let hit = list(in: sub) { return hit } }
+            return nil
+        }
+        /// The demo's second song has a line every four seconds, the first one after two.
+        private static func open(_ layout: CardLayout) async throws -> (AppModel, DragTests.Hand, () -> Void) {
+            let app = try await AppTests.app(), hand = DragTests.Hand(app, CGSize(width: 1500, height: 800)), before = (app.settings.choices.layout, app.wordsTab)
+            app.windowSize = CGSize(width: 1500, height: 800)
+            app.settings.choices.layout = layout
+            (app.page, app.songView, app.wordsTab, app.isVisible) = (.nowPlaying, nil, "lyrics", true)
+            let songs = try await app.library.tracks(TrackFilter(), sort: .album)
+            let song = try #require(songs.first { Demo.words(for: $0).0 != nil && $0.seconds > 40 })
+            app.play([song], from: QueueSource(kind: .album, name: song.album, key: song.albumID.value), at: 0)
+            try await AppTests.until("the words") { app.now.lyrics?.isSynced == true }
+            // A window that is on no screen counts as hidden, and then nothing moves.
+            try await hand.settle(0.6); app.isVisible = true
+            return (app, hand, { hand.close(); app.player.pause(); (app.settings.choices.layout, app.wordsTab) = before; app.page = .library })
+        }
+
+        /// A test that plays must never answer the media keys in place of the app that somebody listens to.
+        @Test func testsLeaveTheMediaKeysAlone() async throws { #expect(try await AppTests.app().takesMediaKeys == false) }
+
+        @Test func rows() throws {
+            func line(_ start: Double, _ text: String) -> Lyrics.Line { .init(start: start, text: text) }
+            let rows = try #require(WordRows(Lyrics(lines: [line(12, "One two"), line(16, "Three"), line(18, ""), line(30, "Four")], source: "Test"), hasIntro: true))
+            #expect(rows.rows.map(\.text) == [nil, "One two", "Three", nil, "Four"], "The silence of twelve seconds is a row, the one of four isn't")
+            #expect(rows.spot(at: 5) == .init(now: 0, lit: 0) && rows.spot(at: 9.2) == .init(now: 0, lit: 1) && rows.spot(at: 11.5) == .init(now: 0, lit: 3))
+            #expect(rows.spot(at: 11.85).now == 0 && rows.spot(at: 11.9).now == 1, "It lights up 120 milliseconds early")
+            #expect(rows.spot(at: 20).now == 3 && rows.spot(at: 31).now == 4 && !rows.spot(at: 31).isOver && rows.spot(at: 40).isOver)
+            var row = rows.rows[1]
+            #expect(row.lit(at: 12) == 0 && row.lit(at: 12.6) > 3 && row.lit(at: 15) == 7, "Without times of the words it fills evenly")
+            row.words = [.init(first: 0, count: 3, start: 12, end: 12.02), .init(first: 4, count: 3, start: 14, end: 15)]
+            #expect(abs(row.lit(at: 12.04) - 1.5) < 0.01 && row.lit(at: 13) == 3 && abs(row.lit(at: 14.5) - 5.5) < 0.01 && row.lit(at: 20) == 7)
+        }
+
+        @Test func theWordsGlide() async throws {
+            let (app, hand, close) = try await Self.open(.reading)
+            defer { close() }
+            app.player.seek(to: 12.5); try await hand.settle(1.5)
+            let list = try #require(Self.list(in: hand.view), "no list"), height = list.documentView?.frame.height
+            var way: [Double] = [], heights: Set<Double> = []
+            // Over the beginning of two lines, at 14 and 18 seconds.
+            let end = Date(timeIntervalSinceNow: 6)
+            while Date() < end {
+                hand.view.layoutSubtreeIfNeeded()
+                way.append(list.contentView.bounds.minY); heights.insert((list.documentView?.frame.height ?? 0).rounded())
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            let steps = zip(way, way.dropFirst()).map { $1 - $0 }, all = way.last! - way[0]
+            print("WAY", all, "largest step", steps.max() ?? 0, "back", steps.min() ?? 0, "moving", steps.filter { abs($0) > 0.1 }.count, "heights", heights, height ?? 0)
+            #expect(heights.count == 1, "The list changes its height while it moves: \(heights)")
+            #expect(all > 40 && (steps.min() ?? 0) > -0.6, "It moves on by \(all), and back by \(steps.min() ?? 0)")
+            #expect((steps.max() ?? 0) < all * 0.35, "It jumps by \(steps.max() ?? 0) of \(all)")
+        }
+
+        /// Whoever scrolls reads in peace: the words stay for four seconds and glide back.
+        @Test func aHandKeepsThem() async throws {
+            let (app, hand, close) = try await Self.open(.reading)
+            defer { close() }
+            app.player.seek(to: 20.5); try await hand.settle(1)
+            let list = try #require(Self.list(in: hand.view), "no list"), start = list.contentView.bounds.minY
+            // A window that is on no screen gets no wheel, so the list is moved as a wheel without phases would do it.
+            for step in 1...12 { list.contentView.scroll(to: CGPoint(x: 0, y: start + Double(step) * 20)); list.reflectScrolledClipView(list.contentView); try await hand.settle(0.016) }
+            try await hand.settle(0.4)
+            let moved = list.contentView.bounds.minY
+            #expect(abs(moved - start) > 100, "The wheel moves them from \(start) to \(moved)")
+            try await hand.settle(2.6)
+            #expect(abs(list.contentView.bounds.minY - moved) < 1, "A new line began, and they stay: \(list.contentView.bounds.minY)")
+            try hand.picture("words-scrolled")
+            try await hand.settle(2.6)
+            #expect(abs(list.contentView.bounds.minY - moved) > 60, "After four seconds they are back: \(list.contentView.bounds.minY)")
+        }
+
+        @Test func hovering() async throws {
+            defer { TimedWords.hoveredForTests = nil }
+            for (i, row) in [2, 3, 4, 6].enumerated() {
+                TimedWords.hoveredForTests = row
+                let (app, hand, close) = try await Self.open(.reading)
+                app.player.seek(to: 14.3); app.player.pause(); try await hand.settle(1.2); try hand.picture("words-hover-\(i)")
+                close()
+            }
+            TimedWords.hoveredForTests = nil
+            let (app, hand, close) = try await Self.open(.reading)
+            defer { close() }
+            app.player.seek(to: 14.3); app.player.pause(); try await hand.settle(1)
+            try await hand.click(CGPoint(x: 520, y: 480))
+            #expect(app.player.position > 18 && app.player.isPlaying, "A click goes on from that line: \(app.player.position)")
+        }
+
+        @Test func pictures() async throws {
+            guard ProcessInfo.processInfo.environment["SINGBING_PICTURES"] != nil else { return }
+            for layout in [CardLayout.reading, .stage] {
+                let (app, hand, close) = try await Self.open(layout)
+                defer { close() }
+                app.player.seek(to: 1); try await hand.settle(0.6); try hand.picture("words-\(layout)-before")
+                app.player.seek(to: 17.2); try await hand.settle(0.4)
+                for i in 0..<10 { try await hand.settle(0.1); try hand.picture("words-\(layout)-\(i)") }
+            }
+        }
+    }
+}

@@ -3,8 +3,11 @@ import SwiftUI
 extension View {
     /// SingBing's own scroll bar for the list or page inside: only a thumb, there while it scrolls. `outset` is how far
     /// the card's edge lies beside the list. The content fades out at the top and bottom unless it has glass of its own,
-    /// which a mask would cut off from what lies behind it.
-    func ownScrollBar(outset: Double = 0, fades: Bool = true) -> some View { modifier(OwnScrollBar(outset: outset, fades: fades)) }
+    /// which a mask would cut off from what lies behind it. `pulled` is called while somebody moves the thumb.
+    /// A page that scrolls by itself brings its own `position`.
+    func ownScrollBar(outset: Double = 0, fades: Bool = true, foot: Double = DS.Size.fade, position: Binding<ScrollPosition>? = nil, pulled: @escaping () -> Void = {}) -> some View {
+        modifier(OwnScrollBar(outset: outset, fades: fades, foot: foot, pulled: pulled, given: position))
+    }
     /// For a list that fills the page without a card: at its very edge, so that the times beside it stay free.
     func pageScrollBar(fades: Bool = true) -> some View { ownScrollBar(outset: DS.Size.barEdge, fades: fades) }
 }
@@ -47,27 +50,32 @@ extension View {
 private struct OwnScrollBar: ViewModifier {
     let outset: Double
     let fades: Bool
+    let foot: Double
+    let pulled: () -> Void
+    let given: Binding<ScrollPosition>?
     @State private var place = Scrolled()
-    @State private var position = ScrollPosition()
+    @State private var own = ScrollPosition()
     func body(content: Content) -> some View {
-        content
+        let position = given ?? $own
+        return content
             .scrollIndicators(.never)
-            .scrollPosition($position)
+            .scrollPosition(position)
             .onScrollGeometryChange(for: Scrolled.Place.self) { .init(offset: $0.contentOffset.y + $0.contentInsets.top, all: $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom, seen: $0.containerSize.height) } action: { _, new in place.update(new) }
-            .mask { if fades { Fade(place: place) } else { Rectangle() } }
-            .overlay(alignment: .topTrailing) { Thumb(place: place) { position.scrollTo(y: $0) }.offset(x: outset) }
+            .mask { if fades { Fade(place: place, foot: foot) } else { Rectangle() } }
+            .overlay(alignment: .topTrailing) { Thumb(place: place) { pulled(); position.wrappedValue.scrollTo(y: $0) }.offset(x: outset) }
     }
 }
 
 /// Opaque in the middle. At an edge the content fades only if there is more beyond it.
 private struct Fade: View {
     let place: Scrolled
+    let foot: Double
     var body: some View {
-        let top = min(max(place.offset, 0) / DS.Size.fade, 1), bottom = min(max(place.most - place.offset, 0) / DS.Size.fade, 1)
+        let top = min(max(place.offset, 0) / DS.Size.fade, 1), bottom = min(max(place.most - place.offset, 0) / foot, 1)
         VStack(spacing: 0) {
             LinearGradient(colors: [.black.opacity(1 - top), .black], startPoint: .top, endPoint: .bottom).frame(height: DS.Size.fade)
             Rectangle()
-            LinearGradient(colors: [.black, .black.opacity(1 - bottom)], startPoint: .top, endPoint: .bottom).frame(height: DS.Size.fade)
+            LinearGradient(colors: [.black, .black.opacity(1 - bottom)], startPoint: .top, endPoint: .bottom).frame(height: foot)
         }
     }
 }

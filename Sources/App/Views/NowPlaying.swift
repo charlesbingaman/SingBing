@@ -39,8 +39,8 @@ struct NowPlayingPage: View {
     private func stage(_ size: CGSize) -> some View {
         HStack(alignment: .bottom, spacing: DS.Space.l) {
             VStack(alignment: .leading, spacing: DS.Space.n) {
-                Spacer()
-                LyricLine().frame(maxWidth: size.width * 0.6, alignment: .leading).allowsHitTesting(false)
+                Spacer(minLength: 0)
+                StageLyrics(width: size.width * DS.Words.stageWidth)
                 SongTitle(font: DS.Font.stage)
             }
             .shadow(color: .black.opacity(0.6), radius: 18)
@@ -234,85 +234,6 @@ private struct WordsCard: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.ownScrollBar(outset: DS.Space.l)
-    }
-}
-
-/// Wakes up only when the next line begins.
-private struct LyricsView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var isStill
-    @State private var line: Int?
-    var body: some View {
-        let lyrics = app.now.lyrics
-        ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 15) {
-                    ForEach(Array((lyrics?.lines ?? []).enumerated()), id: \.offset) { i, one in
-                        let isNow = i == line
-                        Text(one.text.isEmpty ? "♪" : one.text)
-                            .font(isNow ? DS.Font.lyricNow : lyrics?.isSynced == true ? DS.Font.lyric : DS.Font.by)
-                            .foregroundStyle(isNow || lyrics?.isSynced != true ? DS.Ink.primary : DS.Ink.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .modifier(LineTap(start: one.start))
-                            .id(i)
-                    }
-                    Text("Lyrics: \(lyrics?.source ?? "")").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).padding(.top, 20)
-                }.padding(.vertical, 20)
-            }
-            .ownScrollBar(outset: DS.Space.l)
-            .onChange(of: line) { old, new in
-                guard let new else { return }
-                // Opened in the middle of a song, it starts at the right place.
-                if old == nil || isStill { return scroll.scrollTo(new, anchor: UnitPoint(x: 0, y: 0.33)) }
-                withAnimation(DS.Motion.move) { scroll.scrollTo(new, anchor: UnitPoint(x: 0, y: 0.33)) }
-            }
-        }
-        .task(id: Follow(clock: app.player.clock, track: app.now.track?.id, isVisible: app.isVisible, lines: lyrics?.lines.count ?? 0)) {
-            line = app.now.line(at: app.player.position)
-            while !Task.isCancelled, app.player.clock.isRunning, app.isVisible, let next = app.now.nextLineStart(after: app.player.position) {
-                try? await Task.sleep(for: .seconds(max(0.02, next - app.player.position - 0.14)))
-                guard !Task.isCancelled else { return }
-                line = app.now.line(at: app.player.position)
-            }
-        }
-    }
-}
-/// A line of timed lyrics leads to its place in the song, and shows it under the pointer.
-private struct LineTap: ViewModifier {
-    let start: Double?
-    @Environment(AppModel.self) private var app
-    func body(content: Content) -> some View {
-        if let start {
-            Button { app.player.seek(to: start); app.player.play() } label: { content.multilineTextAlignment(.leading) }
-                .buttonStyle(PressStyle(depth: DS.Depth.row, kind: .link)).tip("Play from here")
-        } else { content }
-    }
-}
-private struct Follow: Equatable { var clock: SongClock; var track: TrackID?; var isVisible: Bool; var lines: Int }
-
-/// Only the line that is sung, for the stage and the library's side panel.
-struct LyricLine: View {
-    var font = DS.Font.lyricNow
-    @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var isStill
-    @State private var line: Int?
-    var body: some View {
-        let lines = app.now.lyrics?.lines ?? []
-        // Not a Group: with nothing in it, its task would never start.
-        ZStack(alignment: .leading) {
-            if let line, lines.indices.contains(line), !lines[line].text.isEmpty {
-                Text(lines[line].text).font(font).foregroundStyle(DS.Ink.primary).lineLimit(2).id(line).transition(.line(isStill: isStill))
-            }
-        }
-        .animation(DS.Motion.swap, value: line)
-        .task(id: Follow(clock: app.player.clock, track: app.now.track?.id, isVisible: app.isVisible, lines: lines.count)) {
-            line = app.now.line(at: app.player.position)
-            while !Task.isCancelled, app.player.clock.isRunning, app.isVisible, let next = app.now.nextLineStart(after: app.player.position) {
-                try? await Task.sleep(for: .seconds(max(0.02, next - app.player.position - 0.14)))
-                guard !Task.isCancelled else { return }
-                line = app.now.line(at: app.player.position)
-            }
-        }
     }
 }
 

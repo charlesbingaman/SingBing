@@ -43,7 +43,6 @@ enum DS {
         static let time = SwiftUI.Font.system(size: 20, weight: .medium, design: .monospaced)
         static let level = SwiftUI.Font.system(size: 36, weight: .semibold, design: .monospaced)
         static let lyric = SwiftUI.Font.system(size: 29, weight: .medium)
-        static let lyricNow = SwiftUI.Font.system(size: 43, weight: .bold)
         /// Karaoke: what is sung grows with the page, and the small words beside it are read from across a room.
         static func sung(_ size: Double) -> SwiftUI.Font { display(size) }
         static let far = SwiftUI.Font.system(size: 17, weight: .medium, design: .monospaced)
@@ -93,6 +92,34 @@ enum DS {
     /// How far a press sinks. A row, a line and a cover are so large that the same part of them would be a jump, so they sink less.
     enum Depth { static let row = 0.985, key = 0.96 }
     /// Two springs for the whole app: `move` for a view, a panel or a menu that arrives, and `carry` for whatever is dragged, dropped, flies or snaps.
+    /// The words of the song, in the card and on the stage. A line is laid out once, and the one that is sung is only drawn larger.
+    enum Words {
+        static let size = 32.0, height = 40.0, grown = 1.25, gap = 14.0, foot = 48.0
+        /// Lines are broken at this part of the width, so that the large one always fits.
+        static let width = 0.8
+        /// Where the line that is sung rests in the card.
+        static let place = 0.33
+        static let glow = 0.24, blur = 18.0
+        /// The stage: the line that is sung, how large the two others are beside it, and the space above and below it.
+        static let stage = 43.0, stageQuiet = 26.0 / 43, above = 12.0, below = 14.0, stageWidth = 0.46, stageHeight = 46.0, stageFoot = 28.0
+        /// How white a line is that was sung, that is still to come, and on the stage before and after the one that is sung.
+        static let past = 0.38, coming = 0.62, before = 0.46, after = 0.66
+        /// The chip under the line that the pointer is on: how far it reaches past the words.
+        static let chipSides = 12.0, chipEnds = 6.0, chipTime = 56.0
+        static let untimed = SwiftUI.Font.system(size: 29, weight: .medium), time = SwiftUI.Font.system(size: 13, design: .monospaced)
+        static func font(_ size: Double, isHeavy: Bool = false) -> SwiftUI.Font { .system(size: size, weight: isHeavy ? .bold : .semibold) }
+
+        static let press = Animation.easeOut(duration: 0.08), chipOut = Animation.easeOut(duration: 0.18), fadeBack = Animation.easeOut(duration: 0.2), calm = Animation.easeOut(duration: 0.25)
+        /// The stage: how far a line comes up or leaves, and how long that takes.
+        static let rise = 12.0, arrive = Animation.easeOut(duration: 0.25).delay(0.1), leaveUp = Animation.easeOut(duration: 0.2), leave = Animation.easeOut(duration: 0.6)
+        static let light = Motion.carry, dim = Animation.easeOut(duration: 0.45)
+        /// The text glides on to the next line, or back to the song from farther away.
+        static let glide = Animation.spring(response: 0.55, dampingFraction: 1), back = Animation.spring(response: 0.7, dampingFraction: 1)
+        /// Where it is too far to glide, one place fades into the other. Each half takes this long.
+        static let cut = 0.07
+        /// Seconds: how long the words stay where somebody scrolled them, and until the chip comes back after that.
+        static let rest = 4.0, settled = 0.15
+    }
     enum Motion {
         static let press = Animation.easeOut(duration: 0.09), release = Animation.spring(duration: 0.18)
         static let hover = Animation.easeOut(duration: 0.12), hoverOut = Animation.easeOut(duration: 0.12), select = Animation.easeOut(duration: 0.25)

@@ -82,7 +82,7 @@ extension DragTests {
         let (songs, source) = try #require(await app.songs(in: .album(album.id)))
         app.perform(.showLibrary); app.open(.album(album.id))
         app.play(songs, from: source, at: 0)
-        let hand = Hand(app), row = CGPoint(x: 950, y: 488)
+        let hand = Hand(app), row = CGPoint(x: 950, y: 452)
         defer { app.player.pause(); hand.close() }
         try await hand.settle(2.5)
         try await hand.click(row)

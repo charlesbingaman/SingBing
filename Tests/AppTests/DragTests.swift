@@ -109,7 +109,7 @@ extension OneApp {
         try await hand.settle(1)
         let list = try queueFrame()
         // A click on a song of the album plays it, and one in the queue goes there.
-        try await hand.click(CGPoint(x: 950, y: 488))
+        try await hand.click(CGPoint(x: 950, y: 452))
         #expect(app.player.queue.current?.track == songs[4].id)
         app.play(songs, from: source, at: 0)
         app.player.pause()
@@ -153,7 +153,7 @@ extension OneApp {
         try await hand.settle()
 
         // From the album into the queue, a song and then a whole album by its cover.
-        let song = CGPoint(x: 900, y: 433), tile = CGPoint(x: 380, y: 740)
+        let song = CGPoint(x: 900, y: 397), tile = CGPoint(x: 380, y: 704)
         try await hand.pull(from: song, to: row(1, list))
         try hand.picture("drag-album")
         try await hand.drop()
