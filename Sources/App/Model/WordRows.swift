@@ -1,5 +1,6 @@
 import Foundation
 import Shared
+import SongParts
 
 /// The words of a song in the order in which they light up: its lines, and the long pauses between them.
 struct WordRows: Equatable {
@@ -12,12 +13,16 @@ struct WordRows: Equatable {
         var sung: Double
         /// When each word is sung, if somebody knows.
         var words: [Word] = []
+        /// Somebody listened, and didn't understand enough of this line. It lights up as a whole, because a wrong word is worse than none.
+        var isWhole = false
 
         /// From here on all of it is lit.
-        var lastLight: Double { words.last.map { $0.start + min(max($0.end - $0.start, 0.08), 1.5) } ?? max(sung, start + 0.3) }
+        var lastLight: Double { isWhole ? start + Self.whole : words.last.map { $0.start + min(max($0.end - $0.start, 0.08), 1.5) } ?? max(sung, start + 0.3) }
+        private static let whole = 0.25
         /// How many of its letters are lit at a place in the song. The last one is lit in part.
         func lit(at seconds: Double) -> Double {
             guard let text else { return 0 }
+            if isWhole { return Double(text.count) * min(max((seconds - start) / Self.whole, 0), 1) }
             guard !words.isEmpty else { return Double(text.count) * min(max((seconds - start) / max(sung - start, 0.3), 0), 1) }
             var all = 0.0
             for word in words {
@@ -59,6 +64,18 @@ struct WordRows: Equatable {
         }
     }
 
+    /// From what was heard. A line of which too little was understood lights up as a whole.
+    init?(heard: SungWords, hasIntro: Bool = false) {
+        let lines = heard.lines
+        guard let first = lines.first else { return nil }
+        if hasIntro { rows.append(Row(id: 0, text: nil, start: -1, end: first.start, sung: 0)) }
+        for (n, line) in lines.enumerated() {
+            let next = n + 1 < lines.count ? lines[n + 1].start : .infinity, end = max(min(line.end, next), line.start), isLong = next.isFinite && next - end > Self.pause
+            rows.append(Row(line, id: rows.count, end: isLong || !next.isFinite ? end : next, sung: end))
+            if isLong { rows.append(Row(id: rows.count, text: nil, start: end, end: next, sung: 0)) }
+        }
+    }
+
     func spot(at seconds: Double) -> Spot {
         guard let now = rows.lastIndex(where: { $0.start - Self.lead <= seconds }) else { return Spot() }
         let row = rows[now], lit = row.text == nil ? min(max(3 - Int((row.end - Self.lead - seconds).rounded(.up)) + 1, 0), 3) : 0
@@ -70,5 +87,15 @@ struct WordRows: Equatable {
         for row in rows where row.text == nil { times += (1...3).map { row.end - Self.lead - Double($0) }.filter { $0 > row.start } }
         if let last = rows.last { times.append(last.end + Self.after) }
         return times.filter { $0 > seconds + 0.001 }.min()
+    }
+}
+
+extension WordRows.Row {
+    init(_ line: SungWords.Line, id: Int, end: Double, sung: Double) {
+        self.init(id: id, text: line.text, start: line.start, end: end, sung: sung)
+        isWhole = !line.isHeard
+        guard line.isHeard else { return }
+        var at = 0
+        for word in line.words { words.append(.init(first: at, count: word.text.count, start: word.start, end: word.end)); at += word.text.count + 1 }
     }
 }

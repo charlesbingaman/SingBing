@@ -1,8 +1,10 @@
+import Analysis
 import AppKit
 import Foundation
 import MusicLibrary
-import Playback
+@testable import Playback
 import Shared
+import SongParts
 import SwiftUI
 import Testing
 @testable import SingBing
@@ -44,6 +46,49 @@ extension OneApp {
             #expect(row.lit(at: 12) == 0 && row.lit(at: 12.6) > 3 && row.lit(at: 15) == 7, "Without times of the words it fills evenly")
             row.words = [.init(first: 0, count: 3, start: 12, end: 12.02), .init(first: 4, count: 3, start: 14, end: 15)]
             #expect(abs(row.lit(at: 12.04) - 1.5) < 0.01 && row.lit(at: 13) == 3 && abs(row.lit(at: 14.5) - 5.5) < 0.01 && row.lit(at: 20) == 7)
+        }
+
+        /// The times of heard words go to the same rows. A line that wasn't understood lights up as a whole.
+        @Test func rowsOfHeardWords() throws {
+            func word(_ text: String, _ start: Double, _ sure: Double = 1) -> SungWords.Word { .init(text: text, start: start, end: start + 0.5, sure: sure) }
+            var sung = SungWords(heard: [])
+            sung.lines = [.init(words: [word("One", 12), word("two", 14)]), .init(words: [word("Three", 16, 0.5), word("four", 17, 0.5)]), .init(words: [word("Five", 30)])]
+            let rows = try #require(WordRows(heard: sung, hasIntro: true)).rows
+            #expect(rows.map(\.text) == [nil, "One two", "Three four", nil, "Five"] && rows.map(\.id) == [0, 1, 2, 3, 4])
+            #expect(rows[1].lit(at: 13) == 3 && abs(rows[1].lit(at: 14.25) - 5.5) < 0.01 && rows[1].end == 16)
+            #expect(rows[2].words.isEmpty && rows[2].lit(at: 16) == 0 && rows[2].lit(at: 16.3) == 10 && rows[3].start == 17.5 && rows[3].end == 30)
+        }
+
+        private struct Power: PowerSensing { let now: Allowance; func allowance() -> Allowance { now }; func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } } }
+        private final class Count: @unchecked Sendable { var heard = 0 }
+        /// While the words are on the screen, the song is listened to once. The sound doesn't know, and it isn't done twice.
+        @Test func theSingerIsHeardOnceBehindTheWords() async throws {
+            let app = try await AppTests.makeApp { FixedShares() }, count = Count()
+            let songs = try await app.library.tracks(TrackFilter(), sort: .album), song = try #require(songs.first { Demo.words(for: $0).0?.isSynced == true })
+            let lyrics = try #require(Demo.words(for: song).0), late = 0.7
+            let said = try #require(SungWords(lyrics, length: song.seconds)).lines.flatMap(\.words).map { SungWords.Word(text: $0.text, start: $0.start + late, end: $0.end + late, sure: 0.9) }
+            app.sung.hear = { _ in count.heard += 1; return said }
+            app.stage.shop.patience = 0.1
+            app.power = Power(now: .next(2))
+            defer { app.player.pause() }
+            app.play([song], from: QueueSource(kind: .album, name: song.album, key: song.albumID.value), at: 0)
+            try await AppTests.until("the words") { app.sung.isWaiting && app.player.isPlaying }
+            app.wordViews = 1
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(app.stage.shop.state == .idle && count.heard == 0, "On battery nobody listens for that")
+            app.wordViews = 0; app.power = Power(now: .all); try await Task.sleep(for: .milliseconds(100)); app.wordViews = 1
+            try await AppTests.until("the heard words") { app.sung.heard != nil }
+            let first = try #require(app.sung.heard?.lines.first), row = try #require(app.wordRows()?.rows.first)
+            #expect(abs(first.start - lyrics.lines.first { !$0.text.isEmpty }!.start! - late) < 0.01 && row.start == first.start && row.words.count == first.words.count)
+            #expect(count.heard == 1 && !app.stage.shop.core.hasSound, "The sound got parts that nobody asked for")
+            try await AppTests.until("the end of the work") { app.stage.shop.state == .idle && app.stage.shop.song == nil }
+            // Another app with the same files knows it from the start.
+            let again = SungText(storage: app.storage)
+            again.show(song.id, lyrics, length: song.seconds)
+            #expect(again.heard == app.sung.heard && !again.isWaiting)
+            var other = lyrics; other.lines.append(.init(start: song.seconds - 1, text: "One more"))
+            again.show(song.id, other, length: song.seconds)
+            #expect(again.heard == nil && again.isWaiting, "Other words have to be listened for anew")
         }
 
         @Test func theWordsGlide() async throws {

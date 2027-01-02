@@ -167,8 +167,8 @@ public struct CommandContext: Hashable, Sendable {
     public var upNextCount = 0
     public var canUndo = false
     public var canRedo = false
-    /// A song view lies over the page, so nothing of the page can be shown or hidden.
-    public var songViewIsOpen = false
+    /// The equalizer lies over the page and leaves no room for the queue.
+    public var hasNoQueue = false
     /// What undo and redo would do, such as "Move 3 Songs".
     public var undoName: String?
     public var redoName: String?
@@ -190,7 +190,7 @@ public struct CommandContext: Hashable, Sendable {
         case .rescan: hasFolder && !isLooking
         // The one that is chosen stays available, or nobody could see that it is.
         case .showLocalOnly, .showAppleMusicOnly: hasAppleMusic || isActive(command)
-        case .toggleQueue: !songViewIsOpen
+        case .toggleQueue: !hasNoQueue
         case .karaoke, .insideTheSong: hasSong || isActive(command)
         case .goBack: canGoBack
         case .goForward: canGoForward

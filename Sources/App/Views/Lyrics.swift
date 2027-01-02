@@ -96,7 +96,7 @@ private struct LitLetters: TextRenderer {
 }
 
 /// The light on the line that is sung. It moves with the song, so it is drawn anew until the last word is lit, and no longer.
-private struct LitWords<Letters: View>: View {
+struct LitWords<Letters: View>: View {
     let row: WordRows.Row
     let text: Letters
     @Environment(AppModel.self) private var app
@@ -150,11 +150,28 @@ private struct Silent: ButtonStyle {
     }
 }
 
+extension AppModel {
+    /// The words of the playing song in the order in which they light up: by what was heard, or by the times of their lines.
+    func wordRows(hasIntro: Bool = false) -> WordRows? {
+        if let heard = sung.heard, now.track?.id == player.current?.id { return WordRows(heard: heard, hasIntro: hasIntro) }
+        return WordRows(now.lyrics, hasIntro: hasIntro)
+    }
+}
+
+/// While it is on the screen, the Mac finds out when each word is sung.
+struct ShowsWords: ViewModifier {
+    @Environment(AppModel.self) private var app
+    func body(content: Content) -> some View { content.onAppear { app.wordViews += 1 }.onDisappear { app.wordViews -= 1 } }
+}
+
 /// The words of the song in their card.
 struct LyricsView: View {
+    var body: some View { Words().modifier(ShowsWords()) }
+}
+private struct Words: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        if let rows = WordRows(app.now.lyrics) { TimedWords(rows: rows, source: app.now.lyrics?.source ?? "").id(app.now.track?.id) }
+        if let rows = app.wordRows() { TimedWords(rows: rows, source: app.now.lyrics?.source ?? "").id(app.now.track?.id) }
         else if let lyrics = app.now.lyrics { PlainLyrics(lyrics: lyrics, length: app.now.track?.seconds ?? 0).id(app.now.track?.id) }
     }
 }
@@ -464,7 +481,7 @@ struct StageLyrics: View {
     private static var top: Double { row * quiet + DS.Words.above }
 
     var body: some View {
-        if let rows = WordRows(app.now.lyrics, hasIntro: true) {
+        if let rows = app.wordRows(hasIntro: true) {
             ZStack(alignment: .topLeading) {
                 lines(rows.rows).id(cuts).transition(.opacity)
             }

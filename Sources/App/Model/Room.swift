@@ -30,5 +30,9 @@ extension AppModel {
     /// Between the sections and the queue a page has no more than some 440 points.
     var isNarrow: Bool { roomWidth < 1180 }
     var queueIsFolded: Bool { menuIsOpen && windowSize.width > 0 && page(beside: menuWidth) < Self.enough }
-    var queueIsShown: Bool { !queueIsFolded && (settings.choices.queueShown[page] ?? true) }
+    /// Karaoke and Inside the Song share the queue of Now Playing: open there, open here.
+    var queuePage: Page { stageIsOpen ? .nowPlaying : page }
+    var queueIsShown: Bool { !queueIsFolded && (settings.choices.queueShown[queuePage] ?? true) }
+    /// As wide beside the library as beside a song view.
+    static func queueWidth(in width: Double) -> Double { width < 1000 ? 280 : min(DS.Size.queue, max(320, width * 0.27)) }
 }

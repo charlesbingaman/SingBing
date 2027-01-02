@@ -1,10 +1,11 @@
 import AppKit
+import LivingColor
 import SwiftUI
 
 /// How much of the singer is left. The only control on the page, moved in a straight line.
 struct VoiceBar: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var isStill
+    @Environment(\.scheme) private var scheme
     @State private var isHovered = false
     @State private var isHeld = false
     /// Nobody has touched or moved anything for a while.
@@ -13,7 +14,7 @@ struct VoiceBar: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        let stage = app.stage, isLocked = stage.isLocked, amount = stage.amount, voice = stage.colors.voice
+        let stage = app.stage, isLocked = stage.isLocked, amount = stage.amount
         let isDim = app.stillness.isStill && !isHeld
         VStack(spacing: DS.Space.s) {
             HStack(spacing: DS.Space.n) {
@@ -29,9 +30,9 @@ struct VoiceBar: View {
                 ZStack(alignment: .leading) {
                     Capsule(style: .circular).fill(DS.Ink.fillFaint)
                     // On its way, it fills with what is done.
-                    Capsule(style: .circular).fill(isLocked ? DS.Ink.fillFaint : voice.opacity(0.38)).opacity(isLocked && stage.shop.state != .working ? 0 : 1)
+                    Capsule(style: .circular).fill(isLocked ? AnyShapeStyle(DS.Ink.fillFaint) : AnyShapeStyle(LinearGradient(colors: [scheme.field1Color, scheme.field2Color, scheme.accentColor], startPoint: .leading, endPoint: .trailing).opacity(0.55))).opacity(isLocked && stage.shop.state != .working ? 0 : 1)
                         .frame(width: isLocked ? max(DS.Size.voiceBar, space.size.width * stage.shop.progress) : x + knob + edge)
-                    Circle().fill(.white.opacity(isLocked ? 0.38 : 1)).overlay { Circle().strokeBorder(isLocked ? Color.black.opacity(0.3) : voice, lineWidth: 3).padding(5) }
+                    Circle().fill(.white.opacity(isLocked ? 0.38 : 1)).overlay { Circle().strokeBorder(isLocked ? Color.black.opacity(0.3) : scheme.accentColor, lineWidth: 3).padding(5) }
                         .frame(width: knob, height: knob).nudged(by: stage.nudges)
                         .scaleEffect(isHeld ? 1.1 : isHovered && !isLocked ? 1.04 : 1).offset(x: x)
                 }
@@ -64,7 +65,7 @@ struct VoiceBar: View {
         }
         .opacity(isDim ? 0.38 : 1).animation(isDim ? DS.Motion.fadeAway : DS.Motion.hover, value: isDim)
         .animation(DS.Motion.hover, value: isHovered).animation(DS.Motion.hover, value: isHeld).animation(DS.Motion.calm(), value: isLocked)
-        .animation(DS.Motion.swap, value: note(stage))
+        .animation(DS.Motion.swap, value: note(stage)).animation(.easeInOut(duration: 0.6), value: scheme)
         .onAppear { wasLocked = isLocked }
         .task(id: isLocked) {
             defer { wasLocked = isLocked }

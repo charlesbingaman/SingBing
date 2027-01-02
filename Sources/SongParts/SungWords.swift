@@ -2,10 +2,16 @@ import Foundation
 import Shared
 
 /// What is sung, and when.
-public struct SungWords: Sendable, Equatable {
-    public struct Word: Sendable, Equatable { public var text: String, start: Double, end: Double, sure: Double }
-    public struct Line: Sendable, Equatable, Identifiable {
+public struct SungWords: Codable, Sendable, Equatable {
+    public struct Word: Codable, Sendable, Equatable {
+        public var text: String, start: Double, end: Double
+        /// 1 if it was heard, less if its time is only an estimate.
+        public var sure: Double
+        public init(text: String, start: Double, end: Double, sure: Double) { (self.text, self.start, self.end, self.sure) = (text, start, end, sure) }
+    }
+    public struct Line: Codable, Sendable, Equatable, Identifiable {
         public var words: [Word]
+        public init(words: [Word]) { self.words = words }
         public var id: Double { start }
         public var start: Double { words.first?.start ?? 0 }
         public var end: Double { words.last?.end ?? 0 }

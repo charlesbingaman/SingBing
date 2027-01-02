@@ -21,7 +21,7 @@ struct LibraryPage: View {
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 // A lifted cover and its ring reach a little beyond the list.
                 .clipShape(Rectangle().inset(by: -Lift.room)).focusSection()
-                if app.queueIsShown { SidePanel().frame(width: isNarrow ? 280 : min(DS.Size.queue, max(320, space.size.width * 0.27))).focusSection() }
+                if app.queueIsShown { SidePanel().frame(width: AppModel.queueWidth(in: space.size.width)).focusSection() }
             }
         }
         .onAppear { app.picks.followFavorites(in: app.library) }
@@ -899,8 +899,8 @@ struct SongRow: View {
     private func start() { app.press(track, orPlay: play) }
 }
 
-/// The playing song, its line and the queue, beside the library.
-private struct SidePanel: View {
+/// The playing song, its line and the queue, beside the library and the song views.
+struct SidePanel: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {

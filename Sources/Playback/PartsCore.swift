@@ -86,6 +86,8 @@ public final class PartsCore: @unchecked Sendable {
         // What the player has ready already will be mixed with these. This may be the main thread, which doesn't wait either.
         Self.readers.async { [self] in bringIn() }
     }
+    /// Whether it holds the parts of any song.
+    var hasSound: Bool { slot(0) { $0.load(ordering: .relaxed) } != nil }
     private static let readers = DispatchQueue(label: "SingBing.parts", qos: .userInitiated)
 
     /// The stretches that the player has read ahead, the newest last.

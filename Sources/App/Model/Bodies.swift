@@ -141,6 +141,13 @@ extension StagePoint { var size: Double { (x * x + y * y).squareRoot() } }
         }
         fingers[id] = finger
     }
+    /// The stage moved below a finger that rests. That is no movement of the finger.
+    func carry(_ id: Int, _ p: StagePoint) {
+        guard var f = fingers[id] else { return }
+        f.start += p - f.last; f.last = p
+        fingers[id] = f
+        if let i = f.body { let edge = half - 20, goal = p + f.offset; bodies[i].at = StagePoint(min(edge.x, max(-edge.x, goal.x)), min(edge.y, max(-edge.y, goal.y))) }
+    }
     func move(_ id: Int, _ p: StagePoint, _ time: Double) {
         guard var f = fingers[id] else { return }
         f.moved = max(f.moved, (p - f.start).size)

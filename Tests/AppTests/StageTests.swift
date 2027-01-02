@@ -217,6 +217,38 @@ extension OneApp {
             #expect(app.stage.shop.song == nil)
         }
 
+        /// The queue opens beside the song views as beside the library, and the sound, the voice and the place in the song stay.
+        @Test func theQueueOpensBesideTheSong() async throws {
+            let app = try await app(), hand = DragTests.Hand(app, CGSize(width: 1728, height: 1000)), before = app.settings.choices.queueShown
+            defer { hand.close(); app.songView = nil; app.settings.choices.queueShown = before }
+            app.windowSize = CGSize(width: 1728, height: 1000)
+            try await play(app)
+            app.settings.choices.queueShown[.nowPlaying] = false
+            app.perform(.karaoke)
+            try await AppTests.until("the song") { app.stage.shop.isAwake }
+            try await hand.settle(1); app.stage.jumpAmount(to: 0.3); run(app, 1)
+            let wide = app.stage.room, song = app.player.current?.id
+            #expect(!app.queueIsShown && app.commandContext.isAvailable(.toggleQueue))
+            #expect(!app.stage.needsFrames, "The black stage is drawn again and again below the words")
+            app.perform(.toggleQueue); try await hand.settle(1); run(app, 1)
+            let narrow = app.stage.room, queue = AppModel.queueWidth(in: wide.width)
+            #expect(app.queueIsShown && app.settings.choices.queueShown[.nowPlaying] == true, "It is the same queue as on Now Playing")
+            #expect(abs(wide.width - narrow.width - queue - DS.Space.n) < 1 && narrow.minX == wide.minX && narrow.height == wide.height, "\(wide) became \(narrow)")
+            #expect(app.stage.amount == 0.3 && app.player.current?.id == song && app.player.isPlaying && app.songView == .karaoke)
+            app.perform(.insideTheSong); try await hand.settle(0.6); run(app, 2)
+            #expect(app.stage.isApart && abs(app.stage.bodies.half.x - narrow.width / 2) < 1)
+            // A body that is held stays under the finger while the stage gets wider.
+            let from = app.stage.bodies.home(2); app.stage.down(1, from, 1); app.stage.move(1, from * 0.6, 1.2); run(app, 0.1)
+            func seen() -> StagePoint { app.stage.bodies.bodies[2].at + StagePoint(app.stage.drawnRoom.midX, app.stage.drawnRoom.midY) }
+            let held = seen()
+            // The command would first bring the main window to the front, and a test has none.
+            app.settings.choices.queueShown[.nowPlaying] = false; try await hand.settle(1); run(app, 1)
+            #expect((seen() - held).size < 2 && abs(app.stage.drawnRoom.width - wide.width) < 1, "It went from \(held) to \(seen())")
+            app.stage.up(1, from, 3)
+            app.songView = .equalizer
+            #expect(!app.commandContext.isAvailable(.toggleQueue))
+        }
+
         @Test func aNewSongStaysInTheView() async throws {
             let app = try await app()
             defer { app.songView = nil }
@@ -466,7 +498,7 @@ extension OneApp {
             try await AppTests.until("the missing model") { app.stage.shop.state == .missing }
             try await hand.settle(0.6); try hand.picture("rest-missing-karaoke")
             app.perform(.insideTheSong); try await hand.settle(0.6); try hand.picture("rest-missing-inside")
-            app.perform(.karaoke); app.player.pause()
+            app.perform(.karaoke); app.player.pause(); try await hand.settle(1)
             let id = try #require(app.player.current?.id)
             app.sung.show(id, nil, length: 60); try await hand.settle(0.5); try hand.picture("rest-no-words")
             let plain = Lyrics(lines: (1...30).map { .init(start: nil, text: "Line \($0) that somebody wrote down without its time") }, source: "File")
@@ -504,12 +536,18 @@ extension OneApp {
                 }
                 // A window that isn't drawn yet can miss what changes in the same moment.
                 try await hand.settle(0.5)
+                app.settings.choices.queueShown[.nowPlaying] = false
                 app.perform(.karaoke)
                 try await AppTests.until("the song") { stage.shop.isAwake }
                 app.player.seek(to: 20); try await hand.settle(0.5); run(2)
                 try await take("karaoke-full")
                 stage.jumpAmount(to: 0.55); run(1); try await take("karaoke-guide")
+                for style in VisualizerStyle.allCases { app.settings.choices.visualizer = style; try await hand.settle(0.8); try await take("karaoke-\(style)") }
+                app.settings.choices.visualizer = nil
                 stage.jumpAmount(to: 0); run(1); try await take("karaoke-gone")
+                app.settings.choices.queueShown[.nowPlaying] = true; try await hand.settle(1); try await take("karaoke-queue")
+                app.perform(.insideTheSong); try await hand.settle(0.5); run(2); try await take("inside-queue"); app.perform(.karaoke); try await hand.settle(0.5)
+                app.settings.choices.queueShown[.nowPlaying] = false; try await hand.settle(1)
                 app.perform(.insideTheSong); try await hand.settle(0.3); run(0.25); try await take("inside-opening")
                 run(2); stage.bodies.bringBack(0); run(1); try await take("inside-apart")
                 let from = stage.bodies.home(2)

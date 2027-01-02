@@ -5,8 +5,9 @@ import Playback
 import Shared
 import SongParts
 
-/// Takes the playing song apart into voice, drums, bass and the rest, and then the next one. It works only while somebody
-/// has Karaoke or Inside the Song open, and lets go of everything soon after.
+/// Takes the playing song apart into voice, drums, bass and the rest, and then the next one. It works while somebody has
+/// Karaoke or Inside the Song open, and lets go of everything soon after. For the times of the words alone it takes
+/// the playing song apart behind everything else, and the sound knows nothing of it.
 @MainActor @Observable final class PartsShop {
     enum State: Equatable {
         /// Nothing plays, or nobody wants it.
@@ -49,12 +50,19 @@ import SongParts
     }
     @ObservationIgnored private var jobs: [Job] = []
     @ObservationIgnored private var isWanted = false
+    @ObservationIgnored private var isForWords = false
+    /// The sound side has the parts.
+    @ObservationIgnored private var isFed = false
     @ObservationIgnored private var work: Task<Void, Never>?
     /// The one before may still be busy with a piece after it was called off. Two at once would need twice the memory.
     @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private var leaving: Task<Void, Never>?
     /// Seconds that the finished songs stay after the view was closed, for somebody who comes right back.
     @ObservationIgnored var stays = 30.0
+    /// Seconds that a song plays before it is taken apart for its words alone. Somebody may be looking for another one.
+    @ObservationIgnored var patience = 4.0
+    /// Seconds between two pieces for the words alone, for everything else that is drawn and computed.
+    private static let breath = 0.1
     private static let log = Logger(subsystem: "SingBing", category: "parts")
 
     init(core: PartsCore = PartsCore(), find: @escaping (Track) throws -> URL, make: @escaping @Sendable () throws -> any PartsSplitting) {
@@ -62,12 +70,16 @@ import SongParts
     }
 
     /// Says what plays and what comes next. Told whenever that or the open view changes.
-    func look(_ now: Track?, next: Track?, isWanted: Bool) {
-        self.isWanted = isWanted
-        guard isWanted else { return leave() }
-        leaving?.cancel(); leaving = nil
+    /// - Parameter forWords: nobody has such a view open, and the singer is still needed for the times of the words.
+    func look(_ now: Track?, next: Track?, isWanted: Bool, forWords: Bool = false) {
+        let wasWanted = self.isWanted
+        (self.isWanted, isForWords) = (isWanted, forWords && !isWanted)
+        // What was begun in the one way goes on in the other.
+        if wasWanted != isWanted { work?.cancel(); work = nil }
+        if isWanted { leaving?.cancel(); leaving = nil; isFed = true } else { leave() }
+        guard isWanted || isForWords else { return }
         var new: [Job] = []
-        for track in [now, next].compactMap({ $0 }) where track.access == .open && !track.isStream && track.seconds <= Self.longest && !new.contains(where: { $0.track.id == track.id }) {
+        for track in [now, isWanted ? next : nil].compactMap({ $0 }) where track.access == .open && !track.isStream && track.seconds <= Self.longest && !new.contains(where: { $0.track.id == track.id }) {
             if let old = jobs.first(where: { $0.track.id == track.id }) { new.append(old) } else if let address = try? find(track) { new.append(Job(track, address)) }
         }
         jobs = new
@@ -88,18 +100,23 @@ import SongParts
     }
 
     private func leave() {
-        work?.cancel(); work = nil
-        guard leaving == nil, !jobs.isEmpty || state != .idle else { return }
+        if !isForWords { work?.cancel(); work = nil }
+        guard isFed else { if !isForWords, !jobs.isEmpty || state != .idle { empty() }; return }
+        guard leaving == nil else { return }
         leaving = Task { [weak self, stays] in
             guard (try? await Task.sleep(for: .seconds(stays))) != nil, let self else { return }
-            self.jobs = []; self.playing = nil; self.isApple = false; self.leaving = nil
-            self.feed(); self.tell()
+            (self.leaving, self.isFed) = (nil, false)
+            if self.isForWords { self.feed() } else { self.empty() }
         }
+    }
+    private func empty() {
+        (jobs, playing, isApple, isTooLong) = ([], nil, false, false)
+        feed(); tell()
     }
 
     /// Hands the sound side what there is.
     private func feed() {
-        let sounds = jobs.compactMap { job in
+        let sounds = !isFed ? [] : jobs.compactMap { job in
             job.song.map { PartsSound(url: job.address, parts: $0.parts, frames: $0.frames, step: $0.pieces.step, done: $0.done, count: $0.pieces.count, owner: $0) }
         }
         core.use(sounds)
@@ -118,14 +135,16 @@ import SongParts
     }
 
     private func run() {
-        guard work == nil, isWanted, !isMissing, jobs.contains(where: \.needsWork) else { return }
-        let task = Task { [weak self, make, last] in
+        guard work == nil, isWanted || isForWords, !isMissing, jobs.contains(where: \.needsWork) else { return }
+        let isQuiet = isForWords, priority = isQuiet ? TaskPriority.utility : .userInitiated
+        let task = Task { [weak self, make, last, patience] in
             await last?.value
+            if isQuiet { try? await Task.sleep(for: .seconds(patience)) }
             guard !Task.isCancelled else { return }
             // It holds up to two gigabytes, so it is made for the work and gone with it.
             let begin = ContinuousClock.now
             let splitter: any PartsSplitting
-            do { splitter = try await Task.detached(priority: .userInitiated) { try make() }.value } catch {
+            do { splitter = try await Task.detached(priority: priority) { try make() }.value } catch {
                 Self.log.error("The model can't be used: \(String(describing: error), privacy: .public)")
                 guard let self, !Task.isCancelled else { return }
                 (self.isMissing, self.work) = (true, nil)
@@ -135,7 +154,7 @@ import SongParts
                 do {
                     if job.song == nil {
                         let address = job.address, piece = splitter.piece
-                        let (sound, song) = try await Task.detached(priority: .userInitiated) {
+                        let (sound, song) = try await Task.detached(priority: priority) {
                             let sound = try await SongSound(address)
                             return (sound, try SplitSong(frames: sound.left.count, piece: piece))
                         }.value
@@ -145,7 +164,8 @@ import SongParts
                     }
                     guard let self, let sound = job.sound, let song = job.song else { return }
                     if let slot = song.nextSlot(from: job.track.id == self.playing ? self.place() : 0) {
-                        await Task.detached(priority: .userInitiated) { song.split(slot, of: sound, with: splitter) }.value
+                        await Task.detached(priority: priority) { song.split(slot, of: sound, with: splitter) }.value
+                        if isQuiet { try? await Task.sleep(for: .seconds(Self.breath)) }
                         if Task.isCancelled { return }
                         if !self.isAwake { Self.log.info("The first piece took \((ContinuousClock.now - begin) / .seconds(1), format: .fixed(precision: 2)) s") }
                     }

@@ -58,7 +58,13 @@ import UniformTypeIdentifiers
     var songView: SongView? { didSet { if songView != oldValue { stage.show(songView); lookAround() } } }
     /// Karaoke and Inside the Song.
     let stage: SongStage
-    let sung = SungText()
+    let sung: SungText
+    /// How many views show the words of the song now. Only for them is the singer listened to.
+    var wordViews = 0
+    /// Says whether the Mac has power to spare for that.
+    @ObservationIgnored var power: any PowerSensing = MacPower()
+    /// A longer song takes too much memory for something that nobody asked for.
+    private static let longestForWords = 600.0
     let stillness = Stillness()
     /// The edge that the strip would go to if it were let go now, while it is dragged.
     var stripGoal: Edge?
@@ -138,6 +144,8 @@ import UniformTypeIdentifiers
             return try Splitter(package: package)
         }
         stage = SongStage(shop: shop, storage: storage)
+        sung = SungText(storage: storage)
+        takesApart = !isDemo || splitting != nil
         player = Player(source: folder, storage: storage, files: FilePlayer(parts: shop.core, equalizer: equalizer.control.core), protected: engine.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
@@ -338,20 +346,26 @@ import UniformTypeIdentifiers
     }
 
     /// What karaoke and Inside the Song have to know about the music.
-    private struct Around: Equatable { var now: Track?, next: Track?, view: SongView?, isPlaying: Bool, lyrics: Lyrics?, isReady: Bool }
+    private struct Around: Equatable { var now: Track?, next: Track?, view: SongView?, isPlaying: Bool, lyrics: Lyrics?, isReady: Bool, showsWords: Bool, isWaiting: Bool }
+    @ObservationIgnored private let takesApart: Bool
     private var around: Around {
         let queue = player.queue
         return Around(now: player.current, next: (queue.upNext + queue.rest).lazy.compactMap { [index] in index[$0.track] }.first, view: songView, isPlaying: player.isPlaying,
-                      lyrics: now?.track?.id == player.current?.id ? now?.lyrics : nil, isReady: stage.shop.state == .ready)
+                      lyrics: now?.track?.id == player.current?.id ? now?.lyrics : nil, isReady: stage.shop.state == .ready, showsWords: wordViews > 0 && isVisible, isWaiting: sung.isWaiting)
     }
     private func lookAround() {
         let around = around
         stage.isPlaying = around.isPlaying
-        stage.length = around.now?.seconds ?? 0
-        stage.shop.look(around.now, next: around.next, isWanted: stageIsOpen)
-        guard songView == .karaoke else { return sung.stop() }
         sung.show(around.now?.id, around.lyrics, length: around.now?.seconds ?? 0)
+        stage.shop.look(around.now, next: around.next, isWanted: stageIsOpen, forWords: needsSinger(around))
         if stage.shop.state == .ready, let song = stage.shop.song, let id = around.now?.id { sung.listen(to: song, of: id) }
+    }
+
+    /// The words are on the screen, and nobody has heard yet when each of them is sung. On battery that can wait.
+    private func needsSinger(_ around: Around) -> Bool {
+        guard takesApart, songView == nil, around.showsWords, sung.isWaiting, let track = around.now, track.access == .open, !track.isStream, track.seconds <= Self.longestForWords else { return false }
+        // What was begun is finished, also while the music rests.
+        return (around.isPlaying || stage.shop.song != nil) && power.allowance() == .all
     }
 
     private func songChanged(_ track: Track?) {

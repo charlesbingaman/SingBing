@@ -31,6 +31,35 @@ extension SongViewFrame where Controls == EmptyView {
     init(view: SongView, @ViewBuilder content: () -> Content) { self.init(view: view, controls: { EmptyView() }, content: content) }
 }
 
+/// A song view, and the queue at its right as it stands beside the library. Everything slides over to make room for it.
+struct BesideQueue<Content: View>: View {
+    /// Gets its width as it will be once everything is in place, so that words are broken into lines only once.
+    @ViewBuilder let content: (Double) -> Content
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    /// Less than this is no room for a song view. Then the queue lies over it.
+    private static var least: Double { 560 }
+    var body: some View {
+        GeometryReader { space in
+            let all = space.size.width, queue = AppModel.queueWidth(in: all), isOpen = app.queueIsShown, left = all - queue - DS.Space.n, lies = left < Self.least
+            let way = isStill ? AnyTransition.opacity : .move(edge: .trailing).combined(with: .opacity)
+            HStack(spacing: DS.Space.n) {
+                content(isOpen && !lies ? left : all).frame(maxWidth: .infinity, maxHeight: .infinity)
+                if isOpen, !lies { SidePanel().frame(width: queue).focusSection().transition(way) }
+            }
+            .overlay(alignment: .trailing) {
+                if isOpen, lies {
+                    ZStack(alignment: .trailing) {
+                        Color.black.opacity(0.6).contentShape(Rectangle()).onTapGesture { app.perform(.toggleQueue) }.accessibilityHidden(true)
+                        SidePanel().frame(width: min(queue, all)).focusSection().transition(way)
+                    }.transition(.opacity)
+                }
+            }
+        }
+        .onChange(of: app.queueIsShown) { app.stage.makeRoom() }
+    }
+}
+
 private struct FadesWhenStill: ViewModifier {
     @Environment(AppModel.self) private var app
     func body(content: Content) -> some View {

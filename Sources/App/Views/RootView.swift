@@ -112,8 +112,8 @@ struct RootView: View {
                             SongViewFrame(view: .equalizer) { EqualizerHead(desk: app.equalizer) } content: {
                                 EqualizerPage(desk: app.equalizer, isPlaying: app.player.isPlaying, undoKey: app.key(of: .undoQueue)?.symbol, redoKey: app.key(of: .redoQueue)?.symbol) { text, undo in app.say(text, action: .init(title: "Undo", run: undo)) }
                             }.transition(.opacity)
-                        case .karaoke: SongViewFrame(view: .karaoke) { KaraokePage() }.transition(.opacity)
-                        case .inside: SongViewFrame(view: .inside) { InsidePage() }.transition(.opacity)
+                        case .karaoke: SongViewFrame(view: .karaoke) { BesideQueue { KaraokePage(width: $0) } }.transition(.opacity)
+                        case .inside: SongViewFrame(view: .inside) { BesideQueue { _ in InsidePage() } }.transition(.opacity)
                         case nil:
                             switch app.page {
                             case .nowPlaying: NowPlayingPage()
@@ -392,7 +392,7 @@ private struct TopBar: View {
                 }
                 PillButton(symbol: "magnifyingglass") { app.perform(.commandSearch) }.accessibilityLabel("Search").tip("Search and commands", shortcut: app.key(of: .commandSearch)?.symbol)
                 Spacer(minLength: 0)
-                PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown && app.songView == nil) { app.perform(.toggleQueue) }.disabled(app.songView != nil).accessibilityLabel("Queue").tip(app.songView != nil ? "The queue shows beside the library and Now Playing" : app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
+                PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown && !app.equalizerIsOpen) { app.perform(.toggleQueue) }.disabled(app.equalizerIsOpen).accessibilityLabel("Queue").tip(app.equalizerIsOpen ? "The queue shows beside the library and Now Playing" : app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
                 if app.page == .nowPlaying, app.roomWidth > 1250 {
                     SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.calm()) { app.settings.choices.layout = new } }
                         .accessibilityElement(children: .contain).accessibilityLabel("Layout").glassEffectTransition(.identity)

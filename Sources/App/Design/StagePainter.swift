@@ -78,8 +78,8 @@ import SongParts
         }
     }
 
-    /// The singer: one closed line, three times inside itself. `dotted` from 0 to 1 when the voice is gone.
-    private func voice(_ m: BodyMotion, _ s: Double, _ a: Double, dotted: Bool = false) {
+    /// The singer: one closed line, three times inside itself.
+    private func voice(_ m: BodyMotion, _ s: Double, _ a: Double) {
         let radius = 54 * s * (0.55 + 0.6 * m.open), t = m.time, count = max(120, Int(radius * 1.6))
         for k in 0..<3 {
             let kd = Double(k)
@@ -89,10 +89,8 @@ import SongParts
                 return StagePoint(cos(th), sin(th)) * ((radius - kd * 8 * s) * (1 + w))
             }
             let width = (2.6 - kd * 0.6) * max(0.7, min(2.2, s)), alpha = a * (1 - kd * 0.32) * (0.45 + 0.55 * m.open)
-            if dotted {
-                let every = max(1, Int(11 / (radius * 2 * .pi / Double(count)).rounded(.up)))
-                for j in stride(from: 0, to: count, by: every) { dot(at(j), width / 2, colors[0], alpha / (0.45 + 0.55 * m.open)) }
-            } else { var p = at(0); for j in 1...count { let q = at(j); line(p, q, width, colors[0], alpha, glow: k == 0 ? 7 : 0); p = q } }
+            var p = at(0)
+            for j in 1...count { let q = at(j); line(p, q, width, colors[0], alpha, glow: k == 0 ? 7 : 0); p = q }
         }
     }
     private func drums(_ m: BodyMotion, _ s: Double, _ a: Double) {
@@ -132,8 +130,8 @@ import SongParts
         var colors = PartColors.resting.all
         /// Less when nothing can be taken apart.
         var light = 1.0
-        /// Karaoke: how far the singer's ring has gone to its place at the right, and how much of the voice is left.
-        var karaoke = 0.0, amount = 1.0, ringAt = StagePoint.zero, ringSize = 1.0
+        /// Karaoke: how far the four have gone out. Its page has words and a visualizer of its own.
+        var karaoke = 0.0
         /// A finger resting on the whole song: where, and how full its ring is.
         var hold: (at: StagePoint, full: Double)?
         var keyboard = false
@@ -197,8 +195,7 @@ import SongParts
             arc(.zero, bodies.R * 0.6, 1, Self.white, (0.09 + 0.10 * held) * bodies.apart, dots: (2, 7))
         }
         for (i, b) in bodies.bodies.enumerated() {
-            let gone = i == 0 ? 1 : others
-            light = Float(gone)
+            light = Float(others)
             if b.place == .away {
                 let breath = 0.5 + 0.5 * sin(m.time * 2 + Double(i))
                 dot(b.spark, 4.5, colors[i], 0.55 + 0.25 * breath, glow: 6)
@@ -206,17 +203,13 @@ import SongParts
                 if scene.keyboard, bodies.picked == i { arc(b.spark, 17, 2, Self.white, 1) }
                 continue
             }
-            var s = bodies.scale(i), a = (bodies.alone.map { $0 == i ? 1 : 0.22 } ?? 1) * scene.light, at = b.at, dotted = false
-            if i == 0, scene.karaoke > 0 {
-                let k = scene.karaoke
-                at += (scene.ringAt - at) * k; s += (scene.ringSize - s) * k
-                a *= 1 - k + k * (0.22 + 0.78 * scene.amount); dotted = k > 0.5 && scene.amount < 0.005
-            }
+            var s = bodies.scale(i), a = (bodies.alone.map { $0 == i ? 1 : 0.22 } ?? 1) * scene.light
+            let at = b.at
             line(.zero, at, 1, Self.white, (0.07 + 0.12 * b.press) * bodies.apart * others)
             s *= 1 + 0.04 * b.press; a *= 1 + 0.35 * b.press
             origin = at
             switch b.part {
-            case .voice: voice(m, s, a, dotted: dotted)
+            case .voice: voice(m, s, a)
             case .drums: drums(m, s, a)
             case .bass: bass(m, s, a)
             case .rest: rest(m, s, a)

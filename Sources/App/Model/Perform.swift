@@ -25,7 +25,7 @@ extension AppModel {
         c.upNextCount = queue.upNext.count
         (c.canUndo, c.canRedo, c.undoName, c.redoName) = (canUndo, canRedo, undoName, redoName)
         func on(_ command: AppCommand) { c.active.insert(command) }
-        c.songViewIsOpen = songView != nil
+        c.hasNoQueue = equalizerIsOpen
         if let songView { on(songView.command) }
         if equalizerIsOpen {
             (c.canUndo, c.canRedo, c.undoName, c.redoName) = (equalizer.control.canUndo && !equalizer.isLocked, equalizer.control.canRedo && !equalizer.isLocked, nil, nil)
@@ -92,7 +92,7 @@ extension AppModel {
         case .toggleQueue:
             withAnimation(DS.Motion.calm()) {
                 // There isn't room for both. Asking for the queue closes the menu.
-                if queueIsFolded { panel = nil; settings.choices.queueShown[page] = true } else { settings.choices.queueShown[page] = !queueIsShown }
+                if queueIsFolded { panel = nil; settings.choices.queueShown[queuePage] = true } else { settings.choices.queueShown[queuePage] = !queueIsShown }
             }
         case .toggleAppearance: if panel == .appearance { closePanel() } else { show(.appearance) }
         case .equalizer: toggle(.equalizer)

@@ -46,6 +46,8 @@ struct NowPlayingPage: View {
             .shadow(color: .black.opacity(0.6), radius: 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(DS.Space.s)
             .background { InsideDoor() }
+            // Also for words without times, which the stage can't show before somebody has listened.
+            .modifier(ShowsWords())
             if app.queueIsShown { QueueList().queueCard().focusSection().frame(width: max(340, size.width * 0.27)) }
         }
     }

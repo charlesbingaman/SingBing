@@ -89,21 +89,20 @@ enum VoiceAmount {
     @ObservationIgnored var wake: () -> Void = {}
     @ObservationIgnored var isStill = false { didSet { bodies.reduceMotion = isStill } }
     var colors = PartColors.resting { didSet { if colors != oldValue { scene.colors = colors.all; wake() } } }
-    /// Seconds of the playing song, for its end.
-    @ObservationIgnored var length = 0.0
-
     @ObservationIgnored private let storage: Storage?
     @ObservationIgnored private let clicks: Clicks
     @ObservationIgnored private let voiceFeel: Feel
     @ObservationIgnored private var beforeGone = 1.0
-    /// Seconds of drawn time, and when the song came apart, a step was learned and the bow began.
+    /// Seconds of drawn time, and when the song came apart and a step was learned.
     @ObservationIgnored private var time = 0.0
     @ObservationIgnored private var cameIn = -100.0
     @ObservationIgnored private var stepDoneAt = 0.0
-    @ObservationIgnored private var bowAt: Double?
     @ObservationIgnored private var showsOnce = false
     @ObservationIgnored private var hold: (id: Int, at: StagePoint, began: Double)?
-    @ObservationIgnored private var shownAmount = 1.0
+    /// Where each finger is on the whole page, and the room as it is drawn while the queue comes or goes.
+    @ObservationIgnored private var fingers: [Int: StagePoint] = [:]
+    @ObservationIgnored private(set) var drawnRoom = CGRect.zero
+    @ObservationIgnored private var glidesUntil = -1.0
     @ObservationIgnored private var nearness = [Double?](repeating: nil, count: 4)
     @ObservationIgnored private var address: URL?
     @ObservationIgnored private var closing: Task<Void, Never>?
@@ -200,7 +199,9 @@ enum VoiceAmount {
 
     // MARK: Fingers
 
+    private func note(_ id: Int, _ p: StagePoint) { fingers[id] = p + StagePoint(drawnRoom.midX, drawnRoom.midY) }
     func down(_ id: Int, _ p: StagePoint, _ now: Double) {
+        note(id, p)
         if view == .inside {
             bodies.down(id, p, now)
             if bodies.heldCount > 0 { bodies.picked = nil; scene.keyboard = false }
@@ -210,17 +211,19 @@ enum VoiceAmount {
     /// The black was touched while the song is still whole.
     @ObservationIgnored private var tapped = false
     func move(_ id: Int, _ p: StagePoint, _ now: Double) {
+        note(id, p)
         if let h = hold, h.id == id, (p - h.at).size > 14 { hold = nil }
         // The finger that opened the song may go on and take the body it reaches.
         if view == .inside { bodies.move(id, p, now) }
     }
     func up(_ id: Int, _ p: StagePoint, _ now: Double) {
+        fingers[id] = nil
         if hold?.id == id { hold = nil }
         if view == .inside, bodies.up(id, p, now) || tapped { open(nil) }
         tapped = false
     }
     /// Let go without a flick or a tap.
-    func forget(_ id: Int) { if hold?.id == id { hold = nil }; bodies.forget(id); tapped = false }
+    func forget(_ id: Int) { fingers[id] = nil; if hold?.id == id { hold = nil }; bodies.forget(id); tapped = false }
     /// Twice on the singer leads to karaoke.
     func doubleTap(_ p: StagePoint) -> Bool {
         guard view == .inside, isApart, bodies.hit(p) == 0 else { return false }
@@ -238,7 +241,7 @@ enum VoiceAmount {
         return view == .inside && p.flatMap(bodies.hitSpark) != nil ? .spark : .nothing
     }
     /// On the way from one view to the other.
-    var isTurning: Bool { hold != nil || scene.karaoke > 0 && scene.karaoke < 1 || bowAt.map { time - $0 < 0.6 } == true || time - shownAt < 0.5 }
+    var isTurning: Bool { hold != nil || scene.karaoke > 0 && scene.karaoke < 1 || time - shownAt < 0.5 || time < glidesUntil }
 
     // MARK: Keys
 
@@ -298,15 +301,16 @@ enum VoiceAmount {
     private var light: Double { !shop.state.isImpossible ? 1 : view == .inside ? 0 : 0.62 }
     /// Whether anything of the picture moves.
     var needsFrames: Bool {
-        isPlaying || scene.light != light || bodies.isMoving || hold != nil || (view == .inside && (isApart != bodies.isInside || (!isApart && shop.isAwake) || time - cameIn < 8 || (isApart && seen.steps == 2)))
-            || scene.karaoke != (view == .karaoke ? 1 : 0) || motion.open > 0.01 || motion.kick > 0.01 || abs(shownAmount - amount) > 0.001 || bowAt.map { time - $0 < 0.6 } == true || time - shownAt < 0.5
+        // In karaoke the stage is black, and the page above it draws for itself.
+        isPlaying && view != .karaoke || scene.light != light || bodies.isMoving || hold != nil || time < glidesUntil || (view == .inside && (isApart != bodies.isInside || (!isApart && shop.isAwake) || time - cameIn < 8 || (isApart && seen.steps == 2)))
+            || scene.karaoke != (view == .karaoke ? 1 : 0) || view != .karaoke && (motion.open > 0.01 || motion.kick > 0.01) || time - shownAt < 0.5
     }
 
     /// One frame of the picture, and with it everything that the sound has to know.
     /// - Parameter moment: when it will be seen, which counts like `CACurrentMediaTime()`.
     func step(_ dt: Double, size: CGSize, at moment: Double) {
         time += dt
-        let room = room.width > 100 && room.height > 100 ? room : CGRect(origin: .zero, size: size)
+        let room = glide(room.width > 100 && room.height > 100 ? room : CGRect(origin: .zero, size: size), dt)
         // While the page is still being laid out, its size says nothing.
         let isLaidOut = room.width > 100 && room.height > 100
         if isLaidOut { bodies.half = StagePoint(room.width / 2, room.height / 2) }
@@ -337,9 +341,27 @@ enum VoiceAmount {
 
         let heard = clock().seconds(at: moment)
         motion.advance(shop.song, heard: heard, dt: dt, playing: isPlaying)
-        place(room, dt, heard)
+        fade(dt)
         send(now: false)
         write(room, dt)
+    }
+
+    /// The queue opens or closes beside the stage, and the stage moves over as the page around it does.
+    func makeRoom() { if !isStill { glidesUntil = time + 0.6 }; wake() }
+    private func glide(_ goal: CGRect, _ dt: Double) -> CGRect {
+        let old = drawnRoom
+        guard goal != old else { return goal }
+        if time < glidesUntil, old.width > 100 {
+            let part = 1 - exp(-dt * 13)
+            func near(_ a: Double, _ b: Double) -> Double { abs(b - a) < 0.3 ? b : a + (b - a) * part }
+            drawnRoom = CGRect(x: near(old.minX, goal.minX), y: near(old.minY, goal.minY), width: near(old.width, goal.width), height: near(old.height, goal.height))
+        } else { drawnRoom = goal }
+        // What is held stays under its finger, wherever the middle of the stage goes.
+        if old.width > 100, old.midX != drawnRoom.midX || old.midY != drawnRoom.midY {
+            bodies.half = StagePoint(drawnRoom.width / 2, drawnRoom.height / 2)
+            for (id, p) in fingers { bodies.carry(id, p - StagePoint(drawnRoom.midX, drawnRoom.midY)) }
+        }
+        return drawnRoom
     }
 
     /// A click where a body that is held crosses the place where it sounds as in the song.
@@ -354,24 +376,11 @@ enum VoiceAmount {
 
     /// The bar of karaoke with its words above and below it.
     static let barHeight = DS.Size.voiceBar + 2 * DS.Size.touch + 2 * DS.Space.s
-    /// The singer's ring on its way between its two places.
-    private func place(_ room: CGRect, _ dt: Double, _ heard: Double) {
+    /// The four go out for karaoke and come back.
+    private func fade(_ dt: Double) {
         let goal = view == .karaoke ? 1.0 : 0
         scene.karaoke += (goal - scene.karaoke) * (isStill ? 1 : 1 - exp(-dt * 8))
         if abs(goal - scene.karaoke) < 0.002 { scene.karaoke = goal }
-        // Beside the words, and above the bar.
-        let free = max(120, room.height - Self.barHeight)
-        scene.ringAt = StagePoint(room.width * 0.31, (free - room.height) / 2 + free * 0.03)
-        scene.ringSize = min(free * 0.58, room.width * 0.28) / 124
-        // At the end of a song it takes a bow.
-        if view == .karaoke, isPlaying, !isStill, bowAt == nil, length > 20, heard > length - 0.9, heard < length { bowAt = time }
-        if let at = bowAt {
-            let part = (time - at) / 0.6
-            if part < 1 { scene.ringAt.y += 12 * sin(.pi * part) } else if heard < length - 2 { bowAt = nil }
-        }
-        shownAmount += (amount - shownAmount) * (1 - exp(-dt / 0.06))
-        if abs(shownAmount - amount) < 0.001 { shownAmount = amount }
-        scene.amount = shownAmount
         scene.light += (light - scene.light) * (isStill ? 1 : 1 - exp(-dt * 8))
         if abs(light - scene.light) < 0.005 { scene.light = light }
     }

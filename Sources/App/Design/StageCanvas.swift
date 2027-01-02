@@ -88,7 +88,7 @@ final class StageCanvasView: NSView {
     // MARK: Fingers and the mouse
 
     private func place(_ p: NSPoint) -> StagePoint {
-        let room = stage.room.width > 100 && stage.room.height > 100 ? stage.room : bounds
+        let room = stage.drawnRoom.width > 100 && stage.drawnRoom.height > 100 ? stage.drawnRoom : bounds
         return StagePoint(p.x - room.midX, (bounds.height - p.y) - room.midY)
     }
     private func point(_ event: NSEvent) -> StagePoint { place(convert(event.locationInWindow, from: nil)) }
