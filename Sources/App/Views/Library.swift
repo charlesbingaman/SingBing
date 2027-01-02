@@ -16,12 +16,12 @@ struct LibraryPage: View {
                 // Beside the customization menu in the smallest window there is no room for it.
                 if space.size.width > 520 { SideMenu().frame(width: isNarrow ? 196 : DS.Size.rail).focusSection() }
                 VStack(alignment: .leading, spacing: DS.Space.n) {
-                    Crumbs(); ContentView()
+                    Crumbs(); Later(pictures: 1) { ContentView() }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 // A lifted cover and its ring reach a little beyond the list.
                 .clipShape(Rectangle().inset(by: -Lift.room)).focusSection()
-                if app.queueIsShown { SidePanel().frame(width: AppModel.queueWidth(in: space.size.width)).focusSection() }
+                if app.queueIsShown { Later(pictures: 2) { SidePanel() }.frame(width: AppModel.queueWidth(in: space.size.width)).focusSection() }
             }
         }
         .onAppear { app.picks.followFavorites(in: app.library) }

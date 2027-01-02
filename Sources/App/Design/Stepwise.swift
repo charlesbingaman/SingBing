@@ -44,3 +44,19 @@ struct Stepwise<Look: View, Whole: View>: View {
         }
     }
 }
+
+/// A column of a page that comes a picture or two after the one before it, while the page is still fading in. The columns
+/// together take ten times as long as one picture lasts, and everything that moves would stand still for that long.
+struct Later<Column: View>: View {
+    let pictures: Int
+    @ViewBuilder let column: () -> Column
+    @State private var isHere = false
+    var body: some View {
+        if isHere { column().transition(.identity) } else {
+            Color.clear.task {
+                for _ in 0..<pictures { try? await Task.sleep(for: .milliseconds(9)) }
+                isHere = true
+            }
+        }
+    }
+}

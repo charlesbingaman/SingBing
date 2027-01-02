@@ -29,10 +29,10 @@ struct NowPlayingPage: View {
                 Spacer(minLength: 0)
             }.frame(width: side, alignment: .leading).focusSection()
             VStack(spacing: DS.Space.l) {
-                WordsCard(isSmall: isNarrow)
+                Later(pictures: 1) { WordsCard(isSmall: isNarrow) }
                 if !app.now.credits.isEmpty, size.height > 560 { CreditsCard() }
             }.frame(maxWidth: .infinity).focusSection()
-            if app.queueIsShown { QueueList().queueCard().focusSection().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
+            if app.queueIsShown { Later(pictures: 2) { QueueList().queueCard() }.focusSection().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
         }
     }
 
@@ -48,7 +48,7 @@ struct NowPlayingPage: View {
             .background { InsideDoor() }
             // Also for words without times, which the stage can't show before somebody has listened.
             .modifier(ShowsWords())
-            if app.queueIsShown { QueueList().queueCard().focusSection().frame(width: max(340, size.width * 0.27)) }
+            if app.queueIsShown { Later(pictures: 1) { QueueList().queueCard() }.focusSection().frame(width: max(340, size.width * 0.27)) }
         }
     }
 
@@ -60,9 +60,9 @@ struct NowPlayingPage: View {
                 SongTitle(font: DS.Font.title)
                 Spacer(minLength: 0)
             }.frame(width: side, alignment: .leading).focusSection()
-            if app.queueIsShown { QueueList(showsHistory: false).queueCard().focusSection().frame(maxWidth: .infinity).zIndex(1) }
+            if app.queueIsShown { Later(pictures: 1) { QueueList(showsHistory: false).queueCard() }.focusSection().frame(maxWidth: .infinity).zIndex(1) }
             VStack(spacing: DS.Space.l) {
-                VisualizerCard()
+                Later(pictures: 2) { VisualizerCard() }
                 TimelineView(.everyMinute) { time in
                     Text(time.date.formatted(date: .omitted, time: .shortened)).font(DS.Font.title).foregroundStyle(DS.Ink.primary)
                         .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading).padding(.horizontal, DS.Space.l)

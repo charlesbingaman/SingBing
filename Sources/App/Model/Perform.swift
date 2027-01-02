@@ -86,7 +86,7 @@ extension AppModel {
         case .clearUpNext: change { $0.clear(.upNext, position: $1) }
         case .showLibrary: show(.library)
         // Always all of them, also from inside one.
-        case .showPlaylists: browser.move { show(.playlists); browser.open(.playlists) }
+        case .showPlaylists: withAnimation(DS.Motion.calm()) { browser.move { show(.playlists); browser.open(.playlists) } }
         case .showNowPlaying: show(.nowPlaying)
         case .goBack: if songView != nil { leaveSongView() } else { goBack() }
         case .goForward: goForward()
@@ -244,7 +244,8 @@ extension AppModel {
         }
     }
 
-    private func show(_ new: Page) { browser.move { withAnimation(DS.Motion.calm()) { page = new; visualizerIsFull = false }; enter(new) } }
+    /// All in one change. A second one that isn't animated would make SwiftUI build the whole page twice before the first picture.
+    private func show(_ new: Page) { withAnimation(DS.Motion.calm()) { browser.move { page = new; visualizerIsFull = false; enter(new) } } }
     /// The library comes into view, so that the choice can be seen.
     private func show(only origin: TrackOrigin) {
         settings.choices.origin = origin
