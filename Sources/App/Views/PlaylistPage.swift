@@ -47,7 +47,7 @@ struct NoPlaylists: View {
             Text("Make one from songs you own, or bring in your playlists from Apple Music to sort and play them here.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
             HStack(spacing: 10) {
                 ActionButton(title: "New playlist", symbol: "plus", isMain: true) { app.perform(.newPlaylist) }
-                ActionButton(title: "Import from Apple Music…", symbol: "square.and.arrow.down") { app.perform(.importPlaylists) }
+                ActionButton(title: "Import playlists…", symbol: "square.and.arrow.down") { app.perform(.importPlaylists) }
             }
         }
         .padding(DS.Space.l)
@@ -67,18 +67,20 @@ struct PlaylistPage: View {
     var body: some View {
         let songs = entries.map(\.track), source = QueueSource(kind: .playlist, name: list.name, key: list.id.value.uuidString)
         VStack(alignment: .leading, spacing: DS.Space.n) {
-            Text("\(list.isAppleMusic ? "Apple Music playlist" : "Playlist") · \(songs.count) \(songs.count == 1 ? "song" : "songs") · \(lengthText(list.seconds))").labelStyle()
+            Text("Playlist · \(songs.count) \(songs.count == 1 ? "song" : "songs") · \(lengthText(list.seconds))").labelStyle()
             if list.isAppleMusic {
-                HStack(spacing: DS.Space.m) {
-                    Text(list.name).font(DS.Font.title).foregroundStyle(DS.Ink.primary).lineLimit(1).accessibilityAddTraits(.isHeader)
-                    Image(systemName: "lock.fill").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).tip("From Apple Music. It can't be changed here.").accessibilityLabel("Can't be changed here")
-                }
+                Text(list.name).font(DS.Font.title).foregroundStyle(DS.Ink.primary).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text("From Apple Music. It can't be changed here.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
             } else {
                 Button { app.show(.rename(list)) } label: { Text(list.name).font(DS.Font.title).foregroundStyle(DS.Ink.primary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).tip("Rename").accessibilityAddTraits(.isHeader).accessibilityHint("Renames the playlist")
             }
             Actions(songs: songs, source: source)
             if entries.isEmpty {
-                EmptyPage(title: "No songs in it yet", text: list.isAppleMusic ? "Add some in the Music app and update the playlist here." : "Drag songs here, or use Add to Playlist on any song.")
+                if list.isAppleMusic {
+                    EmptyPage(title: "No songs in it yet", text: "Add some in the Music app, then import the playlist again.", button: "Import playlists…") { app.perform(.importPlaylists) }
+                } else {
+                    EmptyPage(title: "No songs in it yet", text: "Drag songs here, or use Add to Playlist on any song.", button: "Show songs") { app.open(.section(.songs)) }
+                }
             } else { rows(songs, source) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -97,7 +99,7 @@ struct PlaylistPage: View {
         return SongList(rows: entries, height: { _ in height }, isSong: { _ in true }, isMovable: isMovable, name: { $0.track.title }, play: start, remove: remove, move: move, drop: drop,
                         tracks: { ids in entries.filter { ids.contains($0.id) }.map(\.track) }, selected: $selected) { (entry: PlaylistEntry, state: RowState) in
             row(entry, state, songs, source) { start(entry.id) }
-        }.pageScrollBar().keepsPlace("\(list.sort.rawValue) \(list.isDescending)")
+        }.givesRowsKeys().pageScrollBar().keepsPlace("\(list.sort.rawValue) \(list.isDescending)")
     }
     private func move(_ ids: Set<PlaylistEntry.ID>, _ landing: Landing<PlaylistEntry>) {
         let next = landing.next?.id
@@ -109,8 +111,8 @@ struct PlaylistPage: View {
         // A menu on one of several selected songs is for all of them.
         let all = selected.contains(entry.id) ? selected : [entry.id], tracks = entries.filter { all.contains($0.id) }.map(\.track)
         let isNow = app.player.queue.current?.track == entry.track.id
-        let row = PlaylistRow(track: entry.track, state: state, sort: list.sort, isMovable: isMovable, play: play)
-            .popMenu {
+        let row = PlaylistRow(track: entry.track, state: state, sort: list.sort, isMovable: isMovable, play: play, next: { app.playNext(tracks) }, last: { app.playLast(tracks) })
+            .popMenu(isRow: true) {
                 if all.count == 1 {
                     if isNow { PopItem(app.player.isPlaying ? "Pause" : "Play") { app.player.togglePlay() } } else { PopItem("Play", isDisabled: !entry.track.canPlay) { play() } }
                 }
@@ -137,6 +139,8 @@ private struct PlaylistRow: View {
     let sort: PlaylistSort
     let isMovable: Bool
     let play: () -> Void
+    /// For all selected songs, if this is one of them.
+    let next: () -> Void, last: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     @State private var isHovered = false
@@ -156,8 +160,9 @@ private struct PlaylistRow: View {
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: 220, alignment: .trailing) }
             SourceSign(track: track)
             if !canPlay, track.access != .protected { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
-            if isLit, isMovable { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).tip("Drag to another place") }
-            else { Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
+            QueueSlot(isShown: (isLit || state.isSelected) && !state.isQuiet && canPlay, next: next, last: last)
+            if isMovable { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).tip("Drag to another place").opacity(isLit ? 1 : 0) }
+            Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
         }
         .opacity(canPlay ? 1 : 0.5)
         .padding(.horizontal, 10).frame(height: DS.Size.songRow + (app.settings.choices.largeRows ? 10 : 0))

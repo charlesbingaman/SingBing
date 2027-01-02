@@ -71,7 +71,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
                     let isLifted = hand.lifted.contains(row.id)
                     content(row, RowState(number: places.numbers[row.id], isSelected: selected.contains(row.id), isQuiet: hand.isBusy, isRinged: isByKeys && isFocused && Keyboard.shared.isUsed && cursor == row.id, isAboveGap: places.gapTop != nil && places.gapTop == places.tops[row.id].map { $0 + height(row) }))
                         .frame(maxWidth: .infinity).frame(height: height(row))
-                        .simultaneousGesture(TapGesture().onEnded { tap(row) })
+                        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { if !RowKeys.has($0.location) { tap(row) } })
                         .modifier(MoveActions(isOn: isSong(row) && isMovable && !layout.isFixed(row.id)) { nudge([row.id], by: $0) })
                         .opacity(!isLifted ? 1 : hand.isCopy ? 0.4 : 0).accessibilityHidden(isLifted && !hand.isCopy)
                         .offset(y: places.tops[row.id] ?? places.gapTop ?? 0)
@@ -547,6 +547,12 @@ private struct MoveActions: ViewModifier {
 
 // MARK: How a song row answers
 
+/// Where the small keys in the rows are, in the window. A row hears every click in it, also those on its keys, and leaves these alone.
+@MainActor enum RowKeys {
+    static var places: [UUID: CGRect] = [:]
+    static func has(_ point: CGPoint) -> Bool { places.values.contains { $0.contains(point) } }
+}
+
 /// The one shape behind a song: lit by the pointer, a press, the selection or because it is playing.
 struct RowLook: ViewModifier {
     let isSelected: Bool
@@ -569,14 +575,15 @@ struct RowLook: ViewModifier {
         content
             .background { RoundedRectangle(DS.Radius.row).fill(.white).opacity(light).animation(isHovered ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
             .overlay { if isRinged { RoundedRectangle(DS.Radius.row).strokeBorder(.white, lineWidth: 2).allowsHitTesting(false) } }
-            .scaleEffect(isPressed && !isStill ? 0.985 : 1).animation(isPressed ? DS.Motion.press : DS.Motion.release, value: isPressed)
+            .scaleEffect(isPressed && !isStill ? DS.Depth.row : 1).animation(isPressed ? DS.Motion.press : DS.Motion.release, value: isPressed)
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
-            .simultaneousGesture(DragGesture(minimumDistance: 0, inputKinds: [.pointer, .indirectTouch]).updating($isHeld) { value, isHeld, _ in
-                isHeld = abs(value.translation.width) + abs(value.translation.height) < 4
+            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global, inputKinds: [.pointer, .indirectTouch]).updating($isHeld) { value, isHeld, _ in
+                isHeld = !RowKeys.has(value.startLocation) && abs(value.translation.width) + abs(value.translation.height) < 4
             })
             // Not a button: a button would keep the mouse to itself, and then the row couldn't be dragged.
-            .simultaneousGesture(TapGesture().onEnded {
+            .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+                guard !RowKeys.has(tap.location) else { return }
                 let keys = HeldKeys.now
                 select?(keys)
                 guard keys.isEmpty else { return }

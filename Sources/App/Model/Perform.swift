@@ -90,7 +90,7 @@ extension AppModel {
         case .goBack: if songView != nil { leaveSongView() } else { goBack() }
         case .goForward: goForward()
         case .toggleQueue:
-            withAnimation(DS.Motion.move) {
+            withAnimation(DS.Motion.calm()) {
                 // There isn't room for both. Asking for the queue closes the menu.
                 if queueIsFolded { panel = nil; settings.choices.queueShown[page] = true } else { settings.choices.queueShown[page] = !queueIsShown }
             }
@@ -110,7 +110,7 @@ extension AppModel {
         case .visualizerStrings: settings.choices.visualizer = .strings
         case .fullScreenVisualizer:
             if settings.choices.visualizer == nil { settings.choices.visualizer = .halftone }
-            withAnimation(DS.Motion.move) { if songView != nil { (songView, visualizerIsFull) = (nil, true) } else { visualizerIsFull.toggle() } }
+            withAnimation(DS.Motion.calm()) { if songView != nil { (songView, visualizerIsFull) = (nil, true) } else { visualizerIsFull.toggle() } }
         case .fullScreen: mainWindow?.toggleFullScreen(nil)
         case .presetCalm: settings.choices.use(.calm)
         case .presetStandard: settings.choices.use(.standard)
@@ -239,7 +239,7 @@ extension AppModel {
         }
     }
 
-    private func show(_ new: Page) { browser.move { withAnimation(DS.Motion.move) { page = new; visualizerIsFull = false }; enter(new) } }
+    private func show(_ new: Page) { browser.move { withAnimation(DS.Motion.calm()) { page = new; visualizerIsFull = false }; enter(new) } }
     /// The library comes into view, so that the choice can be seen.
     private func show(only origin: TrackOrigin) {
         settings.choices.origin = origin
@@ -251,8 +251,8 @@ extension AppModel {
         if new == .playlists, !isList, let first = browser.playlists.first { browser.open(.playlist(first.id)) }
         if new == .library, isList { browser.open(.section(.albums)) }
     }
-    private func use(_ layout: CardLayout) { withAnimation(DS.Motion.move) { settings.choices.layout = layout; page = .nowPlaying } }
-    func dock(_ edge: Edge) { withAnimation(DS.Motion.move) { if isFullScreen { settings.choices.fullScreenEdge = edge } else { settings.choices.edge = edge } } }
+    private func use(_ layout: CardLayout) { withAnimation(DS.Motion.calm()) { settings.choices.layout = layout; page = .nowPlaying } }
+    func dock(_ edge: Edge) { withAnimation(DS.Motion.calm()) { if isFullScreen { settings.choices.fullScreenEdge = edge } else { settings.choices.edge = edge } } }
 
     func anotherPairing() {
         guard let track = now.track else { return }
@@ -283,9 +283,9 @@ extension AppModel {
         case .shuffle(let text): find(text) { self.shuffle($0, from: $1) }
         case .goTo(let text): Task { if let place = await place(text) { open(place) } else { say("Nothing found for “\(text)”") } }
         case .output(let name):
-            guard let device = devices.all.first(where: { $0.name.localizedStandardContains(name) }) else { return say("No speaker called “\(name)”") }
+            guard let device = devices.all.first(where: { $0.name.localizedStandardContains(name) }) else { return say("No speaker called “\(name)”. Check that it is connected.") }
             player.output = device.id
-            say("Playing on \(device.name)")
+            say("Playing through \(device.name)")
         case .search: break
         }
     }

@@ -115,7 +115,7 @@ private struct GeneralPane: View {
         DefaultsRow(isDefault: sameAsNew(choices, reset)) { reset(&choices) }
     }
 
-    private func move(_ index: Int, by way: Int) { withAnimation(DS.Motion.move) { choices.pageOrder.swapAt(index, index + way) } }
+    private func move(_ index: Int, by way: Int) { withAnimation(DS.Motion.calm()) { choices.pageOrder.swapAt(index, index + way) } }
     private func reset(_ c: inout Choices) {
         let new = Choices()
         (c.start, c.pageOrder, c.albumView, c.tileWidth, c.layout, c.trackpadClicks) = (new.start, new.pageOrder, new.albumView, new.tileWidth, new.layout, new.trackpadClicks)
@@ -138,7 +138,7 @@ private struct LibraryPane: View {
     var body: some View {
         WindowCard(note: "SingBing only reads this folder. It never changes, moves or deletes a file in it.") {
             WindowRow(title: "Music folder", detail: place, isProblem: isAway) {
-                if isAway { ActionButton(title: "Try again") { app.tryFolderAgain() }.disabled(app.isLookingForMusic) }
+                if isAway { ActionButton(title: "Try again", why: "SingBing is looking already") { app.tryFolderAgain() }.disabled(app.isLookingForMusic) }
                 ActionButton(title: "Choose…") { app.chooseFolder() }
             }
             ValueRow(title: "Songs", value: app.index.all.count.formatted())

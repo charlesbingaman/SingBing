@@ -127,7 +127,7 @@ import SongInfo
                 app.say("\(track.title) \(new ? "is in" : "left") Favorites")
             } catch {
                 if self.track?.id == track.id { isFavorite = !new }
-                app.say("The favorite couldn't be saved.", isProblem: true)
+                app.say("The favorite couldn't be saved. Try it once more.", isProblem: true)
             }
         }
     }

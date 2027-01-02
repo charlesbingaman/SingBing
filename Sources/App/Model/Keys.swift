@@ -34,6 +34,7 @@ import Commands
     static func isForMini(_ command: AppCommand) -> Bool { command.menu == .controls || command == .favorite }
 
     private static func answer(_ event: NSEvent, _ app: AppModel) -> Bool {
+        if Tips.shared.takesEscape(event) { return true }
         // An open menu takes the keys itself.
         if PopMenu.shared.isOpen { return false }
         guard let window = event.window else { return false }

@@ -142,6 +142,12 @@ extension DragTests {
         tips.leave(id)
         tips.hover(id, tip, at: CGPoint(x: 320, y: 1000)); try await hand.settle(0.7)
         #expect(tips.shown == tip)
+        func escape(_ time: Double) throws -> NSEvent {
+            try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: time, windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        }
+        #expect(try tips.takesEscape(escape(1)) && tips.shown == nil, "Escape closes the tip")
+        #expect(try tips.takesEscape(escape(1)), "and whoever sees the same press later does nothing with it")
+        #expect(try !tips.takesEscape(escape(2)), "Without a tip that can be seen, Escape is for something else")
         tips.leave(id)
         #expect(tips.shown == nil)
     }

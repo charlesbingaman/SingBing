@@ -26,7 +26,7 @@ struct RootView: View {
             }
             // In a window the color runs to the edge. The black frame belongs to full screen.
             .padding(app.isFullScreen ? gap : 0)
-            .animation(isStill ? nil : DS.Motion.move, value: edge)
+            .animation(DS.Motion.calm(), value: edge)
             .covered(isCovered)
             if let goal = app.stripGoal, goal != app.edge { StripGoal(edge: goal).transition(.opacity) }
             StripLight()
@@ -109,7 +109,7 @@ struct RootView: View {
                         switch app.songView {
                         case .equalizer:
                             SongViewFrame(view: .equalizer) { EqualizerHead(desk: app.equalizer) } content: {
-                                EqualizerPage(desk: app.equalizer, isPlaying: app.player.isPlaying) { text, undo in app.say(text, action: .init(title: "Undo", run: undo)) }
+                                EqualizerPage(desk: app.equalizer, isPlaying: app.player.isPlaying, undoKey: app.key(of: .undoQueue)?.symbol, redoKey: app.key(of: .redoQueue)?.symbol) { text, undo in app.say(text, action: .init(title: "Undo", run: undo)) }
                             }.transition(.opacity)
                         case .karaoke: SongViewFrame(view: .karaoke) { KaraokePage() }.transition(.opacity)
                         case .inside: SongViewFrame(view: .inside) { InsidePage() }.transition(.opacity)
@@ -297,7 +297,7 @@ struct NoticeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
-        let notice = isPassingOnly && app.notice?.id == 0 ? nil : app.notice, move = isStill ? DS.Motion.still : DS.Motion.move
+        let notice = isPassingOnly && app.notice?.id == 0 ? nil : app.notice
         let way = isStill ? AnyTransition.opacity : .move(edge: .bottom).combined(with: .opacity)
         ZStack(alignment: .bottom) {
             if let notice {
@@ -306,7 +306,7 @@ struct NoticeView: View {
                     .id(notice.id).transition(way)
             }
         }
-        .animation(move, value: notice)
+        .animation(notice == nil ? DS.Motion.noticeOut : DS.Motion.noticeIn, value: notice)
     }
 }
 
@@ -318,27 +318,33 @@ struct NoticeLook: View {
     var close: (() -> Void)?
     @Environment(\.scheme) private var scheme
     var body: some View {
-        ViewThatFits(in: .horizontal) { line.fixedSize(); line }.frame(maxWidth: 720).accessibilityElement(children: .contain)
+        ViewThatFits(in: .horizontal) { line(wraps: false).fixedSize(); line(wraps: true) }.frame(maxWidth: 720).accessibilityElement(children: .contain)
     }
-    private var line: some View {
-        HStack(spacing: isSmall ? DS.Space.s : DS.Space.m) {
+    private func line(wraps: Bool) -> some View {
+        // A capsule around one line. Around several its ends would cut into the words.
+        let shape = wraps ? RoundedRectangle(DS.Radius.row) : SwiftUI.RoundedRectangle(cornerRadius: height / 2, style: .circular)
+        return HStack(spacing: isSmall ? DS.Space.s : DS.Space.m) {
             if isProblem { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DS.Ink.warn).accessibilityLabel("Problem") }
             Text(text).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(isSmall ? 2 : 3).padding(.vertical, isSmall ? 4 : 10)
             if let action {
                 Button(action: action.run) { Text(action.title).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(scheme.accentColor).fixedSize().padding(.horizontal, DS.Space.m).frame(height: height - 8) }
-                    .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).padding(.trailing, close == nil ? -DS.Space.m : 0)
+                    .buttonStyle(PressStyle(shape: .capsule, reach: .reach(from: height - 8))).padding(.trailing, close == nil ? -DS.Space.m : 0)
             }
             if let close {
                 Button(action: close) { Image(systemName: "xmark").font(DS.Font.small).foregroundStyle(DS.Ink.secondary).frame(width: height - 8, height: height - 8) }
-                    .buttonStyle(PressStyle(shape: AnyShape(Circle()))).accessibilityLabel("Close").padding(.leading, action == nil ? 0 : -DS.Space.s).padding(.trailing, -DS.Space.m)
+                    .buttonStyle(PressStyle(shape: .circle, reach: closeReach(beside: action != nil))).accessibilityLabel("Close").padding(.leading, action == nil ? 0 : -DS.Space.s).padding(.trailing, -DS.Space.m)
             }
         }
         .padding(.horizontal, isSmall ? DS.Space.n : 20).frame(minHeight: height).fixedSize(horizontal: false, vertical: true)
-        // A larger radius than half the height of one line would leave marks at the sides.
         .background(DS.Ink.solid, in: shape).overlay(shape.strokeBorder(DS.Ink.edge, lineWidth: 1)).shadow(color: .black.opacity(0.45), radius: 14, y: 8)
     }
+    /// To the side it reaches only where no other button is.
+    private func closeReach(beside hasAction: Bool) -> EdgeInsets {
+        var reach = EdgeInsets.reach(from: height - 8)
+        (reach.leading, reach.trailing) = hasAction ? (0, 2 * reach.top) : (reach.top, reach.top)
+        return reach
+    }
     private var height: Double { isSmall ? 36 : DS.Size.touch }
-    private var shape: SwiftUI.RoundedRectangle { SwiftUI.RoundedRectangle(cornerRadius: height / 2, style: .circular) }
 }
 
 /// Where the strip will lie when it is let go.
@@ -383,7 +389,7 @@ private struct TopBar: View {
                 Spacer(minLength: 0)
                 PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown && app.songView == nil) { app.perform(.toggleQueue) }.disabled(app.songView != nil).accessibilityLabel("Queue").tip(app.songView != nil ? "The queue shows beside the library and Now Playing" : app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
                 if app.page == .nowPlaying, app.roomWidth > 1250 {
-                    SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.move) { app.settings.choices.layout = new } }
+                    SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.calm()) { app.settings.choices.layout = new } }
                         .accessibilityLabel("Layout").glassEffectTransition(.identity)
                 } else if let source = app.player.queue.source, let place = app.playingFrom, app.roomWidth > 1250 {
                     // Shortened here, because a limit on the pill itself leaves a place around it that doesn't answer.

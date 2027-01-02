@@ -161,13 +161,15 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// A menu for a right click, a Control-click and a finger that rests. `light` is the corner of the fill that the
-    /// row keeps meanwhile. Nil if it shows that itself with `MenuLight`.
-    func popMenu(light: Double? = DS.Radius.row, @PopItems _ items: @escaping @MainActor () -> [PopItem]) -> some View { modifier(PopMenuOpener(light: light, items: items)) }
+    /// A menu for a right click, a Control-click and a finger that rests. `light` is the shape of the fill that it
+    /// keeps meanwhile. Nil if it shows that itself with `MenuLight`.
+    /// - Parameter isRow: a line of a list, where a finger rests longer, because it may also want to scroll or to lift it.
+    func popMenu(isRow: Bool, light: AnyShape? = .corners(DS.Radius.row), @PopItems _ items: @escaping @MainActor () -> [PopItem]) -> some View { modifier(PopMenuOpener(isRow: isRow, light: light, items: items)) }
 }
 
 private struct PopMenuOpener: ViewModifier {
-    let light: Double?
+    let isRow: Bool
+    let light: AnyShape?
     let items: @MainActor () -> [PopItem]
     @Environment(\.home) private var home
     @State private var id = UUID()
@@ -175,10 +177,10 @@ private struct PopMenuOpener: ViewModifier {
         let isOpen = PopMenu.shared.owner == id
         content
             .environment(\.menuIsOpen, isOpen)
-            .overlay { if let light { MenuLight(radius: light).environment(\.menuIsOpen, isOpen) } }
+            .overlay { if let light { MenuLight(shape: light).environment(\.menuIsOpen, isOpen) } }
             .overlay { RightClicks { PopMenu.shared.open(items(), at: CGRect(origin: $0, size: .zero), from: id, in: home) }.accessibilityHidden(true) }
             // Before the button's own tap, or lifting the finger would also press the button.
-            .highPriorityGesture(LongPressGesture(minimumDuration: light == DS.Radius.row ? DS.Motion.holdRow : DS.Motion.hold, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global, inputKinds: .directTouch)).onChanged { value in
+            .highPriorityGesture(LongPressGesture(minimumDuration: isRow ? DS.Motion.holdRow : DS.Motion.hold, inputKinds: .directTouch).sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global, inputKinds: .directTouch)).onChanged { value in
                 guard case .second(true, let touch?) = value, PopMenu.shared.owner != id else { return }
                 PopMenu.shared.open(items(), at: CGRect(origin: touch.startLocation, size: .zero), from: id, isTouch: true, in: home)
             })
@@ -197,9 +199,9 @@ private struct MenuActions: View {
 
 /// The fill of a row or a cover whose menu is open.
 struct MenuLight: View {
-    let radius: Double
+    let shape: AnyShape
     @Environment(\.menuIsOpen) private var isOpen
-    var body: some View { RoundedRectangle(radius).fill(DS.Ink.fill).opacity(isOpen ? 1 : 0).animation(DS.Motion.hover, value: isOpen).allowsHitTesting(false).accessibilityHidden(true) }
+    var body: some View { shape.fill(DS.Ink.fill).opacity(isOpen ? 1 : 0).animation(DS.Motion.hover, value: isOpen).allowsHitTesting(false).accessibilityHidden(true) }
 }
 
 /// Lies over a row and is there only for right clicks and Control-clicks. All else goes through to the row.
@@ -368,10 +370,11 @@ private struct Line: View {
 private struct LineStyle: ButtonStyle {
     let isLit: Bool
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var isStill
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(RoundedRectangle(DS.Radius.item).fill(configuration.isPressed ? DS.Ink.fillStrong : isLit ? DS.Ink.fill : .clear))
-            .contentShape(Rectangle()).opacity(isEnabled ? 1 : 0.38)
+            .background(RoundedRectangle(DS.Radius.item).fill(.white.opacity(DS.Light.of(isHovered: isLit, isPressed: configuration.isPressed, isSelected: false))))
+            .contentShape(Rectangle()).scaleEffect(configuration.isPressed && !isStill ? DS.Depth.row : 1).opacity(isEnabled ? 1 : 0.38)
     }
 }
 

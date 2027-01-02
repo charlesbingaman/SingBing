@@ -81,7 +81,7 @@ struct PanelRow<Front: View, End: View>: View {
             }
             .padding(.horizontal, DS.Space.m).frame(height: DS.Size.row)
         }
-        .buttonStyle(PressStyle(depth: 0.985, isSelected: isSelected))
+        .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

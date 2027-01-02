@@ -29,7 +29,7 @@ struct WelcomeView: View {
         if case .away(let place) = app.folderStatus {
             Message(title: "Your music folder is away",
                     text: "It was at \(place.path(percentEncoded: false)). If it is on a disk, connect it and try again.") {
-                ActionButton(title: "Try again", isMain: true) { app.tryFolderAgain() }.disabled(app.isLookingForMusic)
+                ActionButton(title: "Try again", isMain: true, why: "SingBing is looking already") { app.tryFolderAgain() }.disabled(app.isLookingForMusic)
                 ActionButton(title: "Choose another folder…") { app.chooseFolder() }
             }
         } else {

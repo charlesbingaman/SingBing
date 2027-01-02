@@ -153,7 +153,7 @@ import SwiftUI
     func letGo() {
         leave()
         (source, count) = (nil, 0)
-        if list != nil { withAnimation(DS.Motion.carry) { list = nil } }
+        if list != nil { withAnimation(DS.Motion.calm(DS.Motion.carry)) { list = nil } }
     }
 
     private func aim(_ point: CGPoint) {
@@ -161,7 +161,7 @@ import SwiftUI
         let id = spots.filter { $0.value.frame.contains(point) && $0.key != source }.min { $0.value.frame.width * $0.value.frame.height < $1.value.frame.width * $1.value.frame.height }?.key
         if id != target { leave(); target = id }
         let list = id.flatMap { spots[$0] }.flatMap { $0.isList && $0.accepts && $0.frame.width <= 600 ? $0.frame : nil }
-        if list != self.list { withAnimation(DS.Motion.carry) { self.list = list } }
+        if list != self.list { withAnimation(DS.Motion.calm(DS.Motion.carry)) { self.list = list } }
         if let id { spots[id]?.over(point) }
     }
     private func leave() {

@@ -18,6 +18,8 @@ import SwiftUI
     @ObservationIgnored private var moved = ContinuousClock.now
     @ObservationIgnored private var wait: Task<Void, Never>?
     @ObservationIgnored private var monitor: Any?
+    /// When the Escape was pressed that closed a tip, so that it does nothing else, whoever sees it first.
+    @ObservationIgnored private var escaped = -1.0
 
     func hover(_ id: UUID, _ tip: Tip, at pointer: CGPoint) {
         if let now = current, now.id == id {
@@ -35,8 +37,11 @@ import SwiftUI
         current = (id, tip, pointer)
         (moved, isSpent) = (.now, false)
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
-            MainActor.assumeIsolated { self?.spend() }
-            return event
+            MainActor.assumeIsolated {
+                if self?.takesEscape(event) == true { return true }
+                self?.spend()
+                return false
+            } ? nil : event
         }
         wait = Task { [weak self] in
             while let self, !self.isSpent, !Task.isCancelled {
@@ -54,6 +59,16 @@ import SwiftUI
         monitor = nil
         current = nil
         hide()
+    }
+    /// Escape closes a tip that can be seen, and only that.
+    /// - Returns: whether the key was for the tip. Nobody else may answer it then.
+    func takesEscape(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.keyCode == 53 else { return false }
+        if event.timestamp == escaped { return true }
+        guard shown != nil else { return false }
+        escaped = event.timestamp
+        spend()
+        return true
     }
     private func spend() { isSpent = true; wait?.cancel(); hide() }
     private func hide() { if shown != nil { withAnimation(DS.Motion.hover) { shown = nil } } }

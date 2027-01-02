@@ -182,7 +182,7 @@ private struct ChoiceTile<Picture: View>: View {
                 Text(title).font(DS.Font.small).foregroundStyle(isOn ? DS.Ink.primary : DS.Ink.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
-        .buttonStyle(PressStyle(depth: 0.96, kind: .bare, outset: 3)).accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
+        .buttonStyle(PressStyle(kind: .bare, outset: 3)).accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -221,7 +221,7 @@ private struct IntensitySlider: View {
                 ForEach(Preset.allCases, id: \.self) { one in
                     let x = GlideSlider.inset + one.energy * run
                     Rectangle().fill(.white.opacity(0.3)).frame(width: 1, height: 6).offset(x: x - 0.5)
-                    Button { withAnimation(DS.Motion.move) { settings.choices.use(one) } } label: {
+                    Button { withAnimation(DS.Motion.calm()) { settings.choices.use(one) } } label: {
                         // As wide as in semibold, so that no name moves when it is chosen.
                         ZStack { Text(one.title).fontWeight(.semibold).hidden(); Text(one.title).fontWeight(one == near ? .semibold : .regular) }
                             .font(DS.Font.small).foregroundStyle(one == near ? DS.Ink.primary : DS.Ink.secondary).lineLimit(1).fixedSize()
@@ -258,14 +258,14 @@ private struct MoreHead: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let isOpen = app.settings.choices.showsMore
-        Button { withAnimation(DS.Motion.move) { app.settings.choices.showsMore.toggle() } } label: {
+        Button { withAnimation(DS.Motion.calm()) { app.settings.choices.showsMore.toggle() } } label: {
             HStack {
                 Text("More").font(DS.Font.strong).foregroundStyle(DS.Ink.primary)
                 Spacer()
                 Image(systemName: "chevron.down").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).rotationEffect(.degrees(isOpen ? 0 : -90))
             }.frame(height: DS.Size.touch)
         }
-        .buttonStyle(PressStyle(depth: 0.99, outset: 8)).accessibilityValue(isOpen ? "Open" : "Folded")
+        .buttonStyle(PressStyle(depth: DS.Depth.row, outset: 8)).accessibilityValue(isOpen ? "Open" : "Folded")
     }
 }
 
@@ -435,7 +435,7 @@ struct PageOrder: View {
                 .nudged(by: jumps[page, default: 0])
                 .offset(x: dragged == page ? way : 0).zIndex(dragged == page ? 1 : 0)
                 .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { drag(page, $0.translation.width) }.onEnded { _ in
-                    withAnimation(DS.Motion.move) { (dragged, way, passed) = (nil, 0, 0) }
+                    withAnimation(DS.Motion.calm()) { (dragged, way, passed) = (nil, 0, 0) }
                 })
                 .accessibilityElement(children: .combine)
                 .accessibilityAction(named: "Move left") { move(page, -1) }.accessibilityAction(named: "Move right") { move(page, 1) }
@@ -463,6 +463,6 @@ struct PageOrder: View {
     }
     private func move(_ page: Page, _ by: Int) {
         guard let at = app.settings.choices.pageOrder.firstIndex(of: page), app.settings.choices.pageOrder.indices.contains(at + by) else { return }
-        withAnimation(DS.Motion.move) { app.settings.choices.pageOrder.swapAt(at, at + by) }
+        withAnimation(DS.Motion.calm()) { app.settings.choices.pageOrder.swapAt(at, at + by) }
     }
 }

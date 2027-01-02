@@ -8,6 +8,7 @@ struct AppMenus: SwiftUI.Commands {
 
     var body: some SwiftUI.Commands {
         // An app with a single window has no File menu, so the folder and new playlists are in Library.
+        CommandGroup(after: .appSettings) { MenuItems(app: app, groups: [[.trackpadClicks]]) }
         CommandGroup(replacing: .undoRedo) { MenuItems(app: app, groups: [[.undoQueue, .redoQueue], [.clearUpNext]]) }
         CommandGroup(after: .textEditing) { MenuItems(app: app, groups: [[.commandSearch]]) }
         CommandGroup(before: .toolbar) {
@@ -48,7 +49,7 @@ private struct PlaylistMenu: View {
     var body: some View {
         let list = app.page == .playlists ? app.browser.openPlaylist.flatMap { id in app.browser.playlists.first { $0.id == id } } : nil
         Button("Rename Playlist…") { if let list { app.show(.rename(list)) } }.disabled(list == nil || list?.isAppleMusic == true)
-        Button(list?.isAppleMusic == true ? "Remove Playlist" : "Delete Playlist") { if let list { app.delete(list) } }.disabled(list == nil)
+        Button(list?.isAppleMusic == true ? "Remove from SingBing" : "Delete Playlist") { if let list { app.delete(list) } }.disabled(list == nil)
         Menu("Sort Playlist By") {
             ForEach(PlaylistSort.allCases, id: \.self) { one in
                 Toggle(one.title, isOn: Binding { list?.sort == one } set: { _ in if let list { app.sort(list, by: one, descending: one.startsDescending) } })
@@ -60,7 +61,7 @@ private struct PlaylistMenu: View {
 struct OutputMenu: View {
     let app: AppModel
     var body: some View {
-        Menu("Play On") {
+        Menu("Play Through") {
             Toggle("The Mac's Choice", isOn: Binding { app.player.output == nil } set: { _ in app.player.output = nil })
             Divider()
             ForEach(app.devices.all) { device in

@@ -98,7 +98,7 @@ struct ControlStrip: View {
         .onHover { coverIsHovered = $0 }.animation(DS.Motion.hover, value: coverIsHovered)
         // Without a cover there is no picture that could answer the press, so the empty place lights up.
         .buttonStyle(PressStyle(kind: app.player.current == nil ? .quiet : .bare, shape: AnyShape(RoundedRectangle(radius)))).accessibilityLabel("Now Playing").tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
-        .popMenu(light: radius) { if let track = app.player.current { app.places(of: track) } }
+        .popMenu(isRow: false, light: .corners(radius)) { if let track = app.player.current { app.places(of: track) } }
     }
 
     private func modes(_ can: CommandContext) -> some View {
@@ -106,10 +106,10 @@ struct ControlStrip: View {
         return HStack(spacing: 0) {
             ModeKey(name: "Shuffle", value: queue.shuffle == .off ? "Off" : queue.shuffle == .albums ? "Albums" : queue.shuffle == .spaced ? "Spaced, artists apart" : "Songs", symbol: "shuffle",
                     isOn: queue.shuffle != .off, kind: queue.shuffle == .albums ? "Albums" : queue.shuffle == .spaced ? "Spaced" : nil) { app.cycleShuffle() }
-                .popMenu { app.popItems([[.shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced]]) }
+                .popMenu(isRow: false, light: .capsule) { app.popItems([[.shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced]]) }
             ModeKey(name: "Repeat", value: queue.repeatMode == .off ? "Off" : queue.repeatMode == .one ? "This song" : "All", symbol: queue.repeatMode == .one ? "repeat.1" : "repeat",
                     isOn: queue.repeatMode != .off) { app.cycleRepeat() }
-                .popMenu { app.popItems([[.repeatOff, .repeatAll, .repeatOne]]) }
+                .popMenu(isRow: false, light: .capsule) { app.popItems([[.repeatOff, .repeatAll, .repeatOne]]) }
             // "This song", "This album" or the name of a later one.
             let stop = app.stopText.map { $0.hasPrefix("After ") ? String($0.dropFirst(6)) : $0 }
             ModeKey(name: "Stop after", value: stop ?? "Off", symbol: "arrow.right.to.line", isOn: stop != nil,
@@ -117,7 +117,7 @@ struct ControlStrip: View {
                 if stop == nil { app.perform(.stopAfterSong) } else { app.clearStop() }
             }
             .unavailable(stop == nil && !can.isAvailable(.stopAfterSong))
-            .popMenu { app.popItems([[.stopAfterSong, .stopAfterAlbum]]) }
+            .popMenu(isRow: false, light: .capsule) { app.popItems([[.stopAfterSong, .stopAfterAlbum]]) }
         }
     }
 
@@ -141,7 +141,7 @@ private struct EqualizerKey: View {
         let desk = app.equalizer, now = desk.control.summary, isLit = now.isHeard && !desk.isLocked
         ModeKey(name: "EQ", value: desk.isLocked ? "Not for Apple Music songs" : !now.isOn ? "Off" : isLit ? "On" : "Flat", symbol: "slider.vertical.3", isOn: isLit, isCrossed: desk.isLocked, height: height, shortcut: app.key(of: .equalizer)?.symbol) { app.perform(.equalizer) }
             .environment(\.scheme, desk.isMono ? scheme.withoutColor : scheme).environment(\.glows, !desk.isMono)
-            .popMenu { app.popItems([[.equalizer, .equalizerMono]]) }
+            .popMenu(isRow: false, light: .capsule) { app.popItems([[.equalizer, .equalizerMono]]) }
     }
 }
 
@@ -231,7 +231,7 @@ struct SleepSign: View {
             }
             .font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
             .tip(words).accessibilityElement(children: .ignore).accessibilityLabel(words)
-            .popMenu(light: nil) { app.popItems([[.sleep15, .sleep30, .sleep60], [.sleepOff]]) }
+            .popMenu(isRow: false, light: nil) { app.popItems([[.sleep15, .sleep30, .sleep60], [.sleepOff]]) }
             .transition(.opacity)
         }
     }

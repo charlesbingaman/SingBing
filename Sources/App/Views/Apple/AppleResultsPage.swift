@@ -68,12 +68,12 @@ struct AppleResultsPage: View {
                 Text((hit.kind == .songs ? "Song · " : "") + hit.detail).font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(1)
                 Spacer(minLength: 4)
                 if case .artist = hit { ActionButton(title: "Show artist", isMain: true) { open(hit) } }
-                else { ActionButton(title: "Play", symbol: "play.fill", isMain: true) { app.apple.use(hit, .play) }.disabled(!app.apple.hasSubscription) }
+                else { ActionButton(title: "Play", symbol: "play.fill", isMain: true, why: app.apple.whyNot) { app.apple.use(hit, .play) }.disabled(!app.apple.hasSubscription) }
             }.frame(height: 120)
             Spacer(minLength: 0)
         }
         .padding(DS.Space.n).glassPanel().contentShape(Rectangle()).onTapGesture { if hit.kind != .songs { open(hit) } }
-        .carries { app.carried(hit) }.popMenu(light: DS.Radius.panel) { app.menu(of: hit) }
+        .carries { app.carried(hit) }.popMenu(isRow: false, light: .corners(DS.Radius.panel)) { app.menu(of: hit) }
     }
     private func open(_ hit: CatalogHit) { if let place = AppleMusic.place(hit) { app.open(.apple(place)) } }
 

@@ -17,7 +17,7 @@ struct PressStyle: PrimitiveButtonStyle {
         /// Something with a look of its own, such as a cover: nothing behind it, it only sinks.
         case bare
     }
-    var depth = 0.96
+    var depth = DS.Depth.key
     var kind = Kind.quiet
     var shape = AnyShape(RoundedRectangle(DS.Radius.row))
     var isSelected = false
@@ -27,6 +27,8 @@ struct PressStyle: PrimitiveButtonStyle {
     var hasRing = true
     /// How far the shape reaches beyond the button's own edge.
     var outset = 0.0
+    /// How far beyond its edge it can still be touched, for what looks small. Nothing moves for it.
+    var reach = EdgeInsets()
     func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(style: self)) }
     private struct Inner: ButtonStyle {
         let style: PressStyle
@@ -78,7 +80,6 @@ private struct PressBody: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isCovered) private var isCovered
-    @Environment(\.scheme) private var scheme
     @State private var isHovered = false
 
     var body: some View {
@@ -86,8 +87,8 @@ private struct PressBody: View {
             let light = light(isDown)
             configuration.label
                 .underline(style.kind == .link && isHovered && isEnabled)
-                .background { style.shape.fill(style.kind == .ring ? scheme.accentColor : .white).opacity(light).padding(-style.outset).animation(isHovered || isDown ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
-                .contentShape(Rectangle())
+                .background { style.shape.fill(.white).opacity(light).padding(-style.outset).animation(isHovered || isDown ? DS.Motion.hover : DS.Motion.hoverOut, value: light) }
+                .contentShape(Reach(by: style.reach))
                 .scaleEffect(isDown && !isStill ? style.depth : 1)
                 .opacity(!isEnabled && !isCovered ? 0.38 : style.kind == .link && isDown ? 0.82 : 1)
         }
@@ -99,9 +100,8 @@ private struct PressBody: View {
     private func light(_ isDown: Bool) -> Double {
         let isHovered = isHovered && isEnabled
         return switch style.kind {
-        case .ring: DS.Light.ring(isHovered: isHovered, isPressed: isDown)
         case .tonal: DS.Light.tonal(isHovered: isHovered, isPressed: isDown)
-        case .quiet: DS.Light.of(isHovered: isHovered, isPressed: isDown, isSelected: style.isSelected, isBehind: style.isBehind)
+        case .ring, .quiet: DS.Light.of(isHovered: isHovered, isPressed: isDown, isSelected: style.isSelected, isBehind: style.isBehind)
         case .link, .bare: 0
         }
     }
@@ -177,8 +177,8 @@ struct OutlineKey: View {
             if isMain {
                 KeySymbol(kind: kind).fill(scheme.accentColor).frame(width: 36, height: 36)
                     .frame(width: isUpright ? 86 : isTight ? 96 : 128, height: isUpright && !isTight ? 110 : 80)
-                    .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: 3))
-                    .background { if isEnabled || isCovered { RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: 3).shadow(color: scheme.accentColor.opacity(0.55), radius: 16) } }
+                    .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: DS.Size.ring))
+                    .background { if isEnabled || isCovered { RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: DS.Size.ring).shadow(color: scheme.accentColor.opacity(0.55), radius: 16) } }
                     .overlay { RunningPoint(starts: kind == .pause) }
             } else {
                 KeySymbol(kind: kind).fill(DS.Ink.primary).frame(width: 36, height: 36).frame(width: isTight && !isUpright ? 56 : 86, height: !isUpright ? 80 : isTight ? 48 : 66)
@@ -201,7 +201,7 @@ private struct RunningPoint: View {
     private static var last = Date.distantPast
     var body: some View {
         Color.clear.keyframeAnimator(initialValue: 1.0, trigger: runs) { _, part in
-            Around(part: part).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).shadow(color: .white.opacity(0.8), radius: 5)
+            Around(part: part).stroke(.white, style: StrokeStyle(lineWidth: DS.Size.ring, lineCap: .round)).shadow(color: .white.opacity(0.8), radius: 5)
                 .opacity(part >= 1 ? 0 : min(1, 6 * min(part, 1 - part)))
         } keyframes: { _ in
             MoveKeyframe(0)
@@ -216,7 +216,7 @@ private struct RunningPoint: View {
     }
     private struct Around: Shape {
         let part: Double
-        func path(in rect: CGRect) -> Path { RoundedRectangle(DS.Radius.key).path(in: rect.insetBy(dx: 1.5, dy: 1.5)).trimmedPath(from: max(0, part - 0.05), to: part) }
+        func path(in rect: CGRect) -> Path { RoundedRectangle(DS.Radius.key).path(in: rect.insetBy(dx: DS.Size.ring / 2, dy: DS.Size.ring / 2)).trimmedPath(from: max(0, part - 0.05), to: part) }
     }
 }
 
@@ -364,6 +364,8 @@ struct ActionButton: View {
     /// "Added", shown in the button for a moment after a click, for what happens elsewhere on the screen.
     var done: String?
     var help: String?
+    /// Said instead while it is switched off: what is missing.
+    var why: String?
     /// For what can turn out to be impossible. If so, the button doesn't say that it is done.
     var tries: (() -> Bool)?
     let action: () -> Void
@@ -387,7 +389,7 @@ struct ActionButton: View {
             .font(DS.Font.strong).lineLimit(1).fixedSize()
             .foregroundStyle((isMain || isOn || isDone) && isAlive ? scheme.accentColor : DS.Ink.primary)
             .padding(.horizontal, short == nil ? 20 : 14).frame(minHeight: DS.Size.touch)
-            .overlay(Capsule(style: .circular).strokeBorder(isMain ? isAlive ? scheme.accentColor : DS.Ink.primary : .clear, lineWidth: 3))
+            .overlay(Capsule(style: .circular).strokeBorder(isMain ? isAlive ? scheme.accentColor : DS.Ink.primary : .clear, lineWidth: DS.Size.ring))
         }
         .buttonStyle(PressStyle(kind: isMain ? .ring : isQuiet ? .quiet : .tonal, shape: AnyShape(Capsule(style: .circular))))
         .animation(DS.Motion.hover, value: isDone)
@@ -395,7 +397,7 @@ struct ActionButton: View {
             guard isDone, (try? await Task.sleep(for: .seconds(1.6))) != nil else { return }
             isDone = false
         }
-        .tip(help ?? title)
+        .tip(isAlive ? help ?? title : why ?? help ?? title)
         .accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
     }
     private func words(_ text: String, _ symbol: String?) -> some View {
@@ -416,20 +418,23 @@ struct SegmentBar<Value: Hashable>: View {
     var isWide = false
     /// Longer names for the tooltip and VoiceOver.
     var explain: ((Value) -> String)?
+    /// Why it is switched off, for the tooltip.
+    var why: String?
     let choose: (Value) -> Void
     @Namespace private var bar
     @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
+        let height = (isSmall ? 36 : DS.Size.field) - 6
         let keys = HStack(spacing: 0) {
             ForEach(options, id: \.0) { value, title in
                 let isOn = value == selected
                 Button { choose(value) } label: {
                     Text(title).font(isSmall || isWide ? .system(size: 13.5, weight: .semibold) : DS.Font.strong).lineLimit(1).fixedSize()
                         .padding(.horizontal, isWide ? 8 : isSmall ? 12 : 18).frame(maxWidth: isWide ? .infinity : nil)
-                        .frame(height: (isSmall ? 36 : DS.Size.field) - 6)
+                        .frame(height: height)
                 }
-                .buttonStyle(SegmentStyle(isOn: isOn, bar: bar))
-                .modifier(Explained(text: explain?(value)))
+                .buttonStyle(SegmentStyle(isOn: isOn, bar: bar, reach: .reach(from: height)))
+                .modifier(Explained(text: explain?(value), why: why))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -439,34 +444,42 @@ struct SegmentBar<Value: Hashable>: View {
     }
 }
 private struct Explained: ViewModifier {
-    let text: String?
-    func body(content: Content) -> some View { if let text { content.tip(text).accessibilityLabel(text) } else { content } }
+    let text: String?, why: String?
+    func body(content: Content) -> some View { if let text { content.tip(why ?? text).accessibilityLabel(text) } else { content } }
 }
-private struct SegmentStyle: PrimitiveButtonStyle {
+/// A word in such a bar, and a preset in the equalizer's.
+struct SegmentStyle: PrimitiveButtonStyle {
     let isOn: Bool
     let bar: Namespace.ID
-    func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(isOn: isOn, bar: bar)) }
+    var reach = EdgeInsets()
+    func makeBody(configuration: Configuration) -> some View { KeyedButton(configuration: configuration, style: Inner(isOn: isOn, bar: bar, reach: reach)) }
     private struct Inner: ButtonStyle {
         let isOn: Bool
         let bar: Namespace.ID
-        func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, isOn: isOn, bar: bar) }
+        let reach: EdgeInsets
+        func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, isOn: isOn, bar: bar, reach: reach) }
     }
     private struct Segment: View {
         let configuration: ButtonStyleConfiguration
         let isOn: Bool
         let bar: Namespace.ID
+        let reach: EdgeInsets
+        @Environment(\.accessibilityReduceMotion) private var isStill
+        @Environment(\.isEnabled) private var isEnabled
         @State private var isHovered = false
         var body: some View {
+            let isLit = isHovered && isEnabled
             Pressed(configuration: configuration) { isDown in
-                configuration.label.foregroundStyle(isOn || isHovered ? DS.Ink.primary : DS.Ink.secondary)
+                configuration.label.foregroundStyle(isOn || isLit ? DS.Ink.primary : DS.Ink.secondary)
                     .background {
-                        let light = DS.Light.of(isHovered: isHovered, isPressed: isDown, isSelected: true)
+                        let light = DS.Light.of(isHovered: isLit, isPressed: isDown, isSelected: isOn)
                         if isOn { Capsule(style: .circular).fill(.white.opacity(light)).matchedGeometryEffect(id: "thumb", in: bar) }
-                        else if isDown { Capsule(style: .circular).fill(.white.opacity(0.1)) }
+                        else { Capsule(style: .circular).fill(.white.opacity(light)) }
                     }
-                    .contentShape(Rectangle())
+                    .contentShape(Reach(by: reach))
+                    .scaleEffect(isDown && !isStill ? DS.Depth.key : 1)
             }
-            .focusRing(AnyShape(Capsule(style: .circular)))
+            .focusRing(.capsule)
             .onHover { isHovered = $0 }.animation(isHovered ? DS.Motion.hover : DS.Motion.hoverOut, value: isHovered)
         }
     }

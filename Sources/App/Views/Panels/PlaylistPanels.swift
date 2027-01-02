@@ -42,7 +42,7 @@ private struct NamePanel: View {
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).lineLimit(2) }
             HStack {
                 Spacer()
-                ActionButton(title: "Cancel", isQuiet: true) { withAnimation(DS.Motion.move) { app.panel = nil } }
+                ActionButton(title: "Cancel", isQuiet: true) { withAnimation(DS.Motion.calm()) { app.panel = nil } }
                 ActionButton(title: button, isMain: true, action: finish).disabled(trimmed.isEmpty)
             }
         }
@@ -59,7 +59,7 @@ private struct NamePanel: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func finish() {
         guard !trimmed.isEmpty else { return }
-        withAnimation(DS.Motion.move) { app.panel = nil }
+        withAnimation(DS.Motion.calm()) { app.panel = nil }
         use(trimmed)
     }
 }
@@ -79,7 +79,7 @@ struct AddToPlaylistPanel: View {
                     LazyVStack(spacing: 0) {
                         ForEach(lists) { list in
                             PanelRow(title: list.name, detail: "\(list.trackCount.formatted()) song\(list.trackCount == 1 ? "" : "s")") {
-                                withAnimation(DS.Motion.move) { app.panel = nil }
+                                withAnimation(DS.Motion.calm()) { app.panel = nil }
                                 app.add(songs, to: list)
                             } front: { CoverArt(cover: list.covers.first, name: list.name, size: .row) } end: { EmptyView() }
                         }

@@ -89,7 +89,7 @@ struct SearchPanel: View {
         .frame(width: PanelSize.search)
         .overlayPanel()
         .scaleEffect(isIn || isStill ? 1 : 0.97).opacity(isIn ? 1 : 0)
-        .onAppear { withAnimation(DS.Motion.move) { isIn = true } }
+        .onAppear { withAnimation(DS.Motion.calm()) { isIn = true } }
         // A field that is still being shown may refuse the cursor, so it is asked until it has it.
         .task {
             for _ in 0..<20 where !isFocused {
@@ -207,19 +207,19 @@ struct SearchPanel: View {
             } end: {
                 SourceSign(track: track)
                 Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
-            }.popMenu { menu(row) }
+            }.popMenu(isRow: true) { menu(row) }
         case .album(let album):
             PanelRow(title: album.title, detail: album.artist, isSelected: isSelected, action: action) {
                 CoverArt(cover: album.cover, name: album.coverName, size: .row)
-            } end: { Text(album.year.map(String.init) ?? "").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }.popMenu { menu(row) }
+            } end: { Text(album.year.map(String.init) ?? "").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }.popMenu(isRow: true) { menu(row) }
         case .artist(let one), .genre(let one), .composer(let one):
             PanelRow(title: one.name, detail: Self.count(one.albumCount, "album") + " · " + Self.count(one.trackCount, "song"), isSelected: isSelected, action: action) {
                 CoverArt(cover: one.cover, name: one.name, size: .row)
-            } end: { EmptyView() }.popMenu { menu(row) }
+            } end: { EmptyView() }.popMenu(isRow: true) { menu(row) }
         case .playlist(let list):
             PanelRow(title: list.name, detail: Self.count(list.trackCount, "song"), isSelected: isSelected, action: action) {
                 CoverArt(cover: list.covers.first, name: list.name, size: .row)
-            } end: { EmptyView() }.popMenu { menu(row) }
+            } end: { EmptyView() }.popMenu(isRow: true) { menu(row) }
         case .hit(let hit): AppleHitRow(hit: hit, isSelected: isSelected, leave: close, action: action)
         case .all(let words):
             Button(action: action) {
@@ -228,7 +228,7 @@ struct SearchPanel: View {
                     Spacer(minLength: DS.Space.s)
                     Image(systemName: "chevron.right").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary)
                 }.padding(.horizontal, DS.Space.m).frame(height: DS.Size.row)
-            }.buttonStyle(PressStyle(depth: 0.985, isSelected: isSelected)).accessibilityAddTraits(isSelected ? .isSelected : [])
+            }.buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isSelected)).accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
 
@@ -298,7 +298,7 @@ struct SearchPanel: View {
                 Text(more.text).fixedSize()
                 if case .results = more { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
             }.font(DS.Font.small).foregroundStyle(ink).padding(.horizontal, DS.Space.m).frame(height: 30)
-        }.buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).allowsHitTesting(more != .asking).tip("Show Apple Music", shortcut: "⌘↓")
+        }.buttonStyle(PressStyle(shape: .capsule, reach: .reach(from: 30))).allowsHitTesting(more != .asking).tip("Show Apple Music", shortcut: "⌘↓")
     }
     private func goToApple() {
         if needsAllowing {

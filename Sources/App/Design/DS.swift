@@ -11,6 +11,10 @@ enum DS {
         static let strip = 152.0, stripUpright = 180.0
         /// Nothing that can be touched is smaller.
         static let touch = 44.0, mode = 50.0
+        /// The line of a lit ring.
+        static let ring = 2.0
+        /// Up Next and Queue in a row: how large they look, the space between them, and how wide a row has to be to have room for them.
+        static let rowKey = 32.0, rowKeyGap = 4.0, rowWithKeys = 440.0
         static let topBar = 62.0, songHead = 64.0, rail = 250.0, queue = 466.0, stageCover = 432.0, thumb = 52.0, row = 54.0
         /// A song with its cover, or with its number alone, and the space between two songs.
         static let songRow = 66.0, numberRow = 52.0, rowGap = 2.0, field = 46.0
@@ -81,19 +85,23 @@ enum DS {
             if isPressed { return rest == 0 ? 0.14 : rest + 0.08 }
             return isHovered ? (rest == 0 ? 0.07 : rest + 0.04) : rest
         }
-        /// A button with a fill of its own.
-        static func tonal(isHovered: Bool, isPressed: Bool) -> Double { isPressed ? 0.3 : isHovered ? 0.22 : 0.14 }
-        /// The accent inside a lit ring.
-        static func ring(isHovered: Bool, isPressed: Bool) -> Double { isPressed ? 0.18 : isHovered ? 0.1 : 0 }
+        /// A button with a fill of its own. The pointer and a press add to it what they add everywhere.
+        static func tonal(isHovered: Bool, isPressed: Bool) -> Double { isPressed ? 0.21 : isHovered ? 0.14 : 0.07 }
     }
+    /// How far a press sinks. A row, a line and a cover are so large that the same part of them would be a jump, so they sink less.
+    enum Depth { static let row = 0.985, key = 0.96 }
     /// Two springs for the whole app: `move` for a view, a panel or a menu that arrives, and `carry` for whatever is dragged, dropped, flies or snaps.
     enum Motion {
         static let press = Animation.easeOut(duration: 0.09), release = Animation.spring(duration: 0.18)
-        static let hover = Animation.easeOut(duration: 0.12), hoverOut = Animation.easeOut(duration: 0.2), select = Animation.easeOut(duration: 0.25)
+        static let hover = Animation.easeOut(duration: 0.12), hoverOut = Animation.easeOut(duration: 0.12), select = Animation.easeOut(duration: 0.25)
         /// Dragging: a row is picked up, the others move apart, and it lands.
         static let carry = Animation.spring(response: 0.3, dampingFraction: 0.84), lift = carry, part = carry, land = carry
         /// Instead of any of these where motion is reduced.
         static let still = Animation.easeOut(duration: 0.2)
+        /// The movement, or the short fade if the Mac is set to reduce motion. For code outside of a view, and for views that don't ask for that themselves.
+        @MainActor static func calm(_ movement: Animation = move) -> Animation { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? still : movement }
+        /// A notice comes sooner than it goes.
+        static let noticeIn = Animation.easeOut(duration: 0.2), noticeOut = Animation.easeOut(duration: 0.3)
         /// A click can be over in 50 ms. Its look isn't.
         static let shortestPress = Duration.milliseconds(140)
         /// One thing in place of another.
@@ -124,6 +132,23 @@ extension EnvironmentValues {
 
 extension RoundedRectangle {
     init(_ radius: Double) { self.init(cornerRadius: radius, style: .continuous) }
+}
+extension AnyShape {
+    static func corners(_ radius: Double) -> AnyShape { AnyShape(RoundedRectangle(radius)) }
+    static var capsule: AnyShape { AnyShape(Capsule(style: .circular)) }
+    static var circle: AnyShape { AnyShape(Circle()) }
+}
+
+/// Where a control can be touched, if that is more than what is seen of it.
+struct Reach: Shape {
+    var by = EdgeInsets()
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - by.leading, y: rect.minY - by.top, width: rect.width + by.leading + by.trailing, height: rect.height + by.top + by.bottom))
+    }
+}
+extension EdgeInsets {
+    /// As much above and below as a control of this height needs to be touched well.
+    static func reach(from height: Double) -> EdgeInsets { let more = max(0, (DS.Size.touch - height) / 2); return EdgeInsets(top: more, leading: 0, bottom: more, trailing: 0) }
 }
 
 /// The glass that cards, pills and panels are made of.

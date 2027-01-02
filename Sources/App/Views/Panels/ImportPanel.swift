@@ -40,7 +40,7 @@ struct ImportPanel: View {
         .onDisappear { life.isOpen = false; work?.cancel() }
     }
 
-    private var title: String { if case .done = step { "Playlists Imported" } else { "Import Playlists" } }
+    private var title: String { if case .done = step { "Playlists imported" } else { "Import playlists" } }
     private func close() { app.closePanel() }
     private func begin(_ job: @escaping @MainActor () async -> Void) { work?.cancel(); work = Task { await job() } }
     private func stop() { work?.cancel(); (step, progress, problem) = (.start, nil, nil) }
@@ -134,7 +134,7 @@ struct ImportPanel: View {
         if missing > 0 {
             HStack(spacing: DS.Space.m) {
                 Text("\(missing.formatted()) \(missing == 1 ? "entry" : "entries") couldn't be used").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
-                ActionButton(title: showsMissing ? "Hide" : "Show") { withAnimation(DS.Motion.move) { showsMissing.toggle() } }
+                ActionButton(title: showsMissing ? "Hide" : "Show") { withAnimation(DS.Motion.calm()) { showsMissing.toggle() } }
             }
         }
         if showsMissing, missing > 0 {

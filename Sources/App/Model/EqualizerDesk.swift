@@ -195,7 +195,7 @@ import SwiftUI
 
     /// Escape closes the sheet or gives up the drag before it leaves the page.
     func escape() -> Bool {
-        if naming != nil { withAnimation(DS.Motion.move) { naming = nil }; return true }
+        if naming != nil { withAnimation(DS.Motion.calm()) { naming = nil }; return true }
         if let giveBack { self.giveBack = nil; giveBack(); return true }
         guard held != nil else { return false }
         (held, overPull) = (nil, 0)

@@ -21,9 +21,9 @@ enum WindowSize {
     }
     private(set) var question: Question?
     func ask(_ title: String, _ text: String, button: String, action: @escaping () -> Void) {
-        withAnimation(DS.Motion.move) { question = Question(title: title, text: text, button: button, action: action) }
+        withAnimation(DS.Motion.calm()) { question = Question(title: title, text: text, button: button, action: action) }
     }
-    func close() { withAnimation(DS.Motion.move) { question = nil } }
+    func close() { withAnimation(DS.Motion.calm()) { question = nil } }
 }
 
 extension EnvironmentValues { @Entry var asker: Asker? }
@@ -175,7 +175,7 @@ struct SideList<ID: Hashable & Sendable>: View {
             }
             .padding(.horizontal, DS.Space.m).frame(height: DS.Size.touch)
         }
-        .buttonStyle(PressStyle(depth: 0.985, isSelected: isOn, isBehind: !isInFront, hasRing: false)).focusable(false)
+        .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isOn, isBehind: !isInFront, hasRing: false)).focusable(false)
         .overlay { if isOn, isFocused, Keyboard.shared.isUsed { RoundedRectangle(DS.Radius.row).stroke(.white, lineWidth: 2).padding(-3).allowsHitTesting(false) } }
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

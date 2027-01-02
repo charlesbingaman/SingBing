@@ -99,12 +99,12 @@ private struct LargeCover: View {
             Group {
                 if app.now.hasAlbumPage {
                     Button { app.perform(.goToAlbum) } label: { picture(track, isLit: isHovered) }
-                        .buttonStyle(PressStyle(depth: 0.985, kind: .bare, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
+                        .buttonStyle(PressStyle(depth: DS.Depth.row, kind: .bare, shape: AnyShape(RoundedRectangle(DS.Radius.cover))))
                         .onHover { isHovered = $0 }.animation(DS.Motion.hover, value: isHovered)
                         .tip("Go to the album", shortcut: app.key(of: .goToAlbum)?.symbol).accessibilityLabel("Go to the album")
                 } else { picture(track, isLit: false) }
             }
-            .popMenu(light: DS.Radius.cover) { app.places(of: track) }
+            .popMenu(isRow: false, light: .corners(DS.Radius.cover)) { app.places(of: track) }
         }
     }
     private func picture(_ track: Track, isLit: Bool) -> some View {
@@ -282,7 +282,7 @@ private struct LineTap: ViewModifier {
     func body(content: Content) -> some View {
         if let start {
             Button { app.player.seek(to: start); app.player.play() } label: { content.multilineTextAlignment(.leading) }
-                .buttonStyle(PressStyle(depth: 0.99, kind: .link)).tip("Play from here")
+                .buttonStyle(PressStyle(depth: DS.Depth.row, kind: .link)).tip("Play from here")
         } else { content }
     }
 }

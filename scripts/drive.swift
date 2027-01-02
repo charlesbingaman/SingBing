@@ -65,6 +65,12 @@ func audit(_ page: String) {
     mouse(.mouseMoved, away); wait(0.3)
 }
 
+/// Escape, with the pointer where it rests on nothing. Over a control there could be a tip by now, and Escape would close only that.
+func leave() {
+    if let window = mainWindow() { let area = frame(window); mouse(.mouseMoved, CGPoint(x: area.midX, y: area.minY + 4)); wait(0.2) }
+    key(escape)
+}
+
 // MARK: A tour
 
 check("The demo library appears", appears("Brass Weather, Dolores Vane", within: 40) != nil)
@@ -90,7 +96,7 @@ key(40, .maskCommand)
 check("Command+K puts the cursor in the field", (value(root, "AXFocusedUIElement") as! AXUIElement?).flatMap { value($0, "AXRole") as? String } == "AXTextField")
 type("volume 40"); picture("command"); key(enter)
 check("Command+K sets the volume: \(says("Volume"))", says("Volume").hasPrefix("40"))
-key(40, .maskCommand); type("pier"); picture("search"); key(escape); key(escape)
+key(40, .maskCommand); type("pier"); picture("search"); leave(); leave()
 
 for (name, wanted) in [("Shuffle", "Songs"), ("Repeat", "All"), ("Repeat", "This song"), ("Stop after", "This song")] { click(name); check("\(name) says \(says(name))", says(name) == wanted) }
 picture("icons lit")
@@ -124,8 +130,8 @@ key(digits[3], [.maskCommand, .maskAlternate]); picture("party", after: 1.5)
 key(digits[1], [.maskCommand, .maskAlternate]); key(digits[0], [.maskCommand, .maskControl])
 key(digits[1], .maskCommand)
 for (code, name) in [(left, "left"), (up, "top"), (right, "right"), (down, "bottom")] { key(code, [.maskCommand, .maskControl]); picture("controls " + name) }
-key(0, [.maskCommand, .maskAlternate]); picture("appearance"); key(escape)
-key(44, .maskCommand); picture("shortcuts"); key(escape)
+key(0, [.maskCommand, .maskAlternate]); picture("appearance"); leave()
+key(44, .maskCommand); picture("shortcuts"); leave()
 key(digits[2], .maskCommand); picture("playlists"); key(digits[1], .maskCommand)
 
 key(43, .maskCommand); picture("settings", after: 1.5); check("Settings opens: \(windows())", windows().count > 1); key(13, .maskCommand)
@@ -179,8 +185,8 @@ if let bar = value(root, "AXMenuBar") {
 key(space); wait(1)
 key(digits[3], .maskCommand); wait(1); audit("Now Playing")
 key(digits[2], .maskCommand); wait(1); audit("Playlists")
-key(digits[1], .maskCommand); key(40, .maskCommand); wait(1); audit("Command+K"); key(escape); key(escape)
-key(44, .maskCommand); wait(1); audit("Shortcuts panel"); key(escape)
+key(digits[1], .maskCommand); key(40, .maskCommand); wait(1); audit("Command+K"); leave(); leave()
+key(44, .maskCommand); wait(1); audit("Shortcuts panel"); leave()
 key(space); wait(0.5)
 
 func slowDrag(_ from: CGPoint, _ to: CGPoint, _ name: String) {
@@ -262,7 +268,7 @@ press("Shift+Command+F again", 3, [cmd, shift]) { find("Appearance") != nil }
 key(digits[0], [cmd, control])
 picture("before another pairing"); key(35, [cmd, option]); picture("after Option+Command+P", after: 2)
 press("Shift+Command+P", 35, [cmd, shift]) { has("Add song to") }
-key(escape)
+leave()
 press("Command+L", 37, cmd) { has("Add to Queue") }
 press("Shift+Command+L", 37, [cmd, shift]) { isMarked("Library") && has("Artists") && find("Loose songs, Dolores Vane") != nil }
 picture("artist")
@@ -283,13 +289,13 @@ press("Option+Command+A again", 0, [cmd, option]) { !has("Chosen for this cover"
 press("Command+/", 44, cmd) { has("Space and single letters work") }
 press("Command+/ again", 44, cmd) { !has("Space and single letters work") }
 press("Shift+Command+N", 45, [cmd, shift]) { isInField() }
-key(escape)
+leave()
 press("Command+F", 3, cmd) { isInField() }
-key(escape)
+leave()
 press("Command+R", 15, cmd) { has("The library is up to date.") }
 let before = windows().count
 press("Command+O", 31, cmd) { windows().count > before || has("Cancel") }
-picture("choose folder"); key(escape); wait(1)
+picture("choose folder"); leave(); wait(1)
 
 if let window = mainWindow() {
     var size = CGSize(width: 1080, height: 700)

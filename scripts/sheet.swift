@@ -88,7 +88,7 @@ func tap(_ name: String, in area: CGRect? = nil, whole: Bool = true, orWords: Bo
     return true
 }
 /// Closes what lies on top and takes the keyboard away from whatever has it: the field takes it and then goes.
-func calm() { key(53); key(40, cmd); key(53); key(53); park() }
+func calm() { park(); key(53); key(40, cmd); key(53); key(53); park() }
 func scroll(_ by: Double, at point: CGPoint) {
     mouse(.mouseMoved, point); wait(0.05)
     for _ in 0..<5 { CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(by / 5), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap); wait(0.02) }

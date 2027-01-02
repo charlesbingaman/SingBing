@@ -135,9 +135,10 @@ private struct MixKey: View {
     let mark: Color
     let isMono: Bool
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
     var body: some View {
         Button(action: action) { Text(letter).font(.system(size: 13, weight: .semibold, design: .monospaced)).frame(width: EQSize.key.width, height: EQSize.key.height) }
-            .buttonStyle(Style(isOn: isOn, mark: mark, isMono: isMono)).tip(name).accessibilityLabel(name).accessibilityAddTraits(.isToggle).accessibilityValue(isOn ? "On" : "Off")
+            .buttonStyle(Style(isOn: isOn, mark: mark, isMono: isMono)).tip(isEnabled ? name : "Not for Apple Music songs").accessibilityLabel(name).accessibilityAddTraits(.isToggle).accessibilityValue(isOn ? "On" : "Off")
     }
     private struct Style: ButtonStyle {
         let isOn: Bool, mark: Color, isMono: Bool

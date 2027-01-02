@@ -34,7 +34,7 @@ public enum Manual {
             "Songs downloaded from Apple Music are locked by Apple. SingBing finds the same song in Apple Music and lets Apple's own player stream it, so these songs need the internet and your subscription. Apple doesn't hand out their sound, so they have a plain progress bar, no visualizer that follows the beat and a short gap between songs.",
         ], commands: [.chooseFolder, .rescan, .settings]),
         Topic(id: "search", title: "Search and commands", paragraphs: [
-            "One field finds music and controls the app. Type a name to look through your library, or type what you want to happen. Small typing mistakes and a different word order are fine.",
+            "One field finds music in your library and in Apple Music, and controls the app. Type a name to look for it, or type what you want to happen. Small typing mistakes and a different word order are fine.",
             "You can add a number or a name: “volume 40”, “sleep in 20 min”, “skip to 1:30”, “play” with a song or album, “play next” or “queue” with a song, “add” with a song and “to up next” or “to queue”, “shuffle” with an artist, “go to” with an album, and “output” with a speaker.",
             "Begin with > to see only commands. An empty field shows what is useful at the moment.",
         ], commands: [.commandSearch]),
@@ -85,18 +85,18 @@ public enum Manual {
             "Halftone draws the music as dots, Ribbons as flowing bands, Contour as the lines of a map and Strings as upright strings that a ball sets swinging. Each can fill the whole screen. Visualizers use more battery than a still page.",
         ], commands: [.visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .visualizerOff, .fullScreenVisualizer]),
         Topic(id: "karaoke", title: "Karaoke", paragraphs: [
-            "Karaoke shows the words in large letters and lets you turn the singer down by any amount. Drag the bar at the bottom, or press one of the three words below it: Gone, Guide or Full. Guide leaves enough of the singer to follow.",
+            "Press the microphone at the top of the lyrics on Now Playing. Karaoke shows the words in large letters and lets you turn the singer down by any amount. Drag the bar at the bottom, or press one of the three words below it: Gone, Guide or Full. Guide leaves enough of the singer to follow.",
             "The ring at the right moves with the singer, also when you can't hear them. It shows when to come in. Minus and equals change the voice, and 0 takes it away and brings it back.",
-            "SingBing takes the song apart on this Mac, while Karaoke is open. Nothing is sent anywhere, and the song's file isn't changed. This doesn't work with songs from Apple Music, because Apple gives no sound data for them.",
+            "SingBing takes the song apart on this Mac, while Karaoke is open. Nothing is sent anywhere, and the song's file isn't changed. The words of an Apple Music song still show. Only its voice can't be turned down, because Apple gives no sound data for it.",
         ], commands: [.karaoke]),
         Topic(id: "inside", title: "Inside the Song", paragraphs: [
             "The song comes apart into the voice, the drums, the bass and the rest. You are the dot in the middle. Drag one closer to hear it louder, or to another side to hear it from there. Flick it off the stage to remove it, and press its spark at the edge to bring it back. Hold one still to hear it alone.",
-            "Press the black to put the song together again. You can also hold anywhere on a large visualizer to go inside.",
+            "Press the black to put the song together again. To go inside, press the button with four dots at the top right of a large visualizer, or hold anywhere on it.",
             "With the keyboard, 1 to 4 pick a part, and the arrow keys move it. Plus and minus bring it nearer or farther, M removes it or brings it back, S plays it alone while you hold it, and R puts all four back in their places.",
             "Songs from Apple Music can't be taken apart.",
         ], commands: [.insideTheSong]),
         Topic(id: "equalizer", title: "EQ", paragraphs: [
-            "Drag a dot up to make that part of the sound louder, or down to make it quieter. Drag it sideways for another pitch. The mixer below has a fader for each of the eight bands. You can mute a band or listen to it alone.",
+            "The button with the sliders on the control strip opens the EQ. Drag a dot up to make that part of the sound louder, or down to make it quieter. Drag it sideways for another pitch. The mixer below has a fader for each of the eight bands. You can mute a band or listen to it alone.",
             "The meters show what you hear, while it plays. A and B keep two settings to compare. Presets can be saved, and a setting can be kept for one album or one speaker.",
             "The symbol at the top switches between color and black and white. Songs from Apple Music play through Apple's own player, so the EQ can't change them.",
         ], commands: [.equalizer, .equalizerMono]),

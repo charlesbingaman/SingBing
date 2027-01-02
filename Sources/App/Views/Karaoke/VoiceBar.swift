@@ -53,7 +53,7 @@ struct VoiceBar: View {
             GeometryReader { space in
                 let knob = DS.Size.voiceKnob, edge = DS.Size.voiceEdge, way = max(space.size.width - knob - 2 * edge, 1)
                 ForEach(VoiceAmount.Stop.allCases, id: \.self) { stop in
-                    Button { withAnimation(isStill ? nil : DS.Motion.carry) { stage.jumpAmount(to: stop.rawValue) } } label: {
+                    Button { withAnimation(DS.Motion.calm(DS.Motion.carry)) { stage.jumpAmount(to: stop.rawValue) } } label: {
                         Text(stop.name).font(DS.Font.row).foregroundStyle(isLocked ? DS.Ink.off : amount == stop.rawValue ? DS.Ink.primary : DS.Ink.tertiary).frame(width: 76, height: DS.Size.touch)
                     }
                     .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular))))
@@ -63,7 +63,7 @@ struct VoiceBar: View {
             .frame(height: DS.Size.touch).disabled(isLocked)
         }
         .opacity(isDim ? 0.38 : 1).animation(isDim ? DS.Motion.fadeAway : DS.Motion.hover, value: isDim)
-        .animation(DS.Motion.hover, value: isHovered).animation(DS.Motion.hover, value: isHeld).animation(isStill ? nil : DS.Motion.move, value: isLocked)
+        .animation(DS.Motion.hover, value: isHovered).animation(DS.Motion.hover, value: isHeld).animation(DS.Motion.calm(), value: isLocked)
         .animation(DS.Motion.swap, value: note(stage))
         .onAppear { wasLocked = isLocked }
         .task(id: isLocked) {

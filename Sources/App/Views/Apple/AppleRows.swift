@@ -30,7 +30,7 @@ extension AppModel {
     @PopItems func menu(of hit: CatalogHit, play: (() -> Void)? = nil, leave: @escaping () -> Void = {}) -> [PopItem] {
         let canPlay = if case .song(let one) = hit { apple.canPlay(one) } else { apple.hasSubscription }
         if case .artist(let one) = hit {
-            PopItem("Show artist") { self.open(.apple(.artist(one))) }
+            PopItem("Show Artist") { self.open(.apple(.artist(one))) }
         } else {
             PopItem("Play", isDisabled: !canPlay) { leave(); if let play { play() } else { self.apple.use(hit, .play) } }
             PopItem("Add to Up Next", isDisabled: !canPlay) { leave(); self.apple.use(hit, .next) }
@@ -50,18 +50,50 @@ extension AppModel {
     }
 }
 
-/// Up Next and Queue, where a row has room for them while the pointer is on it.
+/// Up Next and Queue, where a row has room for them while the pointer is on it. They look small, and a finger still finds them.
 struct QueueKeys: View {
     let next: () -> Void, last: () -> Void
+    /// Beyond the edge of a key: above and below, at its free side, and toward the other key, where the two meet in the middle.
+    private nonisolated static let around = (DS.Size.touch - DS.Size.rowKey) / 2, inner = DS.Size.rowKeyGap / 2, outer = 2 * around - inner
+    @State private var id = UUID()
     var body: some View {
-        HStack(spacing: 4) {
-            key("text.line.first.and.arrowtriangle.forward", "Add to Up Next", "⌘↩", next)
-            key("text.append", "Add to Queue", "⌥↩", last)
+        HStack(spacing: DS.Size.rowKeyGap) {
+            key("text.line.first.and.arrowtriangle.forward", "Add to Up Next", "⌘↩", EdgeInsets(top: Self.around, leading: Self.outer, bottom: Self.around, trailing: Self.inner), next)
+            key("text.append", "Add to Queue", "⌥↩", EdgeInsets(top: Self.around, leading: Self.inner, bottom: Self.around, trailing: Self.outer), last)
+        }
+        // So that the row leaves the clicks on them alone.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).insetBy(dx: -Self.outer, dy: -Self.around) } action: { RowKeys.places[id] = $0 }
+        .onDisappear { RowKeys.places[id] = nil }
+    }
+    private func key(_ symbol: String, _ name: String, _ shortcut: String, _ reach: EdgeInsets, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.rowKey, height: DS.Size.rowKey) }
+            .buttonStyle(PressStyle(shape: .circle, reach: reach)).tip(name, shortcut: shortcut).accessibilityLabel(name)
+    }
+}
+
+/// The same two in a row of one's own songs. Their place is always kept, so that nothing moves when they come, and narrow lists have none.
+struct QueueSlot: View {
+    let isShown: Bool
+    let next: () -> Void, last: () -> Void
+    @Environment(\.rowsHaveKeys) private var hasRoom
+    var body: some View {
+        if hasRoom {
+            Color.clear.frame(width: 2 * DS.Size.rowKey + DS.Size.rowKeyGap, height: DS.Size.rowKey).overlay { if isShown { QueueKeys(next: next, last: last) } }
         }
     }
-    private func key(_ symbol: String, _ name: String, _ shortcut: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).frame(width: 32, height: 32) }
-            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip(name, shortcut: shortcut).accessibilityLabel(name)
+}
+extension EnvironmentValues {
+    /// The rows of this list are wide enough for the two keys.
+    @Entry var rowsHaveKeys = false
+}
+extension View {
+    /// Measured once for the whole list, so that the rows don't each do it.
+    func givesRowsKeys() -> some View { modifier(GivesRowsKeys()) }
+}
+private struct GivesRowsKeys: ViewModifier {
+    @State private var hasRoom = false
+    func body(content: Content) -> some View {
+        content.environment(\.rowsHaveKeys, hasRoom).onGeometryChange(for: Bool.self) { $0.size.width >= DS.Size.rowWithKeys } action: { hasRoom = $0 }
     }
 }
 
@@ -95,8 +127,9 @@ struct AppleHitRow: View {
             }
             .padding(.horizontal, DS.Space.m).frame(height: DS.Size.row)
         }
-        .buttonStyle(PressStyle(depth: 0.985, isSelected: isSelected)).onHover { isHovered = $0 }
-        .popMenu { app.menu(of: hit, leave: leave) }
+        .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isSelected)).onHover { isHovered = $0 }
+        .popMenu(isRow: true) { app.menu(of: hit, leave: leave) }
+        .modifier(Unavailable(text: canPlay ? nil : app.apple.whyNot))
         .accessibilityElement(children: .combine).accessibilityAddTraits(isSelected ? .isSelected : [])
     }
     @ViewBuilder private func end(_ isArtist: Bool, _ canPlay: Bool) -> some View {

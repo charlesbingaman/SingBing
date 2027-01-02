@@ -157,7 +157,7 @@ import UniformTypeIdentifiers
         equalizer.songPlace = { [weak player] in player?.position ?? 0 }
         stage.clock = { [weak player] in player?.clock ?? SongClock() }
         shop.place = { [weak player] in player?.position ?? 0 }
-        stage.open = { [weak self] new in withAnimation(DS.Motion.move) { self?.songView = new } }
+        stage.open = { [weak self] new in withAnimation(DS.Motion.calm()) { self?.songView = new } }
         devices.onRemoval = { [weak player, weak devices] gone in player?.devicesRemoved(gone, standard: devices?.standard) }
         system = SystemControls(player) { [covers] in await covers.artwork($0) }
         start()
@@ -380,7 +380,7 @@ import UniformTypeIdentifiers
                 Self.log.error("Opening the folder: \(error, privacy: .private)")
                 await lookAtFolder()
                 // If it is away by now, the notice that stays says so.
-                return Answer(text: "The music folder couldn't be read.", isNews: folderStatus == .ready(url), isProblem: true)
+                return Answer(text: "The music folder couldn't be read. Check that its disk is connected.", isNews: folderStatus == .ready(url), isProblem: true)
             }
         }
     }
@@ -489,8 +489,8 @@ import UniformTypeIdentifiers
         // By now there may be a newer one, or another song plays.
         guard player.problem == problem else { return }
         if let fault = problem.fault {
-            let allow = fault == .notAllowed ? Notice.Action(title: "Open Settings") { [weak self] in self?.apple.openPrivacySettings() } : nil
-            let again = problem.hasStopped ? Notice.Action(title: "Try Again") { [weak self] in self?.player.play() } : nil
+            let allow = fault == .notAllowed ? Notice.Action(title: "Open settings") { [weak self] in self?.apple.openPrivacySettings() } : nil
+            let again = problem.hasStopped ? Notice.Action(title: "Try again") { [weak self] in self?.player.play() } : nil
             let why = switch fault { case .notAllowed: "SingBing may not use Apple Music."; case .noSubscription: "Apple Music songs need a subscription."; default: fault.words }
             return say(why + (problem.hasStopped ? "" : " Playing the next song on this Mac."), isProblem: true, action: allow ?? again)
         }
@@ -616,7 +616,7 @@ import UniformTypeIdentifiers
             turnLook { $0.putBackLook(of: old) }
             done(.look(present, isReset: isReset))
         case .playlist, .made, .sort:
-            Task { do { done(try await turn(step.what)) } catch { say("The playlist couldn't be brought back.", isProblem: true) } }
+            Task { do { done(try await turn(step.what)) } catch { say("The playlist couldn't be brought back. It stays as it is, and you can change it by hand.", isProblem: true) } }
         }
     }
     /// - Returns: what leads back again.
@@ -646,7 +646,7 @@ import UniformTypeIdentifiers
     }
     private func turnLook(_ body: (inout Choices) -> Void) {
         isTurningBack = true
-        withAnimation(DS.Motion.move) { body(&settings.choices) }
+        withAnimation(DS.Motion.calm()) { body(&settings.choices) }
         isTurningBack = false
     }
 
@@ -683,7 +683,7 @@ import UniformTypeIdentifiers
             do {
                 note(UndoStep(name: name, what: .playlist(try await body(library))))
                 if let text { sayWithUndo(text) }
-            } catch { say("The playlist couldn't be changed.", isProblem: true) }
+            } catch { say("The playlist couldn't be changed.", isProblem: true, action: .init(title: "Try again") { self.changePlaylist(name, says: text, body) }) }
         }
     }
     /// The person's own files among these, for a playlist. Says so if there are none.
@@ -716,7 +716,7 @@ import UniformTypeIdentifiers
         let some = songs.isEmpty ? [] : own(songs)
         guard let some else { return }
         Task {
-            guard let list = try? await library.createPlaylist(named: name, with: some) else { return say("The playlist couldn't be made.") }
+            guard let list = try? await library.createPlaylist(named: name, with: some) else { return say("The playlist couldn't be made.", isProblem: true, action: .init(title: "Try again") { self.createPlaylist(named: name, with: songs) }) }
             open(.playlist(list.id))
             note(UndoStep(name: "New Playlist \(list.name.shortened)", what: .made(list.id)))
             sayWithUndo("Made \(list.name)" + without(songs.count - some.count))
@@ -728,7 +728,7 @@ import UniformTypeIdentifiers
             do {
                 try await library.sort(list.id, by: sort, descending: descending)
                 note(UndoStep(name: "Sort \(list.name.shortened)", what: .sort(list.id, list.sort, isDescending: list.isDescending)))
-            } catch { say("The playlist couldn't be sorted.", isProblem: true) }
+            } catch { say("The playlist couldn't be sorted.", isProblem: true, action: .init(title: "Try again") { self.sort(list, by: sort, descending: descending) }) }
         }
     }
 
@@ -738,7 +738,7 @@ import UniformTypeIdentifiers
         (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (false, true, false)
         panel.allowedContentTypes = [.xml, .propertyList, .m3uPlaylist, UTType(filenameExtension: "m3u8")].compactMap { $0 }
         panel.message = "Choose the file that the Music app or another player saved. SingBing only reads it."
-        panel.prompt = "Read Playlists"
+        panel.prompt = "Read playlists"
         return panel.runModal() == .OK ? panel.url : nil
     }
     func readPlaylists(_ url: URL) async throws -> [PlaylistMatch] {
@@ -764,7 +764,7 @@ import UniformTypeIdentifiers
         for one in lists where !one.items.isEmpty {
             let made = if let key = one.list.key { try? await library.takeIn(one.list.name, key: key, items: one.items) }
                 else { try? await library.createPlaylist(named: one.list.name, with: one.found) }
-            guard let made else { say("“\(one.list.name)” couldn't be made."); return first }
+            guard let made else { say("“\(one.list.name)” couldn't be made. Import it again.", isProblem: true); return first }
             if first == nil { first = made.id }
         }
         return first
@@ -787,9 +787,9 @@ import UniformTypeIdentifiers
     func goForward() { browser.forward() }
 
     /// Panels come and go with the same movement, wherever they are asked for.
-    func show(_ new: Panel) { withAnimation(DS.Motion.move) { panel = new } }
-    func closeVisualizer() { withAnimation(DS.Motion.move) { visualizerIsFull = false } }
-    func closePanel() { withAnimation(DS.Motion.move) { panel = nil } }
+    func show(_ new: Panel) { withAnimation(DS.Motion.calm()) { panel = new } }
+    func closeVisualizer() { withAnimation(DS.Motion.calm()) { visualizerIsFull = false } }
+    func closePanel() { withAnimation(DS.Motion.calm()) { panel = nil } }
 
     // MARK: Sleep timer
 

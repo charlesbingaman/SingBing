@@ -25,6 +25,8 @@ struct EqualizerPage: View {
     let desk: EqualizerDesk
     /// A song plays. Then the meters begin to move again.
     let isPlaying: Bool
+    /// The keys that undo and redo, for the tooltips.
+    var undoKey: String?, redoKey: String?
     /// What happened, for the app's one notice, and the way back.
     var notify: (String, @escaping @MainActor () -> Void) -> Void = { _, _ in }
     @Environment(\.accessibilityReduceMotion) private var isStill
@@ -53,12 +55,12 @@ struct EqualizerPage: View {
                     Group {
                         BandRow(desk: desk, isNarrow: isNarrow)
                         EqualizerMixer(desk: desk, room: room)
-                    }.disabled(desk.isLocked)
+                    }.disabled(desk.isLocked).tip(lockedWords ?? "")
                 }.frame(width: width)
             }
             .pageScrollBar().scrollBounceBehavior(.basedOnSize)
         }
-        .overlay { if let naming = desk.naming { NameSheet(control: desk.control, kind: naming) { withAnimation(DS.Motion.move) { desk.naming = nil } } } }
+        .overlay { if let naming = desk.naming { NameSheet(control: desk.control, kind: naming) { withAnimation(DS.Motion.calm()) { desk.naming = nil } } } }
         .equalizerStyle(desk)
         .onChange(of: isStill, initial: true) { desk.isStill = isStill }
         // Whoever changes the sound or starts it, the picture follows.
@@ -68,11 +70,12 @@ struct EqualizerPage: View {
     }
 
     /// What can't be used says why.
-    private func why(_ help: String, unless reason: String? = nil) -> String { desk.isLocked ? "Not for Apple Music songs" : reason ?? help }
+    private func why(_ help: String, unless reason: String? = nil) -> String { lockedWords ?? reason ?? help }
+    private var lockedWords: String? { desk.isLocked ? "Not for Apple Music songs" : nil }
 
-    private func symbol(_ symbol: String, _ name: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+    private func symbol(_ symbol: String, _ name: String, _ help: String, key: String? = nil, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }
-            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip(help).accessibilityLabel(name)
+            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip(help, shortcut: key).accessibilityLabel(name)
     }
 
     private var tools: some View {
@@ -81,21 +84,23 @@ struct EqualizerPage: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
                     Text("Preset").labelStyle().fixedSize()
-                    PresetBar(control: control, save: { withAnimation(DS.Motion.move) { desk.naming = .new } }, rename: { preset in withAnimation(DS.Motion.move) { desk.naming = .rename(preset) } },
-                              delete: { preset in control.delete(preset); notify("Deleted “\(preset.name)”") { desk.undo() } })
+                    PresetBar(control: control, save: { withAnimation(DS.Motion.calm()) { desk.naming = .new } }, rename: { preset in withAnimation(DS.Motion.calm()) { desk.naming = .rename(preset) } },
+                              delete: { preset in control.delete(preset); notify("Deleted “\(preset.name)”") { desk.undo() } }).tip(lockedWords ?? "")
                 }
+                // Or the scroll view would end where the bar does, and a finger has to find it a little above and below too.
+                .frame(height: DS.Size.touch)
             }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize, axes: .horizontal).modifier(FadingEnds())
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                symbol("arrow.uturn.backward", "Undo", why("Undo (⌘Z)", unless: control.canUndo ? nil : "Nothing to undo")) { desk.undo() }.disabled(!control.canUndo)
-                symbol("arrow.uturn.forward", "Redo", why("Redo (⇧⌘Z)", unless: control.canRedo ? nil : "Nothing to redo")) { desk.redo() }.disabled(!control.canRedo)
+                symbol("arrow.uturn.backward", "Undo", why("Undo", unless: control.canUndo ? nil : "Nothing to undo"), key: control.canUndo && !desk.isLocked ? undoKey : nil) { desk.undo() }.disabled(!control.canUndo)
+                symbol("arrow.uturn.forward", "Redo", why("Redo", unless: control.canRedo ? nil : "Nothing to redo"), key: control.canRedo && !desk.isLocked ? redoKey : nil) { desk.redo() }.disabled(!control.canRedo)
                 symbol("arrow.counterclockwise", "Reset", why("Reset every band, mute, solo and the output")) { control.reset(); notify("EQ reset") { desk.undo() } }
             }
-            SegmentBar(options: [(EqualizerControl.Side.a, "A"), (.b, "B")], selected: control.summary.side, isGlass: false, isSmall: true, explain: { $0 == .a ? "Setting A" : "Setting B" }) { control.choose($0) }
-                .popMenu(light: nil) { PopItem(control.summary.side == .a ? "Copy to B" : "Copy to A") { control.copyToOther() } }
+            SegmentBar(options: [(EqualizerControl.Side.a, "A"), (.b, "B")], selected: control.summary.side, isGlass: false, isSmall: true, explain: { $0 == .a ? "Setting A" : "Setting B" }, why: lockedWords) { control.choose($0) }
+                .popMenu(isRow: false, light: nil) { PopItem(control.summary.side == .a ? "Copy to B" : "Copy to A") { control.copyToOther() } }
             Text("Acts on").labelStyle().fixedSize()
             SegmentBar(options: [(Equalizer.Part.stereo, "Stereo"), (.mid, "Mid"), (.side, "Side")], selected: control.summary.part, isGlass: false, isSmall: true,
-                       explain: { switch $0 { case .stereo: "The curve for everything"; case .mid: "The curve for what left and right share"; case .side: "The curve for what left and right don't share" } }) { part in control.edit { $0.part = part } }
+                       explain: { switch $0 { case .stereo: "The curve for everything"; case .mid: "The curve for what left and right share"; case .side: "The curve for what left and right don't share" } }, why: lockedWords) { part in control.edit { $0.part = part } }
             reach
         }
         .frame(height: DS.Size.field).disabled(desk.isLocked).opacity(desk.isLocked ? EQSize.locked : 1)
@@ -111,9 +116,9 @@ struct EqualizerPage: View {
             HStack(spacing: 6) { Text("For: \(name(control.reach))"); Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(DS.Ink.secondary) }
                 .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(DS.Ink.primary).lineLimit(1).fixedSize().padding(.horizontal, 14).frame(height: 36)
         }
-        .buttonStyle(PressStyle(kind: .tonal, shape: AnyShape(Capsule(style: .circular))))
+        .buttonStyle(PressStyle(kind: .tonal, shape: .capsule, reach: .reach(from: 36)))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reachFrame = $0 }
-        .tip("What this setting is kept for").accessibilityLabel("Kept for \(name(control.reach))")
+        .tip(why("What this setting is kept for")).accessibilityLabel("Kept for \(name(control.reach))")
     }
 
     /// Said plainly: nobody gets the sound of these songs.

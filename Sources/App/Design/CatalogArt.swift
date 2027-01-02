@@ -72,7 +72,7 @@ struct SourceSign: View {
 struct ExplicitSign: View {
     var body: some View {
         Text("E").font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(DS.Ink.tertiary).frame(width: 16, height: 16)
-            .background(RoundedRectangle(4).fill(DS.Ink.fill)).accessibilityLabel("Explicit")
+            .background(Capsule(style: .circular).fill(DS.Ink.fill)).accessibilityLabel("Explicit")
     }
 }
 

@@ -25,8 +25,8 @@ extension AppModel {
     var stageIsOpen: Bool { songView?.isOnStage == true }
     var equalizerIsOpen: Bool { songView == .equalizer }
     /// The button or the key that opens it closes it too. From one to another goes straight, and back goes to the place.
-    func toggle(_ view: SongView) { withAnimation(DS.Motion.move) { songView = songView == view ? nil : view } }
-    func leaveSongView() { withAnimation(DS.Motion.move) { songView = nil } }
+    func toggle(_ view: SongView) { withAnimation(DS.Motion.calm()) { songView = songView == view ? nil : view } }
+    func leaveSongView() { withAnimation(DS.Motion.calm()) { songView = nil } }
     /// A song view that was opened from the full-screen visualizer leads back to it.
     var showsOnlyVisualizer: Bool { visualizerIsFull && songView == nil }
     /// Nothing but the song is left to see.

@@ -71,7 +71,7 @@ public struct CommandSearch: Sendable {
         case .shuffle(let name): ("Shuffle “\(name)”", "Plays the best match in random order.", context.hasFolder)
         case .goTo(let name): ("Go to “\(name)”", "Opens the album, artist, genre or playlist.", context.hasFolder)
         case .output(let name): ("Play Through “\(name)”", "Switches to that speaker or those headphones.", true)
-        case .search(let text): ("Search for “\(text)”", "Looks through your whole library.", context.hasFolder)
+        case .search(let text): ("Search for “\(text)”", "Looks through your library and Apple Music.", context.hasFolder)
         }
         return CommandMatch(action: typed, title: title, detail: detail, isAvailable: available)
     }

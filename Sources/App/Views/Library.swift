@@ -46,7 +46,7 @@ private struct SideMenu: View {
                         Text("Search"); Spacer(); Text(app.key(of: .commandSearch)?.symbol ?? "").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
                     }
                     .font(DS.Font.body).foregroundStyle(DS.Ink.secondary).padding(.horizontal, 14).frame(height: DS.Size.field)
-                }.buttonStyle(PressStyle(depth: 0.98, kind: .tonal)).padding(.bottom, 10)
+                }.buttonStyle(PressStyle(kind: .tonal)).padding(.bottom, 10)
                 // Without Apple Music downloads there is nothing to choose.
                 if app.index.protected > 0 || app.settings.choices.origin != .all { OriginBar().padding(.bottom, 10) }
                 ForEach(LibrarySection.main, id: \.self) { item($0.title, .section($0)) }
@@ -55,7 +55,7 @@ private struct SideMenu: View {
                     Spacer()
                     Button { app.perform(.newPlaylist) } label: { Image(systemName: "plus").font(.system(size: 14, weight: .bold)).foregroundStyle(DS.Ink.secondary).frame(width: DS.Size.touch, height: DS.Size.touch) }
                         .buttonStyle(PressStyle(shape: AnyShape(Circle()))).padding(.vertical, -DS.Space.xs).tip("New playlist", shortcut: app.key(of: .newPlaylist)?.symbol).accessibilityLabel("New playlist")
-                        .popMenu { PopItem("New Playlist…") { app.perform(.newPlaylist) }; PopItem("Import Playlists…") { app.perform(.importPlaylists) } }
+                        .popMenu(isRow: false, light: .circle) { PopItem("New Playlist…") { app.perform(.newPlaylist) }; PopItem("Import Playlists…") { app.perform(.importPlaylists) } }
                 }
                 .padding(.leading, 14)
                 .background(RoundedRectangle(DS.Radius.row).fill(isNewTarget ? DS.Ink.fillStrong : .clear))
@@ -76,19 +76,19 @@ private struct SideMenu: View {
         }
         .ownScrollBar()
         .safeAreaInset(edge: .bottom, spacing: 0) { if let reading = app.reading { ReadingCapsule(done: reading.done, total: reading.total).padding(DS.Space.s).transition(.opacity) } }
-        .animation(DS.Motion.move, value: app.reading == nil).glassPanel()
+        .animation(DS.Motion.calm(), value: app.reading == nil).glassPanel()
     }
     private func playlist(_ list: Playlist) -> some View {
         func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: .playlist(list.id)) { use(songs, source) } } }
         return item(list.name, .playlist(list.id), isTarget: target == list.id)
-            .popMenu {
+            .popMenu(isRow: true) {
                 PopItem("Play") { with { app.play($0, from: $1) } }
                 PopItem("Add to Up Next") { with { songs, _ in app.playNext(songs) } }
                 PopItem("Add to Queue") { with { songs, _ in app.playLast(songs) } }
                 PopItem.divider
                 if list.isAppleMusic {
                     PopItem("New Playlist from My Songs in It…") { with { songs, _ in app.startPlaylist(with: songs.map(\.id)) } }
-                    PopItem("Update from Apple Music…") { app.perform(.importPlaylists) }
+                    PopItem("Import Playlists…") { app.perform(.importPlaylists) }
                     PopItem("Remove from SingBing", isDestructive: true) { app.delete(list) }
                 } else {
                     PopItem("Rename…") { app.show(.rename(list)) }
@@ -108,7 +108,7 @@ private struct SideMenu: View {
                 if let count { Text(count.formatted()).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
             }
             .foregroundStyle(DS.Ink.primary).padding(.horizontal, 14).frame(height: DS.Size.touch)
-        }.buttonStyle(PressStyle(depth: 0.98, isSelected: isOpen || isTarget)).accessibilityAddTraits(isOpen ? .isSelected : [])
+        }.buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isOpen || isTarget)).accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 }
 
@@ -250,6 +250,7 @@ private struct Blank: View {
         Group { if isKnown { words } else { LoadingRows() } }
             .task(id: isKnown) { if !isKnown, (try? await Task.sleep(for: .seconds(1.5))) != nil { isSure = true } }
     }
+    private func showSongs() { app.open(.section(.songs)) }
     @ViewBuilder private var words: some View {
         let browser = app.browser
         if app.reading != nil, app.index.all.isEmpty {
@@ -263,11 +264,11 @@ private struct Blank: View {
                 EmptyPage(title: browser.origin == .local ? "No local files here" : "No Apple Music downloads here", text: "The side menu shows only a part of your music now.", button: "Show all music") { app.perform(.showAllMusic) }
             } else {
                 switch section {
-                case .favorites: EmptyPage(title: "No favorites yet", text: "Press \(app.key(of: .favorite)?.symbol ?? "the heart") while a song plays, or right-click any song to keep it here.")
-                case .genres, .composers: EmptyPage(title: "No \(section.title.lowercased())", text: "None of your songs names one.")
-                case .needsReview: EmptyPage(title: "Nothing to review", text: "Every song has an artist and an album, and can be played.")
-                case .appleMusic: EmptyPage(title: "No Apple Music downloads", text: "There are none in your music folder.")
-                default: EmptyPage(title: "Nothing here", text: "None of your songs belongs in this list.")
+                case .favorites: EmptyPage(title: "No favorites yet", text: "Press \(app.key(of: .favorite)?.symbol ?? "the heart") while a song plays, or right-click or hold any song to keep it here.", button: "Show songs", action: showSongs)
+                case .genres, .composers: EmptyPage(title: "No \(section.title.lowercased())", text: "None of your songs names one.", button: "Show songs", action: showSongs)
+                case .needsReview: EmptyPage(title: "Nothing to review", text: "Every song has an artist and an album, and can be played.", button: "Show songs", action: showSongs)
+                case .appleMusic: EmptyPage(title: "No Apple Music downloads", text: "There are none in your music folder. The search also finds songs in Apple Music.", button: "Search") { app.perform(.commandSearch) }
+                default: EmptyPage(title: "Nothing here", text: "None of your songs belongs in this list.", button: "Look for new music") { app.perform(.rescan) }
                 }
             }
         } else {
@@ -489,13 +490,13 @@ private struct AlbumTile: View {
         Button { app.open(.album(album.id)) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.tile).looksForCover(of: album.id, hasCover: album.cover != nil)
-                    .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(.white.opacity(0.1), lineWidth: 1)).overlay(MenuLight(radius: DS.Radius.tile))
+                    .overlay(RoundedRectangle(DS.Radius.tile).strokeBorder(.white.opacity(0.1), lineWidth: 1)).overlay(MenuLight(shape: .corners(DS.Radius.tile)))
                     .overlay { if isRinged { RoundedRectangle(DS.Radius.tile + 3).stroke(.white, lineWidth: 2).padding(-3) } }
                     .overlay(alignment: .bottomTrailing) {
                         if isHovered {
                             Button { play() } label: {
                                 KeySymbol(kind: .play).fill(scheme.accentColor).frame(width: 24, height: 24).frame(width: 56, height: 56)
-                                    .overlay(Circle().strokeBorder(scheme.accentColor, lineWidth: 3)).background(.black.opacity(0.45), in: Circle())
+                                    .overlay(Circle().strokeBorder(scheme.accentColor, lineWidth: DS.Size.ring)).background(.black.opacity(0.45), in: Circle())
                             }.buttonStyle(PressStyle(kind: .ring, shape: AnyShape(Circle()))).padding(8).transition(.opacity).tip("Play \(album.title)").accessibilityLabel("Play \(album.title)")
                         }
                     }
@@ -507,9 +508,9 @@ private struct AlbumTile: View {
                 Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
             }
         }
-        .buttonStyle(PressStyle(depth: 0.97, kind: .bare, outset: 3)).onHover { isHovered = $0 }
+        .buttonStyle(PressStyle(depth: DS.Depth.row, kind: .bare, outset: 3)).onHover { isHovered = $0 }
         .carries { carried(album, app) }
-        .popMenu(light: nil) { app.menu(of: album) }
+        .popMenu(isRow: false, light: nil) { app.menu(of: album) }
         .accessibilityLabel("\(album.title), \(album.artist)").accessibilityAddTraits(isRinged ? .isSelected : [])
     }
     private func play() { Task { if let (songs, source) = await app.songs(in: .album(album.id), origin: app.settings.choices.origin) { app.play(songs, from: source) } } }
@@ -533,7 +534,7 @@ private struct AlbumRow: View {
                 Text("\(album.trackCount)").frame(width: 50, alignment: .trailing)
             }.font(DS.Font.number).foregroundStyle(DS.Ink.primary).padding(.horizontal, 10).frame(height: app.settings.choices.largeRows ? 76 : 66)
         }
-        .buttonStyle(PressStyle(depth: 0.985, isSelected: isRinged)).ringed(isRinged).carries { carried(album, app) }.popMenu { app.menu(of: album) }
+        .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isRinged)).ringed(isRinged).carries { carried(album, app) }.popMenu(isRow: true) { app.menu(of: album) }
         .accessibilityLabel([album.title, album.artist, album.year.map(String.init), "\(album.trackCount) \(album.trackCount == 1 ? "song" : "songs")"].compactMap { $0 }.joined(separator: ", "))
     }
 }
@@ -566,7 +567,7 @@ extension AppModel {
                 try await library.setFavorite(ids, isOn)
                 let what = ids.count == 1 ? index[ids[0]]?.title ?? "1 song" : "\(ids.count) songs"
                 say(isOn ? "Added to Favorites: \(what)" : "Removed from Favorites: \(what)")
-            } catch { say("The favorites couldn't be saved.", isProblem: true) }
+            } catch { say("The favorites couldn't be saved. Try it once more.", isProblem: true) }
         }
     }
     /// What a click on a song does, or Return: the playing one pauses or goes on, any other one starts.
@@ -620,8 +621,8 @@ private struct Headings: View {
                             Spacer(minLength: 0)
                         }.padding(8)
                     }
-                    .buttonStyle(PressStyle(depth: 0.98, isSelected: isRinged)).ringed(isRinged).accessibilityAddTraits(isRinged ? .isSelected : [])
-                    .popMenu {
+                    .buttonStyle(PressStyle(depth: DS.Depth.row, isSelected: isRinged)).ringed(isRinged).accessibilityAddTraits(isRinged ? .isSelected : [])
+                    .popMenu(isRow: true) {
                         PopItem("Play") { with(one) { app.play($0, from: $1) } }
                         PopItem("Shuffle") { with(one) { app.shuffle($0, from: $1) } }
                         PopItem("Add to Queue") { with(one) { songs, _ in app.playLast(songs) } }
@@ -644,13 +645,14 @@ struct Actions: View {
     var body: some View {
         let queue = app.player.queue, isHere = queue.source == source && queue.current?.isAdded == false
         let isPlaying = isHere && app.player.isPlaying, isShuffled = isHere && queue.shuffle != .off
+        let why = "There are no songs in this list"
         func row(isShort: Bool, isBare: Bool = false) -> some View { HStack(spacing: isShort ? 8 : 10) {
-            ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, help: isPlaying ? "Pause" : isHere ? "Go on playing" : "Play from the start") {
+            ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, help: isPlaying ? "Pause" : isHere ? "Go on playing" : "Play from the start", why: why) {
                 if isHere { app.player.togglePlay() } else { app.play(songs, from: source) }
             }
-            ActionButton(title: "Shuffle", short: isBare ? "" : nil, symbol: "shuffle", isOn: isShuffled, help: "Play in a random order") { app.shuffle(songs, from: source) }
-            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song", tries: { app.playNext(songs) }) {}
-            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else", tries: { app.playLast(songs) }) {}
+            ActionButton(title: "Shuffle", short: isBare ? "" : nil, symbol: "shuffle", isOn: isShuffled, help: "Play in a random order", why: why) { app.shuffle(songs, from: source) }
+            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song", why: why, tries: { app.playNext(songs) }) {}
+            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else", why: why, tries: { app.playLast(songs) }) {}
         } }
         // In a small window the words get shorter, then only symbols are left. In the smallest one the row moves sideways.
         return ViewThatFits(in: .horizontal) {
@@ -672,7 +674,7 @@ private struct AlbumPage: View {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
                     HStack(alignment: .top, spacing: DS.Space.l) {
                         CoverArt(cover: album.cover, name: album.coverName, radius: DS.Radius.panel).looksForCover(of: album.id, hasCover: album.cover != nil).frame(width: app.pageWidth < 700 ? 88 : app.pageWidth < 1300 ? 130 : 190)
-                            .popMenu(light: DS.Radius.panel) { app.menu(of: album) }
+                            .popMenu(isRow: false, light: .corners(DS.Radius.panel)) { app.menu(of: album) }
                         VStack(alignment: .leading, spacing: 8) {
                             Text(["Album", album.year.map(String.init), "\(songs.count) \(songs.count == 1 ? "song" : "songs")", "\(Int(songs.reduce(0) { $0 + $1.seconds } / 60)) min"].compactMap { $0 }.joined(separator: " · ")).labelStyle()
                             Text(album.title.isEmpty ? "No album" : album.title).font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
@@ -695,12 +697,13 @@ private struct AlbumPage: View {
 
 /// Down the first column, then the second, as on a record's sleeve.
 private struct TwoColumns: View {
+    private static let gap = 20.0
     let songs: [Track]
     let play: (Int) -> Void
     @State private var width = 0.0
     var body: some View {
         let half = width > 640 && songs.count > 3 ? (songs.count + 1) / 2 : songs.count
-        HStack(alignment: .top, spacing: 20) {
+        HStack(alignment: .top, spacing: Self.gap) {
             ForEach(half == songs.count ? [0] : [0, half], id: \.self) { start in
                 LazyVStack(spacing: 2) {
                     ForEach(Array(songs.enumerated().dropFirst(start).prefix(half)), id: \.element.id) { i, track in
@@ -709,6 +712,7 @@ private struct TwoColumns: View {
                 }
             }
         }
+        .environment(\.rowsHaveKeys, (half == songs.count ? width : (width - Self.gap) / 2) >= DS.Size.rowWithKeys)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
     }
 }
@@ -725,7 +729,7 @@ private struct Group_: View {
                 if !albums.isEmpty { Text("Albums").labelStyle().padding(.top, 10); AlbumGrid(all: albums) }
                 Text("Songs").labelStyle().padding(.top, 10)
                 ForEach(Array(songs.enumerated()), id: \.element.id) { i, track in SongRow(track: track, style: .cover) { app.play(songs, from: source, at: i) }.padding(.horizontal, rowInset) }
-            }.padding(.bottom, DS.Space.l).insideRoom()
+            }.givesRowsKeys().padding(.bottom, DS.Space.l).insideRoom()
         }.pageScrollBar().picks(songs) { app.play(songs, from: source, at: $0) }.followsPicks().keepsPlace().withRoom()
     }
 }
@@ -743,7 +747,7 @@ private struct Songs: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(all.enumerated()), id: \.element.id) { i, track in SongRow(track: track, style: .wide) { app.play(all, from: source, at: i) } }
-                }.padding(.horizontal, rowInset).padding(.bottom, DS.Space.l)
+                }.givesRowsKeys().padding(.horizontal, rowInset).padding(.bottom, DS.Space.l)
             }
             .pageScrollBar().picks(all) { app.play(all, from: source, at: $0) }.followsPicks()
             .keepsPlace("\(app.browser.sort.rawValue) \(app.browser.isDescending) \(app.browser.origin.rawValue)")
@@ -849,6 +853,8 @@ struct SongRow: View {
                 if track.access == .protected {
                     Text("Apple Music").font(.system(size: 10, weight: .semibold, design: .monospaced)).textCase(.uppercase).foregroundStyle(DS.Ink.tertiary).padding(.horizontal, 7).padding(.vertical, 3).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line)).fixedSize().tip("An Apple Music song. Apple's own player streams it.")
                 } else if track.access == .unsupported { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
+                // The same songs as in the menu.
+                QueueSlot(isShown: (isHovered || isPicked) && track.canPlay) { app.playNext(app.picks.meant(by: track)) } last: { app.playLast(app.picks.meant(by: track)) }
                 Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }
             .opacity(track.canPlay ? 1 : 0.5)
@@ -861,7 +867,7 @@ struct SongRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(track.title), \(track.artist)").accessibilityValue(app.spokenState(of: track))
         .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default) { start() }
-        .popMenu {
+        .popMenu(isRow: true) {
             // The songs are gathered only when something is chosen, because every row on the screen asks for its menu.
             let count = isPicked ? app.picks.ids.count : 1, meant = { app.picks.meant(by: track) }
             if isNow { PopItem(key == .pause ? "Pause" : "Play") { app.player.togglePlay() } } else { PopItem("Play", isDisabled: track.access == .unsupported) { play() } }
@@ -886,15 +892,15 @@ private struct SidePanel: View {
             if let track = app.player.current {
                 Button { app.perform(.showNowPlaying) } label: {
                     HStack(spacing: DS.Space.n) {
-                        CoverArt(cover: track.cover, name: track.coverName, radius: 20).frame(maxWidth: 120)
+                        CoverArt(cover: track.cover, name: track.coverName, radius: DS.Radius.thumb).frame(maxWidth: 120)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(track.title).font(DS.Font.titleSmall).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.7)
                             Text(track.artist).font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                     }
-                }.buttonStyle(PressStyle(depth: 0.98)).tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
-                    .popMenu { app.places(of: track) }
+                }.buttonStyle(PressStyle(depth: DS.Depth.row)).tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
+                    .popMenu(isRow: false) { app.places(of: track) }
                 LyricLine(font: DS.Font.heading)
             }
             QueueList(showsHistory: false)

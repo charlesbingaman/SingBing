@@ -273,7 +273,7 @@ enum ApplePlace: Hashable, Codable {
         begin(song) { [self] in
             let first = await takeIn([song]).first
             guard !Task.isCancelled else { return }
-            guard let first else { return app.say("“\(song.song.title)” couldn't be played.", isProblem: true, action: .init(title: "Try Again") { [weak self] in self?.play(song) }) }
+            guard let first else { return app.say("“\(song.song.title)” couldn't be played.", isProblem: true, action: .init(title: "Try again") { [weak self] in self?.play(song) }) }
             let source = Self.source(of: first)
             app.play([first], from: source)
             guard !song.song.album.isEmpty, case .album(let page)? = try? await page(.album(CatalogAlbum(of: song))) else { return }
@@ -290,7 +290,7 @@ enum ApplePlace: Hashable, Codable {
             let some = songs.enumerated().filter { canPlay($0.element) }, at = some.firstIndex { $0.offset == place } ?? 0
             let all = await takeIn(some.map(\.element))
             guard !Task.isCancelled else { return }
-            guard all.count == some.count else { return app.say("“\(songs[place].song.title)” couldn't be played.", isProblem: true, action: .init(title: "Try Again") { [weak self] in self?.play(songs, at: place, from: source) }) }
+            guard all.count == some.count else { return app.say("“\(songs[place].song.title)” couldn't be played.", isProblem: true, action: .init(title: "Try again") { [weak self] in self?.play(songs, at: place, from: source) }) }
             app.play(all, from: source, at: at)
         }
     }
@@ -318,7 +318,7 @@ enum ApplePlace: Hashable, Codable {
                     switch use { case .play: play(songs, at: first, from: source); case .next: playNext(songs); case .last: playLast(songs) }
                 } catch {
                     let text = switch CatalogTrouble(error) { case .offline: "Apple Music needs the internet."; case .notAllowed: "SingBing may not use Apple Music."; case .notFound: "Apple Music doesn't have this any more."; case .noAnswer: "Apple Music did not answer." }
-                    app.say(text, isProblem: true, action: .init(title: "Try Again") { self.use(hit, use) })
+                    app.say(text, isProblem: true, action: .init(title: "Try again") { self.use(hit, use) })
                 }
             }
         }
@@ -330,13 +330,14 @@ enum ApplePlace: Hashable, Codable {
         return await takeIn(songs.filter(canPlay))
     }
 
-    private var whyNot: String { hasSubscription ? "Not available to stream" : "Playing these needs an Apple Music subscription." }
+    /// Why a song or a whole page can't be played.
+    var whyNot: String { hasSubscription ? "Not available to stream" : "Playing these needs an Apple Music subscription." }
     private func with(_ songs: [CatalogTrack], _ use: @escaping ([Track]) -> Void) {
         let some = songs.filter(canPlay)
         guard !some.isEmpty else { return app.say(whyNot) }
         Task {
             let all = await takeIn(some)
-            if all.isEmpty { app.say("The songs couldn't be added.", isProblem: true) } else { use(all) }
+            if all.isEmpty { app.say("The songs couldn't be added. Try it once more.", isProblem: true) } else { use(all) }
         }
     }
     /// Only the newest choice counts.

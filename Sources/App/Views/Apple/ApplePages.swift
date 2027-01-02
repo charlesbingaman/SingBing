@@ -98,18 +98,19 @@ private struct AppleActions: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         let queue = app.player.queue, isHere = queue.source == source && queue.current?.isAdded == false, isPlaying = isHere && app.player.isPlaying
+        let why = songs.contains(where: app.apple.canPlay) ? nil : songs.isEmpty ? "There are no songs in this list" : app.apple.whyNot
         HStack(spacing: DS.Space.s) {
-            ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true) {
+            ActionButton(title: isPlaying ? "Pause" : "Play", symbol: isPlaying ? "pause.fill" : "play.fill", isMain: true, why: why) {
                 if isHere { app.player.togglePlay() } else if let first = songs.firstIndex(where: app.apple.canPlay) { app.apple.play(songs, at: first, from: source) }
             }
-            key("shuffle", "Shuffle") { app.apple.shuffle(songs, from: source) }
-            key("text.line.first.and.arrowtriangle.forward", "Add to Up Next") { app.apple.playNext(songs) }
-            key("text.append", "Add to Queue") { app.apple.playLast(songs) }
-        }.disabled(!songs.contains(where: app.apple.canPlay))
+            key("shuffle", "Shuffle", why) { app.apple.shuffle(songs, from: source) }
+            key("text.line.first.and.arrowtriangle.forward", "Add to Up Next", why) { app.apple.playNext(songs) }
+            key("text.append", "Add to Queue", why) { app.apple.playLast(songs) }
+        }.disabled(why != nil)
     }
-    private func key(_ symbol: String, _ name: String, _ action: @escaping () -> Void) -> some View {
+    private func key(_ symbol: String, _ name: String, _ why: String?, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }
-            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip(name).accessibilityLabel(name)
+            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip(why ?? name).accessibilityLabel(name)
     }
 }
 
@@ -155,14 +156,14 @@ struct AppleSongRow: View {
             if keys.contains(.shift) { app.picks.extend(to: shown.id) } else if keys.contains(.command) { app.picks.toggle(shown.id) } else if keys.isEmpty { app.picks.clear() }
         })
         .carries { app.carried(.song(song)) }
-        .popMenu { app.menu(of: .song(song), play: play) }
-        .modifier(Unavailable(text: song.canPlay ? nil : "Not available to stream"))
+        .popMenu(isRow: true) { app.menu(of: .song(song), play: play) }
+        .modifier(Unavailable(text: canPlay ? nil : song.canPlay ? apple.whyNot : "Not available to stream"))
         .accessibilityElement(children: .ignore).accessibilityLabel("\(song.song.title), \(song.song.artist)" + (canPlay ? "" : ", not available"))
         .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton).accessibilityAction(.default) { if canPlay { play() } }
         .id(shown.id)
     }
 }
-private struct Unavailable: ViewModifier {
+struct Unavailable: ViewModifier {
     let text: String?
     func body(content: Content) -> some View { if let text { content.tip(text) } else { content } }
 }
@@ -207,9 +208,9 @@ struct AppleTile: View {
                 Text(caption).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
             }
         }
-        .buttonStyle(PressStyle(depth: 0.96, kind: .bare, outset: 3)).onHover { isHovered = $0 }
+        .buttonStyle(PressStyle(depth: DS.Depth.row, kind: .bare, outset: 3)).onHover { isHovered = $0 }
         .carries { app.carried(hit) }
-        .popMenu(light: nil) { app.menu(of: hit) }
+        .popMenu(isRow: false, light: nil) { app.menu(of: hit) }
         .accessibilityLabel("\(hit.title), \(caption)")
     }
     private var caption: String {
@@ -218,7 +219,7 @@ struct AppleTile: View {
     private var playKey: some View {
         Button { app.apple.use(hit, .play) } label: {
             KeySymbol(kind: .play).fill(app.now.scheme.accentColor).frame(width: 24, height: 24).frame(width: 56, height: 56)
-                .overlay(Circle().strokeBorder(app.now.scheme.accentColor, lineWidth: 3)).background(.black.opacity(0.45), in: Circle())
+                .overlay(Circle().strokeBorder(app.now.scheme.accentColor, lineWidth: DS.Size.ring)).background(.black.opacity(0.45), in: Circle())
         }.buttonStyle(PressStyle(kind: .ring, shape: AnyShape(Circle()))).padding(8).transition(.opacity).tip("Play \(hit.title)").accessibilityLabel("Play \(hit.title)")
     }
 }
@@ -269,7 +270,7 @@ private struct AppleAlbumPage: View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
             HStack(alignment: .top, spacing: DS.Space.l) {
                 CatalogArt(picture: shown.picture, name: shown.title + " " + shown.artist, isLarge: true, radius: DS.Radius.panel).frame(width: side)
-                    .carries { app.carried(.album(shown)) }.popMenu(light: DS.Radius.panel) { app.menu(of: .album(shown)) }
+                    .carries { app.carried(.album(shown)) }.popMenu(isRow: false, light: .corners(DS.Radius.panel)) { app.menu(of: .album(shown)) }
                 VStack(alignment: .leading, spacing: 8) {
                     AppleHead(parts: [shown.isSingle ? "Single" : "Album", shown.year.map(String.init)] + AppleHead.length(page?.songs))
                     HStack(spacing: DS.Space.s) { Text(shown.title).font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6); if shown.isExplicit { ExplicitSign() } }
@@ -294,7 +295,7 @@ private struct AppleListPage: View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
             HStack(alignment: .top, spacing: DS.Space.l) {
                 CatalogArt(picture: shown.picture, name: shown.name, isLarge: true, radius: DS.Radius.panel).frame(width: side)
-                    .carries { app.carried(.list(shown)) }.popMenu(light: DS.Radius.panel) { app.menu(of: .list(shown)) }
+                    .carries { app.carried(.list(shown)) }.popMenu(isRow: false, light: .corners(DS.Radius.panel)) { app.menu(of: .list(shown)) }
                 VStack(alignment: .leading, spacing: 8) {
                     AppleHead(parts: ["Playlist"] + AppleHead.length(page?.songs))
                     Text(shown.name).font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary).lineLimit(2).minimumScaleFactor(0.6)

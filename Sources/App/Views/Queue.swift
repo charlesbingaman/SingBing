@@ -31,7 +31,7 @@ struct QueueList: View {
                 switch row {
                 case .historyHead: header("History", "\(app.player.queue.history.count) played", help: allHistory ? "Show only the last song" : "Show what has played") { allHistory.toggle() }
                 case .past(let item): QueueRow(item: item, state: RowState(isQuiet: state.isQuiet)) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
-                    .popMenu { if let track = app.index[item.track] { PopItem("Add to Up Next") { app.playNext([track]) }; PopItem("Add to Queue") { app.playLast([track]) }; PopItem.divider; app.places(of: track) } }
+                    .popMenu(isRow: true) { if let track = app.index[item.track] { PopItem("Add to Up Next") { app.playNext([track]) }; PopItem("Add to Queue") { app.playLast([track]) }; PopItem.divider; app.places(of: track) } }
                 case .upNextHead: header("Up next", app.player.queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
                 case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing queued. Drag songs here, or press ⌥Return on any song." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                     // An empty queue makes room as its rows would. Above other songs the words would be in the way.
@@ -77,7 +77,7 @@ struct QueueList: View {
         // A menu on one of several selected songs is for all of them.
         let all = selected.contains(item.id) ? selected : [item.id], count = all.count
         return QueueRow(item: item, state: state) { jump(item) }
-            .popMenu {
+            .popMenu(isRow: true) {
                 if count == 1 { PopItem("Play Now") { jump(item) } }
                 PopItem(count == 1 ? "Move to Up Next" : "Move \(count) Songs to Up Next") { toUpNext(all) }
                 PopItem("Move to End of Queue") { app.change { $0.move(all, to: .rest, position: $1) } }
@@ -119,6 +119,8 @@ struct QueueList: View {
 
     // MARK: Parts
 
+    /// The words are low, but the whole line of the head can be touched.
+    private static let reach = EdgeInsets(top: 12, leading: 8, bottom: 2, trailing: 8)
     private func header(_ title: String, _ detail: String, help: String = "", bringsBack: Bool = false, action: (() -> Void)? = nil) -> some View {
         HStack(spacing: 20) {
             Text(title).labelStyle().accessibilityAddTraits(.isHeader)
@@ -128,12 +130,12 @@ struct QueueList: View {
                 Button { app.undo() } label: {
                     HStack(spacing: 6) { Image(systemName: "arrow.uturn.backward"); Text(tookAway ? "Bring back" : "Undo") }.labelStyle().foregroundStyle(DS.Ink.primary).frame(minHeight: 30)
                 }
-                .buttonStyle(PressStyle(kind: .link)).fixedSize().accessibilityLabel(tookAway ? "Bring back" : "Undo")
+                .buttonStyle(PressStyle(kind: .link, reach: Self.reach)).fixedSize().accessibilityLabel(tookAway ? "Bring back" : "Undo")
                 .tip(tookAway ? "Bring back the queue from before the last change. The song plays on." : "Undo the last change to the queue", shortcut: app.key(of: .undoQueue)?.symbol)
                 .transition(.opacity)
             }
             if let action, !detail.isEmpty {
-                Button(action: action) { Text(detail).labelStyle().frame(minHeight: 30) }.buttonStyle(PressStyle(kind: .link)).tip(help)
+                Button(action: action) { Text(detail).labelStyle().frame(minHeight: 30) }.buttonStyle(PressStyle(kind: .link, reach: Self.reach)).tip(help)
             } else if !detail.isEmpty { Text(detail).labelStyle().frame(minHeight: 30) }
         }
         .padding(.horizontal, 8).padding(.top, 10)
