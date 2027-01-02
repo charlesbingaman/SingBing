@@ -164,7 +164,7 @@ extension OneApp {
             let (app, hand, close) = try await Self.open(.reading)
             defer { close() }
             app.player.seek(to: 14.3); app.player.pause(); try await hand.settle(1)
-            try await hand.click(CGPoint(x: 520, y: 480))
+            try await hand.click(CGPoint(x: 520, y: 375))
             #expect(app.player.position > 18 && app.player.isPlaying, "A click goes on from that line: \(app.player.position)")
         }
 

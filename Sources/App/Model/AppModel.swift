@@ -39,6 +39,10 @@ import UniformTypeIdentifiers
     let tiles = Tiles()
     private(set) var now: NowModel!
     private(set) var apple: AppleMusic!
+    /// The editor for the cards of Now Playing.
+    private(set) var cards: CardDesk!
+    /// The name of the change to them that is being made, for undo.
+    @ObservationIgnored var cardChange: String?
     @ObservationIgnored let pictures: CatalogPictures
     @ObservationIgnored private let filler: InfoFiller
     private let streamCovers: StreamCovers
@@ -52,10 +56,10 @@ import UniformTypeIdentifiers
     /// Going anywhere leaves a song view, also to the page that is under it.
     var page: Page {
         get { browser.page }
-        set { browser.page = newValue; if songView != nil { songView = nil } }
+        set { browser.page = newValue; if songView != nil { songView = nil }; if newValue != .nowPlaying { cards.end() } }
     }
     /// What stands in place of the page. The strip stays.
-    var songView: SongView? { didSet { if songView != oldValue { stage.show(songView); lookAround() } } }
+    var songView: SongView? { didSet { if songView != oldValue { stage.show(songView); lookAround(); if songView != nil { cards.end() } } } }
     /// Karaoke and Inside the Song.
     let stage: SongStage
     let sung: SungText
@@ -82,7 +86,7 @@ import UniformTypeIdentifiers
         return EdgeInsets(top: hasBlackAbove ? 0 : gap, leading: gap, bottom: gap, trailing: gap)
     }
     var windowSize = CGSize.zero
-    var visualizerIsFull = false
+    var visualizerIsFull = false { didSet { if visualizerIsFull { cards.end() } } }
     var isMini = false
     @ObservationIgnored var closeMini: (() -> Void)?
     /// Nothing is drawn for a window that can't be seen.
@@ -178,6 +182,7 @@ import UniformTypeIdentifiers
         }
         folderStatus = folder.status
         now = NowModel(self)
+        cards = CardDesk(self)
         apple = AppleMusic(self, catalog: engine)
         wordsTab = last.wordsTab
         player.isLeveling = settings.choices.isLeveling
@@ -191,6 +196,7 @@ import UniformTypeIdentifiers
         settings.onChange = { [weak self] old, new in
             Clicks.shared.isOn = new.trackpadClicks
             self?.noteLook(old, new)
+            if new.layout != .reading { self?.cards.end() }
         }
         equalizer.songPlace = { [weak player] in player?.position ?? 0 }
         stage.clock = { [weak player] in player?.clock ?? SongClock() }
@@ -711,7 +717,7 @@ import UniformTypeIdentifiers
     private func noteLook(_ old: Choices, _ new: Choices) {
         guard !isTurningBack, let change = new.lookChange(from: old) else { return }
         if change.slides, let last = slid, Date.now.timeIntervalSince(last) < 1.5, !undos.isEmpty { undos[undos.count - 1].name = change.name } else {
-            note(UndoStep(name: change.name, what: .look(old, isReset: false)))
+            note(UndoStep(name: cardChange ?? change.name, what: .look(old, isReset: false)))
         }
         slid = change.slides ? .now : nil
     }

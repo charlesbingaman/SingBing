@@ -42,10 +42,24 @@ extension AppModel {
     var roomWidth: Double { menuIsOpen ? windowSize.width - menuWidth - settings.choices.gapWidth : windowSize.width }
     /// Between the sections and the queue a page has no more than some 440 points.
     var isNarrow: Bool { roomWidth < 1180 }
-    var queueIsFolded: Bool { menuIsOpen && windowSize.width > 0 && page(beside: menuWidth) < Self.enough }
+    var queueIsFolded: Bool { menuIsOpen && windowSize.width > 0 && (showsCards ? queueCardWidth < Self.leastQueue : page(beside: menuWidth) < Self.enough) }
+    /// As a card it is packed with the others, so it stays for longer.
+    private static var leastQueue: Double { 240 }
+    private var queueCardWidth: Double {
+        let shape = BoardShape(CGSize(width: boardSize.width, height: 10_000)), cards = settings.choices.cards
+        guard let cells = shape.isWide ? cards.places[.queue] : cards.narrowed()[.queue] else { return .infinity }
+        return shape.length(cells.size).width
+    }
+    /// The space around what is on the page.
+    var pageInset: Double { pageWidth < 620 ? DS.Space.n : DS.Space.l }
+    /// What the cards of Now Playing have, below the top bar.
+    var boardSize: CGSize {
+        let across = edge.isUpright ? 0 : stripReach(edge) + settings.choices.gapWidth
+        return CGSize(width: pageWidth - 2 * pageInset, height: windowSize.height - frame.top - frame.bottom - across - DS.Space.m - DS.Size.topBar - (pageWidth < 620 ? DS.Space.m : DS.Space.n) - pageInset)
+    }
     /// Karaoke and Inside the Song share the queue of Now Playing: open there, open here.
     var queuePage: Page { stageIsOpen ? .nowPlaying : page }
-    var queueIsShown: Bool { !queueIsFolded && (settings.choices.queueShown[queuePage] ?? true) }
+    var queueIsShown: Bool { !queueIsFolded && !(showsCards && !settings.choices.cards.has(.queue)) && (settings.choices.queueShown[queuePage] ?? true) }
     /// As wide beside the library as beside a song view.
     static func queueWidth(in width: Double) -> Double { width < 1000 ? 280 : min(DS.Size.queue, max(320, width * 0.27)) }
 }

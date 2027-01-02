@@ -158,9 +158,11 @@ struct QueueList: View {
 
 extension View {
     /// The glass card with the queue in it. Songs that are dropped beside the list go to the end of Up next.
-    func queueCard() -> some View { modifier(QueueCard()) }
+    /// - Parameter hasGlass: false where the glass is there already.
+    func queueCard(hasGlass: Bool = true) -> some View { modifier(QueueCard(hasGlass: hasGlass)) }
 }
 private struct QueueCard: ViewModifier {
+    let hasGlass: Bool
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     private let carry = Carry.shared
@@ -170,7 +172,7 @@ private struct QueueCard: ViewModifier {
         // A quiet edge from the moment songs are picked up anywhere else, so that it is seen where they can go. Lit while they are over it.
         let isLit = isOver || carry.list.map { frame.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? false
         let isOffered = !isLit && carry.began.map { !frame.contains($0) } ?? false
-        content.padding(DS.Space.n).glassPanel()
+        Group { if hasGlass { content.padding(DS.Space.n).glassPanel() } else { content.padding(DS.Space.n) } }
             .overlay {
                 ZStack {
                     RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.edge, lineWidth: 2).opacity(isOffered ? 1 : 0)

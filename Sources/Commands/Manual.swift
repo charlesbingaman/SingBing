@@ -77,7 +77,8 @@ public enum Manual {
         ], commands: [.importPlaylists]),
         Topic(id: "layouts", title: "Now Playing layouts", paragraphs: [
             "There are three ways to arrange Now Playing. Reading shows the lyrics and credits beside the cover and the queue. Stage fills the page with the visualizer. Party has a large queue, the visualizer and a clock.",
-        ], commands: [.layoutReading, .layoutStage, .layoutParty]),
+            "The first of them can be rearranged. Choose Edit Now Playing Cards in the View menu, or press Edit cards in the Appearance panel. Drag a card to move it, drag its lower right corner to size it, and press the minus sign to take it away. What is not on the page waits in the bar below. Every step can be undone, and Original layout brings back how it was at first.",
+        ], commands: [.layoutReading, .layoutStage, .layoutParty, .editCards, .originalCards]),
         Topic(id: "color", title: "Living color", paragraphs: [
             "The colors begin with the album cover and add others that suit it. They move with the song's tempo, beat and mood. If you don't like the colors of an album, ask for another pairing, and SingBing remembers it.",
             "Four presets set how strong and how lively this is. The Appearance panel has every part of it on its own.",

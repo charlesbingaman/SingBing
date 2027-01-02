@@ -7,32 +7,11 @@ import SwiftUI
 struct NowPlayingPage: View {
     @Environment(AppModel.self) private var app
     var body: some View {
-        if app.player.current == nil { Nothing() } else {
+        // Cards can also be arranged while nothing plays.
+        if app.player.current == nil, !app.cards.isEditing { Nothing() } else if app.settings.choices.layout == .reading { CardsPage().transition(.opacity) } else {
             GeometryReader { space in
-                switch app.settings.choices.layout {
-                case .reading: reading(space.size)
-                case .stage: stage(space.size)
-                case .party: party(space.size)
-                }
+                if app.settings.choices.layout == .stage { stage(space.size) } else { party(space.size) }
             }
-        }
-    }
-
-    private func reading(_ size: CGSize) -> some View {
-        let isNarrow = size.width < 900
-        let side = min(DS.Size.stageCover, size.width * (isNarrow ? 0.22 : 0.26), size.height * 0.62, max(140, size.height - 215))
-        return HStack(alignment: .top, spacing: DS.Space.l) {
-            VStack(alignment: .leading, spacing: DS.Space.n) {
-                LargeCover().frame(width: side, height: side)
-                SongTitle(font: side < 360 ? DS.Font.titleCard : DS.Font.title)
-                ViewThatFits(in: .vertical) { FactsView(); Color.clear.frame(height: 0) }
-                Spacer(minLength: 0)
-            }.frame(width: side, alignment: .leading).focusSection()
-            VStack(spacing: DS.Space.l) {
-                Later(pictures: 1) { WordsCard(isSmall: isNarrow) }
-                if !app.now.credits.isEmpty, size.height > 560 { CreditsCard() }
-            }.frame(maxWidth: .infinity).focusSection()
-            if app.queueIsShown { Later(pictures: 2) { QueueList().queueCard() }.focusSection().frame(width: max(isNarrow ? 300 : 340, size.width * 0.29)) }
         }
     }
 
@@ -72,6 +51,54 @@ struct NowPlayingPage: View {
     }
 }
 
+/// What a card shows, laid out for its size. Parts are left out in a fixed order, and no text is cut within a word.
+struct CardFace: View {
+    let card: Card
+    let size: CardSize
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        switch card {
+        case .cover: LargeCover().aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        case .song: SongCard(size: size)
+        case .words: Later(pictures: 1) { WordsCard(isSmall: size.width < 5, hasTabs: size.width >= 4) }
+        case .credits: CreditsCard(size: size)
+        case .queue: Later(pictures: 2) { QueueList(showsHistory: size.height >= 4).queueCard(hasGlass: false) }.focusSection()
+        case .visualizer: VisualizerCard()
+        case .clock: ClockCard(showsDate: size.height > 1)
+        }
+    }
+}
+
+private struct SongCard: View {
+    let size: CardSize
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        Group {
+            if app.player.current == nil {
+                Text("Nothing is playing").font(DS.Font.titleSmall).foregroundStyle(DS.Ink.tertiary)
+            } else {
+                VStack(alignment: .leading, spacing: DS.Space.n) {
+                    SongTitle(font: size.height == 1 ? DS.Font.titleSmall : size.width < 3 ? DS.Font.titleCard : DS.Font.title, lines: size.height == 1 ? 1 : 3, isFlat: size.height == 1)
+                    if size.height > 2 { ViewThatFits(in: .vertical) { FactsView(); Color.clear.frame(height: 0) } }
+                }
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The time in large letters, and the day below it.
+private struct ClockCard: View {
+    let showsDate: Bool
+    var body: some View {
+        TimelineView(.everyMinute) { time in
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                Text(time.date.formatted(date: .omitted, time: .shortened)).font(DS.Font.stage).minimumScaleFactor(0.4).foregroundStyle(DS.Ink.primary).contentTransition(.numericText())
+                if showsDate { Text(time.date.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(DS.Font.number).foregroundStyle(DS.Ink.secondary) }
+            }.lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).padding(.horizontal, DS.Space.l)
+        }
+    }
+}
+
 private struct Nothing: View {
     @Environment(AppModel.self) private var app
     var body: some View {
@@ -107,6 +134,8 @@ private struct LargeCover: View {
                 } else { picture(track, isLit: false) }
             }
             .popMenu(isRow: false, light: .corners(DS.Radius.cover)) { PopItem.source(MusicSource(track)); app.places(of: track) }
+        } else {
+            RoundedRectangle(DS.Radius.cover).fill(DS.Ink.fillFaint).overlay(Image(systemName: "music.note").font(DS.Font.title).foregroundStyle(DS.Ink.off)).accessibilityHidden(true)
         }
     }
     private func picture(_ track: Track, isLit: Bool) -> some View {
@@ -118,24 +147,32 @@ private struct LargeCover: View {
 
 private struct SongTitle: View {
     let font: Font
+    var lines = 3
+    /// In a low card the heart stands beside both lines.
+    var isFlat = false
     @Environment(AppModel.self) private var app
     var body: some View {
         if let track = app.player.current {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(track.title).font(font).foregroundStyle(DS.Ink.primary).lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 12) {
-                    let artist = Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1)
-                    if app.now.hasArtistPage { Button { app.perform(.goToArtist) } label: { artist }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)", shortcut: app.key(of: .goToArtist)?.symbol) } else { artist }
-                    SourceMark(track, size: 16, isLit: true, isStop: true)
-                    Button { app.perform(.favorite) } label: {
-                        Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
-                            .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: app.now.isFavorite)
-                    }.buttonStyle(PressStyle(shape: AnyShape(Circle())))
-                        .tip(app.now.isFavorite ? "Remove from favorites" : "Add to favorites", shortcut: app.key(of: .favorite)?.symbol).accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: isFlat ? 0 : 8) {
+                    Text(track.title).font(font).foregroundStyle(DS.Ink.primary).lineLimit(lines).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 12) { artist(track); SourceMark(track, size: 16, isLit: true, isStop: true); if !isFlat { heart } }
                 }
+                if isFlat { heart }
             }
         }
+    }
+    @ViewBuilder private func artist(_ track: Track) -> some View {
+        let artist = Text(track.artist).font(DS.Font.by).foregroundStyle(DS.Ink.secondary).lineLimit(1)
+        if app.now.hasArtistPage { Button { app.perform(.goToArtist) } label: { artist }.buttonStyle(PressStyle(kind: .link)).tip("Go to \(track.artist)", shortcut: app.key(of: .goToArtist)?.symbol) } else { artist }
+    }
+    private var heart: some View {
+        Button { app.perform(.favorite) } label: {
+            Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
+                .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: app.now.isFavorite)
+        }.buttonStyle(PressStyle(shape: AnyShape(Circle())))
+            .tip(app.now.isFavorite ? "Remove from favorites" : "Add to favorites", shortcut: app.key(of: .favorite)?.symbol).accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
     }
 }
 
@@ -176,15 +213,19 @@ private struct WordsCard: View {
     /// The names are saved, for the next start.
     enum Tab: String, CaseIterable { case lyrics, album, about; var title: String { rawValue.capitalized } }
     var isSmall = false
+    /// A narrow card has only the lyrics.
+    var hasTabs = true
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let hasWords = app.now.lyrics?.lines.isEmpty == false
         // A song without words opens on its album.
-        let tab = app.wordsTab.flatMap(Tab.init) ?? (hasWords || app.now.isLookingForLyrics ? .lyrics : .album)
+        let tab = !hasTabs ? .lyrics : app.wordsTab.flatMap(Tab.init) ?? (hasWords || app.now.isLookingForLyrics ? .lyrics : .album)
         VStack(alignment: .leading, spacing: DS.Space.l) {
             HStack(spacing: DS.Space.m) {
+                if !hasTabs { Text("Lyrics").labelStyle() } else {
                 SegmentBar(options: Tab.allCases.map { ($0, $0.title) }, selected: tab, isGlass: false, isSmall: isSmall) { app.wordsTab = $0.rawValue }
+                }
                 Spacer(minLength: 0)
                 Button { app.perform(.karaoke) } label: { Image(systemName: "music.microphone").font(.system(size: 20, weight: .semibold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }
                     .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip("Karaoke", shortcut: app.key(of: .karaoke)?.symbol).accessibilityLabel("Karaoke")
@@ -195,10 +236,11 @@ private struct WordsCard: View {
             case .about: about
             }
         }
-        .padding(DS.Space.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).glassPanel()
+        .padding(DS.Space.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
     /// The true reason, because "no lyrics" sounds as if somebody had looked.
     private var whyNoWords: String {
+        if app.player.current == nil { return "Play something to see its words." }
         if app.now.isLookingForLyrics { return "Looking for the lyrics…" }
         if !app.settings.choices.services.contains(.lrclib) { return "This song brings no lyrics of its own, and looking them up is switched off in Settings." }
         return app.now.lyricsAreOutOfReach ? "The lyrics service can't be reached right now." : "No lyrics for this song."
@@ -241,22 +283,30 @@ private struct WordsCard: View {
 }
 
 private struct CreditsCard: View {
+    let size: CardSize
     @Environment(AppModel.self) private var app
     var body: some View {
+        let isLow = size.height == 1
         VStack(alignment: .leading, spacing: DS.Space.n) {
-            Text("Credits").labelStyle()
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], alignment: .leading, spacing: 12) {
-                ForEach(Array(app.now.credits.prefix(8).enumerated()), id: \.offset) { _, credit in
-                    Button { app.perform(.goTo(credit.name)) } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(credit.name).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
-                            Text(credit.role).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
-                        }.lineLimit(1)
-                    }.buttonStyle(PressStyle(kind: .link)).tip("Show everything by \(credit.name)")
-                }
+            if !isLow { Text("Credits").labelStyle() }
+            if app.now.credits.isEmpty {
+                Text(app.player.current == nil ? "Play something to see its credits." : app.now.isLooking ? "Looking them up…" : "No credits for this song.").font(DS.Font.body).foregroundStyle(DS.Ink.tertiary).frame(maxHeight: .infinity, alignment: isLow ? .leading : .topLeading)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: size.width < 4 ? 1 : 2), alignment: .leading, spacing: 12) {
+                        ForEach(Array(app.now.credits.enumerated()), id: \.offset) { _, credit in
+                            Button { app.perform(.goTo(credit.name)) } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(credit.name).font(DS.Font.row).foregroundStyle(DS.Ink.primary)
+                                    Text(credit.role).font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
+                                }.lineLimit(1)
+                            }.buttonStyle(PressStyle(kind: .link)).tip("Show everything by \(credit.name)")
+                        }
+                    }
+                }.ownScrollBar(outset: DS.Space.l)
             }
         }
-        .padding(DS.Space.l).frame(maxWidth: .infinity, alignment: .leading).glassPanel()
+        .padding(.horizontal, DS.Space.l).padding(.vertical, isLow ? DS.Space.n : DS.Space.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 

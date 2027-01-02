@@ -342,6 +342,8 @@ private struct MoreParts: View {
                     }
                 }.disabled(!isPlaying)
                 if !isPlaying { note("Play something to see its layouts.") }
+                ActionButton(title: "Edit cards", isQuiet: true, ink: DS.Ink.secondary) { app.perform(.editCards) }.unavailable(choices.layout != .reading)
+                    .tip(choices.layout == .reading ? "Add, remove, move and size the cards of Now Playing" : "Only \(CardLayout.reading.title) can be changed").frame(maxWidth: .infinity, alignment: .trailing)
                 name("Control strip", place)
                 SegmentBar(options: [(Edge.bottom, "Bottom"), (.top, "Top"), (.left, "Left"), (.right, "Right")], selected: app.edge, isGlass: false, isWide: true) { app.dock($0) }
                 name("Space between", place)
@@ -427,7 +429,7 @@ private struct MoreParts: View {
     private var hasOwnColors: Bool { app.now.track.map { app.settings.choices.albumPairings[$0.albumID.value] != nil } ?? false }
     /// Only a visualizer with no text above it gets brighter than white, and only where the screen can show that.
     private var showsHighlights: Bool {
-        app.settings.choices.visualizer != nil && (app.showsOnlyVisualizer || (app.page == .nowPlaying && app.settings.choices.layout == .party))
+        app.settings.choices.visualizer != nil && (app.showsOnlyVisualizer || (app.page == .nowPlaying && (app.settings.choices.layout == .party || app.settings.choices.layout == .reading && app.settings.choices.cards.has(.visualizer))))
             && NSScreen.screens.contains { $0.maximumPotentialExtendedDynamicRangeColorComponentValue > 1 }
     }
 

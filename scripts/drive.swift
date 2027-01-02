@@ -371,6 +371,54 @@ press("Control+Command+0 for karaoke", digits[0], [cmd, control]) { isMarked("Vi
 picture("karaoke with the cover", after: 1)
 key(53); wait(0.6)
 
+// The cards of Now Playing: add, remove, move, size, undo, and back to the first layout.
+press("Control+Command+4 for the cards", digits[4], [cmd, control]) { isMarked("Strings Visualizer") }
+do {
+    func card(_ name: String) -> AXUIElement? {
+        var found: AXUIElement?
+        _ = walk(root) { if words($0).contains(where: { $0.hasPrefix("\(name), ") && $0.contains(" columns by ") }) { found = $0 }; return found != nil }
+        return found
+    }
+    func place(_ name: String) -> String { card(name).flatMap { words($0).first { $0.contains(" columns by ") } } ?? "not there" }
+    func command(_ text: String) { key(40, cmd); wait(0.4); type(text); wait(0.5); key(enter); wait(1) }
+    command("edit cards")
+    check("The cards can be edited", holds(4) { has("Done") && card("Words") != nil })
+    picture("cards being edited", after: 0.8)
+    let first = ["Cover", "Song", "Words", "Credits", "Queue"].map(place)
+    print("CARDS", first)
+    click("Add Clock"); picture("no room for a card", after: 0.4)
+    check("A full board says so", card("Clock") == nil && has("No room. Make a card smaller or remove one."))
+    if let credits = card("Credits").map(frame) { click(CGPoint(x: credits.midX, y: credits.midY)); key(51); wait(0.8) }
+    check("Delete takes a card away", card("Credits") == nil)
+    click("Add Visualizer"); wait(0.8)
+    check("A press adds a card", card("Visualizer") != nil)
+    if let from = card("Cover").map(frame), let to = card("Song").map(frame) {
+        let old = (place("Cover"), place("Song"))
+        let (start, end) = (CGPoint(x: from.midX, y: from.midY), CGPoint(x: to.midX + 6, y: to.midY + 4))
+        mouse(.mouseMoved, start); wait(0.2); mouse(.leftMouseDown, start); wait(0.1)
+        for step in 1...30 { let t = Double(step) / 30; mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)); wait(0.02) }
+        picture("a card in the hand", after: 0.5)
+        mouse(.leftMouseUp, end); wait(1)
+        print("CARDS", old, "then", place("Cover"), place("Song"))
+        check("A card can be dragged", place("Cover") != old.0 && place("Song") != old.1)
+        picture("cards after the drag", after: 0.3)
+        key(6, cmd); wait(0.8)
+        check("Undo puts it back", place("Cover") == old.0 && place("Song") == old.1)
+    } else { check("The cover and the song are on the board", false) }
+    click("Done"); wait(0.8)
+    check("Done ends it", !has("Done"))
+    picture("own cards", after: 0.5); picture("own cards a moment later", after: 1)
+    command("edit cards"); click("Original layout"); picture("restore original", after: 0.4); click("Restore original?"); wait(1)
+    print("CARDS", ["Cover", "Song", "Words", "Credits", "Queue"].map(place))
+    check("The original layout comes back", ["Cover", "Song", "Words", "Credits", "Queue"].map(place) == first)
+    key(escape); wait(0.8)
+    check("Escape ends it", !has("Done"))
+}
+press("Control+Command+0 after the cards", digits[0], [cmd, control]) { isMarked("Visualizer Off") }
+
+// What was played lately, in the empty panel.
+key(40, cmd); picture("the empty panel", after: 0.8); key(escape); wait(0.5)
+
 // The song sets the intensity, until a hand does.
 press("Option+Command+A for Auto", 0, [cmd, option]) { has("Automatic intensity") }
 click("Automatic intensity"); picture("intensity on Auto", after: 1.5)

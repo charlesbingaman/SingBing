@@ -142,7 +142,7 @@ extension AppCommand {
         case .equalizer, .equalizerMono: "slider.vertical.3"
         case .karaoke: "music.microphone"
         case .insideTheSong: "circle.grid.cross"
-        case .layoutReading, .layoutStage, .layoutParty: "rectangle.3.group"
+        case .layoutReading, .layoutStage, .layoutParty, .editCards, .originalCards: "rectangle.3.group"
         case .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings: "waveform"
         case .fullScreenVisualizer, .fullScreen: "arrow.up.left.and.arrow.down.right"
         case .stripBottom: "rectangle.bottomthird.inset.filled"

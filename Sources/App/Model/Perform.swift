@@ -27,6 +27,8 @@ extension AppModel {
         func on(_ command: AppCommand) { c.active.insert(command) }
         c.hasNoQueue = equalizerIsOpen
         if let songView { on(songView.command) }
+        if cards.isEditing { on(.editCards) }
+        c.hasOwnCards = choices.cards != .original
         if equalizerIsOpen {
             (c.canUndo, c.canRedo, c.undoName, c.redoName) = (equalizer.control.canUndo && !equalizer.isLocked, equalizer.control.canRedo && !equalizer.isLocked, nil, nil)
         }
@@ -91,11 +93,12 @@ extension AppModel {
         case .goBack: if songView != nil { leaveSongView() } else { goBack() }
         case .goForward: goForward()
         case .toggleQueue:
+            if bringBackQueue() { return }
             withAnimation(DS.Motion.calm()) {
                 // There isn't room for both. Asking for the queue closes the menu.
                 if queueIsFolded { panel = nil; settings.choices.queueShown[queuePage] = true } else { settings.choices.queueShown[queuePage] = !queueIsShown }
             }
-        case .toggleAppearance: if panel == .appearance { closePanel() } else { show(.appearance) }
+        case .toggleAppearance: if panel == .appearance { closePanel() } else if !cards.isEditing { show(.appearance) }
         case .equalizer: toggle(.equalizer)
         case .karaoke: toggle(.karaoke)
         case .insideTheSong: toggleInside()
@@ -104,6 +107,8 @@ extension AppModel {
         case .layoutReading: use(.reading)
         case .layoutStage: use(.stage)
         case .layoutParty: use(.party)
+        case .editCards: editCards()
+        case .originalCards: restoreCards()
         case .visualizerOff: settings.choices.visualizer = nil; visualizerIsFull = false
         case .visualizerHalftone: settings.choices.visualizer = .halftone
         case .visualizerRibbons: settings.choices.visualizer = .ribbons

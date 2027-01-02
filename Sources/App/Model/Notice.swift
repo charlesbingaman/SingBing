@@ -29,7 +29,13 @@ struct UndoStep {
 
     /// The change in the middle of a sentence, such as "adding 6 songs to Up Next". Names of albums and playlists stay as they are.
     var said: String {
-        if case .look(_, let isReset) = what { return isReset ? "the reset of the look" : "the change to the look" }
+        if case .look(_, let isReset) = what {
+            if name == "Restore Original Layout" { return "restoring the original layout" }
+            // A card that was moved, sized, added or removed.
+            let words = name.split(separator: " ", maxSplits: 1).map(String.init), verbs = ["Move": "moving", "Resize": "resizing", "Add": "adding", "Remove": "removing"]
+            if words.count == 2, let verb = verbs[words[0]], Card.allCases.contains(where: { $0.title == words[1] }) { return verb + " " + words[1] }
+            return isReset ? "the reset of the look" : "the change to the look"
+        }
         if case .made = what { return "the new playlist" + name.dropFirst("New Playlist".count) }
         let known = ["Skip Ahead": "skipping ahead", "Go Back in the Queue": "going back in the queue", "Rename Playlist": "renaming the playlist",
                      "Change to the Queue": "the change to the queue", "Change to the Playlist": "the change to the playlist",

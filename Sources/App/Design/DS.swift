@@ -40,6 +40,8 @@ enum DS {
         static let small = SwiftUI.Font.system(size: 14.5, weight: .medium)
         static let caption = SwiftUI.Font.system(size: 12.5, weight: .medium)
         static let label = SwiftUI.Font.system(size: 13, weight: .semibold, design: .monospaced)
+        /// The name on the edge of a card that is arranged.
+        static let tag = SwiftUI.Font.system(size: 11, weight: .medium, design: .monospaced)
         static let tiny = SwiftUI.Font.system(size: 10, weight: .bold, design: .monospaced)
         static let number = SwiftUI.Font.system(size: 14.5, weight: .medium, design: .monospaced)
         static let time = SwiftUI.Font.system(size: 20, weight: .medium, design: .monospaced)

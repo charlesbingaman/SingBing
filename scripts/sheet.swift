@@ -399,6 +399,9 @@ func carry(_ paper: Paper, _ name: String, _ from: CGPoint, _ to: CGPoint, _ box
     let near = isHere ? CGPoint(x: from.x + 4, y: from.y + 7) : CGPoint(x: to.x - 26, y: to.y + (to.y < from.y ? 20 : -20))
     hold(from, near)
     let held = cell("held: \(name)", box, zoom: zoom).0
+    // And exactly where it was taken, where it has to lie on its own gap.
+    var exact: [Cell] = []
+    if isHere { mouse(.leftMouseDragged, from); exact = [cell("held exactly at its place: \(name)", box, zoom: zoom).0] }
     for step in 1...5 { let t = Double(step) / 5; mouse(.leftMouseDragged, CGPoint(x: near.x + (to.x - near.x) * t, y: near.y + (to.y - near.y) * t)); wait(0.03) }
     wait(0.5)
     mouse(.leftMouseUp, to); wait(1.4); park()
@@ -407,7 +410,7 @@ func carry(_ paper: Paper, _ name: String, _ from: CGPoint, _ to: CGPoint, _ box
     let isRight = !new.isEmpty && Array(new.prefix(old.count)) == Array(wanted.prefix(old.count))
     check("\(name): the order is right", isRight)
     if !isRight { print("  before", old, "\n  after ", new, "\n  wanted", wanted) }
-    paper.row(name.prefix(1).uppercased() + name.dropFirst(), [held, cell("dropped: \(name)", box, zoom: zoom).0])
+    paper.row(name.prefix(1).uppercased() + name.dropFirst(), [held] + exact + [cell("dropped: \(name)", box, zoom: zoom).0])
     guard new != old else { return }
     key(6, cmd)
     check("\(name): Undo brings the old order back", holds { order() == old })
