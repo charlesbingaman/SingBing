@@ -369,9 +369,15 @@ part("Menus") {
         menus.row("Scroll bar", [bar, cell("3 s later", CGRect(x: main.midX, y: main.minY, width: main.maxX - main.midX + 20, height: main.height)).0])
     }
     calm()
-    key(40, cmd); type("pier"); wait(0.6)
+    let search = CGRect(x: window.midX - 420, y: window.minY + 60, width: 840, height: 750)
+    key(40, cmd); wait(0.8)
+    let empty = cell("just opened", search, zoom: 1.5).0
+    type("pier"); wait(0.6)
     check("The search finds Pier 41", find("Pier 41", whole: false) != nil)
-    menus.row("Search panel", [cell("with \"pier\" typed", CGRect(x: window.midX - 420, y: window.minY + 110, width: 840, height: 700), zoom: 1.5).0])
+    let found = cell("with \"pier\" typed", search, zoom: 1.5).0
+    for _ in 0..<4 { key(51) }
+    type("strip"); wait(0.6)
+    menus.row("Search panel", [empty, found, cell("with a command typed", search, zoom: 1.5).0])
     key(53); key(53)
     key(45, [cmd, shift]); wait(0.6)
     let panel = CGRect(x: window.midX - 280, y: window.midY - 180, width: 560, height: 360)
