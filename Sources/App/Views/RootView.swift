@@ -385,9 +385,11 @@ private struct StripLight: View {
 private struct TopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var isStill
     var body: some View {
         let isTight = app.pageWidth < 620
-        return GlassEffectContainer(spacing: 0) {
+        // Two pieces of glass that come this close on their way flow into each other. At rest they are further apart, so nothing sticks.
+        return GlassEffectContainer(spacing: isTight ? 0 : 12) {
             HStack(spacing: isTight ? 6 : 14) {
                 SegmentBar(options: app.settings.choices.pageOrder.map { ($0, $0.title) }, // A view of the song belongs to Now Playing, wherever it was opened.
                            selected: app.songView == nil ? app.page : .nowPlaying, isSmall: isTight) { page in
@@ -399,14 +401,16 @@ private struct TopBar: View {
                 PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown && !app.equalizerIsOpen) { app.perform(.toggleQueue) }.disabled(app.equalizerIsOpen).accessibilityLabel("Queue").tip(app.equalizerIsOpen ? "The queue shows beside the library and Now Playing" : app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
                 if app.page == .nowPlaying, app.roomWidth > 1250 {
                     SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.calm()) { app.settings.choices.layout = new } }
-                        .accessibilityElement(children: .contain).accessibilityLabel("Layout").glassEffectTransition(.identity)
+                        .accessibilityElement(children: .contain).accessibilityLabel("Layout").glassEffectTransition(.materialize)
                 } else if let source = app.player.queue.source, let place = app.playingFrom, app.roomWidth > 1250 {
                     // Shortened here, because a limit on the pill itself leaves a place around it that doesn't answer.
                     let name = source.name.count > 30 ? source.name.prefix(28).trimmingCharacters(in: .whitespaces) + "…" : source.name
-                    PillButton(title: "Playing from \(name)") { app.open(place) }.fixedSize().glassEffectTransition(.identity).tip("Go to \(source.name)")
+                    PillButton(title: "Playing from \(name)") { app.open(place) }.fixedSize().glassEffectTransition(.materialize).tip("Go to \(source.name)")
                 }
                 PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").tip("Appearance", shortcut: app.key(of: .toggleAppearance)?.symbol)
             }
+            // What comes forms out of light as glass does, and the pieces beside it make room.
+            .animation(isStill ? DS.Motion.still : DS.Motion.move, value: app.page)
         }
         .frame(height: DS.Size.topBar)
         .background { Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture()) }
