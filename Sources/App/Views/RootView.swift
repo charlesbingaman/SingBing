@@ -124,9 +124,7 @@ struct RootView: View {
                 }
                 // The bar is close to the top: the cards get the height.
                 .padding(.top, DS.Space.m).padding([.horizontal, .bottom], app.pageWidth < 620 ? DS.Space.n : DS.Space.l)
-                // While the menu slides in or out, the page has the width that it ends with. Else every tile would be laid out again for each frame.
-                .frame(width: app.pageWidth > 0 ? app.pageWidth : nil).animation(nil, value: app.menuIsOpen)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(Settled(width: app.pageWidth, isOpen: app.menuIsOpen))
                 .transition(.opacity)
             } else {
                 // Only here: a double click that is waited for on the whole page makes every button on it answer late.
@@ -166,6 +164,15 @@ struct RootView: View {
             .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
             .transition(isStill ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
         }
+    }
+}
+
+/// While the menu slides in or out, the page has the width that it ends with. Else every tile would be laid out again for each frame.
+/// It lies over an empty ground that takes the room there is, so that its width never holds the window open.
+private struct Settled: ViewModifier {
+    let width: Double, isOpen: Bool
+    func body(content: Content) -> some View {
+        Color.clear.overlay(alignment: .topLeading) { content.frame(width: width > 0 ? width : nil).animation(nil, value: isOpen) }
     }
 }
 
