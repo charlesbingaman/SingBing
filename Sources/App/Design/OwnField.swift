@@ -22,6 +22,8 @@ private struct OwnField: ViewModifier {
         HStack(spacing: DS.Space.m) {
             if let symbol { Image(systemName: symbol).font(font).foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true) }
             content.textFieldStyle(.plain).font(font).foregroundStyle(isEnabled ? DS.Ink.primary : DS.Ink.off).tint(scheme.accentColor).focusEffectDisabled()
+                // A name or a few words to look for. The Mac would load all of its writing tools in the moment the field opens.
+                .writingToolsBehavior(.disabled)
                 .background { EditorLook(accent: scheme.accentColor, isOn: isOn, text: text) }
             if !text.isEmpty, isEnabled {
                 Button { text = ""; focus.wrappedValue = true } label: {

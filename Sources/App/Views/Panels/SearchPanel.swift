@@ -79,7 +79,7 @@ struct SearchPanel: View {
     var body: some View {
         let answer = answer, (name, groups, rows, selected) = (answer.name, answer.groups, answer.rows, answer.selected)
         VStack(spacing: 0) {
-            field
+            field(answer)
             Rectangle().fill(DS.Ink.line).frame(height: 1)
             // Until the library has answered, an empty list isn't an answer yet.
             if rows.isEmpty, !asksApple(name) || isNowhere(name) { nothing.opacity(foundFor == name ? 1 : 0).accessibilityHidden(foundFor != name) } else { list(groups, selected, name) }
@@ -89,7 +89,12 @@ struct SearchPanel: View {
         .frame(width: PanelSize.search)
         .overlayPanel()
         .scaleEffect(isIn || isStill ? 1 : 0.97).opacity(isIn ? 1 : 0)
-        .onAppear { withAnimation(DS.Motion.calm()) { isIn = true } }
+        // The first picture with all its rows and the cursor take a moment. The movement begins when they are done, so that it isn't cut short.
+        .task {
+            isFocused = true
+            try? await Task.sleep(for: .milliseconds(17))
+            withAnimation(DS.Motion.calm()) { isIn = true }
+        }
         // A field that is still being shown may refuse the cursor, so it is asked until it has it.
         .task {
             for _ in 0..<20 where !isFocused {
@@ -126,7 +131,7 @@ struct SearchPanel: View {
 
     // MARK: Parts
 
-    private var field: some View {
+    private func field(_ answer: Answer) -> some View {
         TextField("Search", text: $text, selection: $caret, prompt: Text("Music or a command").foregroundStyle(DS.Ink.tertiary))
             .focused($isFocused).autocorrectionDisabled()
             .onSubmit { submit(.play) }
