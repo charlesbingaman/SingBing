@@ -73,7 +73,7 @@ struct ImportPanel: View {
             HStack {
                 Spacer()
                 ActionButton(title: "Open Music") { openMusic() }
-                ActionButton(title: "Choose File…") { if let url = app.choosePlaylistFile() { begin { await read(url) } } }
+                ActionButton(title: "Choose a file…") { if let url = app.choosePlaylistFile() { begin { await read(url) } } }
                 ActionButton(title: "Read from Apple Music", isMain: true) { begin { await readAppleMusic() } }.keyboardShortcut(.defaultAction)
             }
         }
@@ -92,7 +92,7 @@ struct ImportPanel: View {
                 Text("\(lists.count.formatted()) playlists").labelStyle()
                 Spacer()
                 let all = Set(lists.indices.filter { !lists[$0].items.isEmpty })
-                ActionButton(title: chosen == all ? "Choose None" : "Choose All") { chosen = chosen == all ? [] : all }.disabled(all.isEmpty)
+                ActionButton(title: chosen == all ? "Choose none" : "Choose all") { chosen = chosen == all ? [] : all }.disabled(all.isEmpty)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -160,8 +160,8 @@ struct ImportPanel: View {
         }
         HStack {
             Spacer()
-            if showsMissing, missing > 0 { ActionButton(title: "Copy List", done: "Copied") { copy(taken) } }
-            ActionButton(title: "Show Playlists", isMain: true) { close(); if let first { app.open(.playlist(first)) } }.keyboardShortcut(.defaultAction)
+            if showsMissing, missing > 0 { ActionButton(title: "Copy list", done: "Copied") { copy(taken) } }
+            ActionButton(title: "Show playlists", isMain: true) { close(); if let first { app.open(.playlist(first)) } }.keyboardShortcut(.defaultAction)
         }
     }
 

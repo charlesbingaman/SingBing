@@ -23,8 +23,11 @@ struct ControlStrip: View {
                     .fill(LinearGradient(colors: [DS.Ink.stripTop, DS.Ink.stripBottom], startPoint: .top, endPoint: .bottom))
                     .overlay(shape.strokeBorder(DS.Ink.stripEdge, lineWidth: 1))
                     // The empty parts move it to another edge.
-                    .gesture(DragGesture(minimumDistance: 30, coordinateSpace: .named("window")).onEnded { drag in app.dropStrip(at: drag.location) })
+                    .gesture(DragGesture(minimumDistance: 30, coordinateSpace: .named("window"))
+                        .onChanged { drag in let goal = app.edge(at: drag.location); if app.stripGoal != goal { withAnimation(DS.Motion.hover) { app.stripGoal = goal } } }
+                        .onEnded { drag in app.dropStrip(at: drag.location) })
             }
+            .opacity(app.stripGoal == nil || app.stripGoal == edge ? 1 : 0.4)
             .accessibilityElement(children: .contain).accessibilityLabel("Controls")
     }
 
@@ -38,6 +41,7 @@ struct ControlStrip: View {
                 if space.size.width > 940 { modes(can) }
                 HStack(spacing: 14) {
                     if !isTight { level }
+                    EqualizerKey()
                     LevelLamps(volume: app.volume).frame(height: DS.Size.rollerHeight)
                     roller(showsNumber: isTight).frame(width: isTight ? 120 : DS.Size.rollerWidth, height: DS.Size.rollerHeight)
                 }
@@ -74,6 +78,8 @@ struct ControlStrip: View {
                 HStack(spacing: 10) {
                     Text("\(app.volume.percent)").font(DS.Font.time).monospacedDigit().foregroundStyle(app.volume.isMuted ? DS.Ink.off : DS.Ink.primary).accessibilityHidden(true)
                     SleepSign(isShort: true)
+                    Spacer(minLength: 0)
+                    EqualizerKey(height: 44)
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, isLow ? DS.Space.n : DS.Space.l).padding(.top, lights ? 20 : 0)
@@ -90,7 +96,8 @@ struct ControlStrip: View {
         }
         .overlay { RoundedRectangle(radius).strokeBorder(.white.opacity(coverIsHovered ? 0.7 : 0), lineWidth: 2).allowsHitTesting(false) }
         .onHover { coverIsHovered = $0 }.animation(DS.Motion.hover, value: coverIsHovered)
-        .buttonStyle(PressStyle(kind: .bare, shape: AnyShape(RoundedRectangle(radius)))).accessibilityLabel("Now Playing").tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
+        // Without a cover there is no picture that could answer the press, so the empty place lights up.
+        .buttonStyle(PressStyle(kind: app.player.current == nil ? .quiet : .bare, shape: AnyShape(RoundedRectangle(radius)))).accessibilityLabel("Now Playing").tip("Now Playing", shortcut: app.key(of: .showNowPlaying)?.symbol)
     }
 
     private func modes(_ can: CommandContext) -> some View {
@@ -124,12 +131,33 @@ struct ControlStrip: View {
     }
 }
 
+/// Opens the equalizer. It is lit while the equalizer changes the sound.
+private struct EqualizerKey: View {
+    var height = 60.0
+    @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
+    var body: some View {
+        let desk = app.equalizer, now = desk.control.equalizer
+        let isLit = now.isOn && !desk.isLocked && (now.level != 0 || !now.muted.isEmpty || !now.solo.isEmpty || Equalizer.Part.allCases.flatMap(now.bands(of:)).contains { $0.isOn && ($0.gain != 0 || $0.kind.isCut) })
+        ModeKey(name: "EQ", value: desk.isLocked ? "Not for Apple Music songs" : !now.isOn ? "Off" : isLit ? "On" : "Flat", symbol: "slider.vertical.3", isOn: isLit, isCrossed: desk.isLocked, height: height) { app.perform(.equalizer) }
+            .environment(\.scheme, desk.isMono ? scheme.withoutColor : scheme).environment(\.glows, !desk.isMono)
+            .popMenu { app.popItems([[.equalizer, .equalizerMono]]) }
+    }
+}
+
 extension AppModel {
-    func dropStrip(at point: CGPoint) {
-        guard windowSize.width > 0 else { return }
+    /// The edge that the strip goes to from there.
+    func edge(at point: CGPoint) -> Edge? {
+        guard windowSize.width > 0 else { return nil }
         let x = point.x / windowSize.width, y = point.y / windowSize.height
         let near: [(Edge, Double)] = [(.left, x), (.right, 1 - x), (.top, y), (.bottom, 1 - y)]
-        if let best = near.min(by: { $0.1 < $1.1 }), best.0 != edge { dock(best.0) }
+        return near.min { $0.1 < $1.1 }?.0
+    }
+    func dropStrip(at point: CGPoint) {
+        withAnimation(DS.Motion.hover) { stripGoal = nil }
+        guard let goal = edge(at: point), goal != edge else { return }
+        dock(goal)
+        Clicks.shared.click(.stop, "strip")
     }
 }
 

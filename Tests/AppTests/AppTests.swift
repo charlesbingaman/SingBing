@@ -26,7 +26,7 @@ extension OneApp {
         return app
     }
     /// Suites run side by side, so each needs an app of its own.
-    static func makeApp() async throws -> AppModel {
+    static func makeApp(pretend: (any CatalogSearching & CatalogEngine)? = nil) async throws -> AppModel {
         _ = NSApplication.shared
         let base = FileManager.default.temporaryDirectory.appending(path: "SingBing app test " + UUID().uuidString, directoryHint: .isDirectory)
         let music = base.appending(path: "Music", directoryHint: .isDirectory)
@@ -35,7 +35,7 @@ extension OneApp {
         let storage = try Storage(root: base.appending(path: "App", directoryHint: .isDirectory), neverInside: [music])
         let folder = MusicFolder(storage: storage, bookmarks: DemoBookmarks())
         try folder.choose(music)
-        let app = try AppModel(storage: storage, folder: folder, isDemo: true, measurer: { try await measureSong(at: $0) })
+        let app = try AppModel(storage: storage, folder: folder, isDemo: true, measurer: { try await measureSong(at: $0) }, pretend: pretend)
         // No sound comes out of this Mac during tests.
         app.player.volume.isMuted = true
         try await until("the library") { app.index.all.count >= 76 }
@@ -158,7 +158,7 @@ extension OneApp {
         #expect(app.panel == .importPlaylists)
         try await draw(app, "import-start", big)
         app.panel = nil
-        try await draw(ImportPanel(file: file).environment(app), "import-choose", CGSize(width: 700, height: 560))
+        try await Self.draw(ImportPanel(file: file).environment(app), "import-choose", CGSize(width: 700, height: 560))
         let lists = try await app.readPlaylists(file)
         #expect(lists.map(\.list.name) == ["Rainy Sunday", "Long Drive", "Top Rated", "Not Here"])
         #expect(lists.map(\.items.count) == [5, 24, 2, 2] && lists.map(\.found.count) == [4, 24, 2, 0] && lists.map(\.missing.count) == [1, 0, 0, 0])
@@ -270,17 +270,17 @@ extension OneApp {
         for _ in 0..<10 { app.player.next() }
         for (panel, name) in [(AppModel.Panel.search, "search"), (.appearance, "appearance"), (.shortcuts, "shortcuts")] { app.panel = panel; try await draw(app, name, big) }
         app.panel = nil
-        try await draw(MiniPlayer().environment(app), "mini", CGSize(width: 400, height: 132))
+        try await Self.draw(MiniPlayer().environment(app), "mini", CGSize(width: 400, height: 132))
         let base = FileManager.default.temporaryDirectory.appending(path: "SingBing first start " + UUID().uuidString, directoryHint: .isDirectory)
         let storage = try Storage(root: base, neverInside: [])
         let first = try AppModel(storage: storage, folder: MusicFolder(storage: storage, bookmarks: DemoBookmarks()), isDemo: true)
-        try await draw(RootView().environment(first), "first-start", big)
-        first.perform(.showNowPlaying); try await draw(RootView().environment(first), "nothing-playing", big)
+        try await Self.draw(RootView().environment(first), "first-start", big)
+        first.perform(.showNowPlaying); try await Self.draw(RootView().environment(first), "nothing-playing", big)
     }
 
-    private func draw(_ app: AppModel, _ name: String, _ size: CGSize) async throws { try await draw(RootView().environment(app), name, size) }
+    private func draw(_ app: AppModel, _ name: String, _ size: CGSize) async throws { try await Self.draw(RootView().environment(app), name, size) }
 
-    private func draw(_ root: some View, _ name: String, _ size: CGSize) async throws {
+    static func draw(_ root: some View, _ name: String, _ size: CGSize) async throws {
         guard let folder = ProcessInfo.processInfo.environment["SINGBING_PICTURES"] else { return }
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         let view = NSHostingView(rootView: root.preferredColorScheme(.dark))

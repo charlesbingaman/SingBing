@@ -69,7 +69,7 @@ struct SettingsPanes: View {
 struct DefaultsRow: View {
     var isDefault = false
     let reset: () -> Void
-    var body: some View { ActionButton(title: "Restore Defaults", action: reset).disabled(isDefault).frame(maxWidth: .infinity, alignment: .trailing) }
+    var body: some View { ActionButton(title: "Restore defaults", action: reset).disabled(isDefault).frame(maxWidth: .infinity, alignment: .trailing) }
 }
 
 /// Puts these fields back and leaves the others alone.
@@ -92,8 +92,8 @@ private struct GeneralPane: View {
             ForEach(Array(choices.pageOrder.enumerated()), id: \.element) { index, page in
                 WindowRow(title: page.title) {
                     HStack(spacing: 0) {
-                        SymbolButton(title: "Move Earlier", symbol: "chevron.up") { move(index, by: -1) }.disabled(index == 0)
-                        SymbolButton(title: "Move Later", symbol: "chevron.down") { move(index, by: 1) }.disabled(index == choices.pageOrder.count - 1)
+                        SymbolButton(title: "Move earlier", symbol: "chevron.up") { move(index, by: -1) }.disabled(index == 0)
+                        SymbolButton(title: "Move later", symbol: "chevron.down") { move(index, by: 1) }.disabled(index == choices.pageOrder.count - 1)
                     }
                     .padding(.trailing, -DS.Space.s)
                     .accessibilityElement(children: .contain).accessibilityLabel(page.title)
@@ -102,10 +102,15 @@ private struct GeneralPane: View {
         }
         WindowCard(title: "Albums") {
             ChoiceRow(title: "Show albums as", options: [(.grid, "Covers"), (.list, "List")], selected: $choices.albumView)
-            SliderRow(title: "Cover size", value: $choices.tileWidth, range: 110...280) { "\(Int($0)) pt" }
+            SliderRow(title: "Cover size", value: $choices.tileWidth, range: 110...280, stops: [Choices().tileWidth]) { "\(Int($0)) pt" }
         }
         WindowCard(title: "Now Playing") {
             ChoiceRow(title: "Layout", options: CardLayout.allCases.map { ($0, $0.title) }, selected: $choices.layout)
+        }
+        WindowCard {
+            let isOff = Clicks.isOffInSystem
+            SwitchRow(title: "Trackpad clicks", detail: isOff ? "Turned off in System Settings, Trackpad." : "A small tap in the trackpad at stops and ends.",
+                      isOn: isOff ? .constant(false) : $choices.trackpadClicks).disabled(isOff)
         }
         DefaultsRow(isDefault: sameAsNew(choices, reset)) { reset(&choices) }
     }
@@ -113,7 +118,7 @@ private struct GeneralPane: View {
     private func move(_ index: Int, by way: Int) { withAnimation(DS.Motion.move) { choices.pageOrder.swapAt(index, index + way) } }
     private func reset(_ c: inout Choices) {
         let new = Choices()
-        (c.start, c.pageOrder, c.albumView, c.tileWidth, c.layout) = (new.start, new.pageOrder, new.albumView, new.tileWidth, new.layout)
+        (c.start, c.pageOrder, c.albumView, c.tileWidth, c.layout, c.trackpadClicks) = (new.start, new.pageOrder, new.albumView, new.tileWidth, new.layout, new.trackpadClicks)
     }
 }
 
@@ -133,7 +138,7 @@ private struct LibraryPane: View {
     var body: some View {
         WindowCard(note: "SingBing only reads this folder. It never changes, moves or deletes a file in it.") {
             WindowRow(title: "Music folder", detail: place, isProblem: isAway) {
-                if isAway { ActionButton(title: "Try Again") { app.tryFolderAgain() }.disabled(app.isLookingForMusic) }
+                if isAway { ActionButton(title: "Try again") { app.tryFolderAgain() }.disabled(app.isLookingForMusic) }
                 ActionButton(title: "Choose…") { app.chooseFolder() }
             }
             ValueRow(title: "Songs", value: app.index.all.count.formatted())
@@ -143,17 +148,17 @@ private struct LibraryPane: View {
                 if let reading = app.reading {
                     WorkBar(part: Double(reading.done) / Double(max(reading.total, 1))).frame(width: WindowSize.slider)
                 } else {
-                    ActionButton(title: app.isLookingForMusic ? "Looking…" : "Look Now") { app.tryFolderAgain() }.disabled(root == nil || app.isLookingForMusic)
+                    ActionButton(title: app.isLookingForMusic ? "Looking…" : "Look now") { app.tryFolderAgain() }.disabled(root == nil || app.isLookingForMusic)
                 }
             }
         }
         WindowCard(title: "Skipped folders", note: "Folders inside the music folder that don't hold songs. Logic's sounds and recording projects are always left out.") {
             ForEach(choices.skippedPaths.sorted(), id: \.self) { path in
                 WindowRow(title: path) {
-                    SymbolButton(title: "Stop Skipping", symbol: "minus.circle", help: "Read this folder again") { choices.skippedPaths.remove(path) }.padding(.trailing, -DS.Space.s)
+                    SymbolButton(title: "Stop skipping", symbol: "minus.circle", help: "Read this folder again") { choices.skippedPaths.remove(path) }.padding(.trailing, -DS.Space.s)
                 }
             }
-            ActionButton(title: "Skip a Folder…") { skipFolder() }.disabled(root == nil).padding(.horizontal, DS.Space.n).padding(.vertical, DS.Space.s)
+            ActionButton(title: "Skip a folder…") { skipFolder() }.disabled(root == nil).padding(.horizontal, DS.Space.n).padding(.vertical, DS.Space.s)
             if let refusal { Text(refusal).font(DS.Font.small).foregroundStyle(DS.Ink.warn).padding(.horizontal, DS.Space.n).padding(.bottom, DS.Space.s) }
         }
         DefaultsRow(isDefault: choices.skippedPaths.isEmpty) { choices.skippedPaths = [] }
@@ -250,7 +255,7 @@ private struct AppearancePane: View {
             if let album = app.now.track?.albumID.value {
                 ChoiceRow(title: "Colors for this album", options: pairings, selected: Binding { choices.albumPairings[album] } set: { choices.albumPairings[album] = $0 }, setsFirstApart: true)
             }
-            SliderRow(title: "Intensity", value: $choices.energy, range: 0...1) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
+            SliderRow(title: "Intensity", value: $choices.energy, range: 0...1, stops: Preset.allCases.map(\.energy), hasEnds: false) { value in Preset.allCases.first { abs($0.energy - value) < 0.005 }?.title ?? value.formatted(.percent.precision(.fractionLength(0))) }
         }
         WindowCard(title: "Layout") {
             ChoiceRow(title: "Now Playing", options: CardLayout.allCases.map { ($0, $0.title) }, selected: $choices.layout)
@@ -258,7 +263,7 @@ private struct AppearancePane: View {
             ChoiceRow(title: "Control strip in full screen", options: edges, selected: $choices.fullScreenEdge)
             ChoiceRow(title: "Space between in a window", options: gaps, selected: $choices.windowGap)
             ChoiceRow(title: "Space between in full screen", options: gaps, selected: $choices.fullScreenGap)
-            SliderRow(title: "Width", value: $choices.gapWidth, range: 8...24) { "\(Int($0)) pt" }
+            SliderRow(title: "Width", value: $choices.gapWidth, range: 8...24, stops: [Choices().gapWidth]) { "\(Int($0)) pt" }
         }
         WindowCard(title: "Color and glass") {
             ChoiceRow(title: "Colors for all music", options: pairings, selected: $choices.pairing, setsFirstApart: true)
@@ -295,7 +300,7 @@ private struct TouchPane: View {
 
     var body: some View {
         WindowCard(note: "How far the volume moves for one swipe. Lower is finer, higher is faster.") {
-            SliderRow(title: "Volume roller", value: $choices.volumeTravel, range: 0.5...2) { $0.formatted(.number.precision(.fractionLength(1))) + "×" }
+            SliderRow(title: "Volume roller", value: $choices.volumeTravel, range: 0.5...2, stops: [Choices().volumeTravel]) { $0.formatted(.number.precision(.fractionLength(1))) + "×" }
         }
         WindowCard(note: "Gives songs in lists and in the queue more room for a finger.") { SwitchRow(title: "Taller rows", isOn: $choices.largeRows) }
         DefaultsRow(isDefault: choices.volumeTravel == Choices().volumeTravel && choices.largeRows == Choices().largeRows) {
@@ -352,12 +357,12 @@ private struct AdvancedPane: View {
     var body: some View {
         WindowCard(title: "Album colors", note: "Another Color Pairing in the View menu picks colors for one album.") {
             ValueRow(title: "Albums with colors of their own", value: choices.albumPairings.count.formatted())
-            WindowRow(title: "Go back to the colors chosen for all") { ActionButton(title: "Forget Them") { choices.albumPairings = [:] }.disabled(choices.albumPairings.isEmpty) }
+            WindowRow(title: "Go back to the colors chosen for all") { ActionButton(title: "Forget them") { choices.albumPairings = [:] }.disabled(choices.albumPairings.isEmpty) }
         }
         WindowCard(note: "Your music folder, playlists, favorites and queue stay.") {
             WindowRow(title: "All settings") {
-                ActionButton(title: "Restore All Defaults…") {
-                    asker?.ask("Put every setting back to its default?", "Your music folder, playlists, favorites and queue stay.", button: "Restore All Defaults") { choices = Choices() }
+                ActionButton(title: "Restore all defaults…") {
+                    asker?.ask("Put every setting back to its default?", "Your music folder, playlists, favorites and queue stay.", button: "Restore all defaults") { choices = Choices() }
                 }.disabled(choices == Choices())
             }
         }

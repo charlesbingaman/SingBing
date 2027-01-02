@@ -11,7 +11,7 @@ enum DS {
         static let strip = 152.0, stripUpright = 180.0
         /// Nothing that can be touched is smaller.
         static let touch = 44.0, mode = 50.0
-        static let topBar = 62.0, rail = 250.0, queue = 466.0, stageCover = 432.0, thumb = 52.0, row = 54.0
+        static let topBar = 62.0, songHead = 64.0, rail = 250.0, queue = 466.0, stageCover = 432.0, thumb = 52.0, row = 54.0
         /// A song with its cover, or with its number alone, and the space between two songs.
         static let songRow = 66.0, numberRow = 52.0, rowGap = 2.0, field = 46.0
         static let stripCover = 93.0, rollerWidth = 172.0, rollerHeight = 96.0
@@ -80,15 +80,23 @@ enum DS {
         /// The accent inside a lit ring.
         static func ring(isHovered: Bool, isPressed: Bool) -> Double { isPressed ? 0.18 : isHovered ? 0.1 : 0 }
     }
+    /// Two springs for the whole app: `move` for a view, a panel or a menu that arrives, and `carry` for whatever is dragged, dropped, flies or snaps.
     enum Motion {
         static let press = Animation.easeOut(duration: 0.09), release = Animation.spring(duration: 0.18)
         static let hover = Animation.easeOut(duration: 0.12), hoverOut = Animation.easeOut(duration: 0.2), select = Animation.easeOut(duration: 0.25)
         /// Dragging: a row is picked up, the others move apart, and it lands.
-        static let lift = Animation.spring(response: 0.3, dampingFraction: 0.8), part = Animation.spring(response: 0.28, dampingFraction: 0.82), land = Animation.spring(response: 0.3, dampingFraction: 0.86)
+        static let carry = Animation.spring(response: 0.3, dampingFraction: 0.84), lift = carry, part = carry, land = carry
         /// Instead of any of these where motion is reduced.
-        static let still = Animation.easeOut(duration: 0.12)
+        static let still = Animation.easeOut(duration: 0.2)
         /// A click can be over in 50 ms. Its look isn't.
         static let shortestPress = Duration.milliseconds(140)
+        /// One thing in place of another.
+        static let swap = Animation.easeInOut(duration: 0.16)
+        static let stillAfter = 4.0, fadeAway = Animation.easeOut(duration: 0.3)
+        /// Small answers for fun: how long one takes at most, and how long until the same one may come again.
+        static let treat = 0.6, treatRest = 10.0
+        /// The color goes out after the last song.
+        static let breathOut = Animation.easeInOut(duration: 8)
         /// Seconds that the pointer rests before a tooltip or a submenu, and that a scroll bar stays.
         static let tipWait = 0.6, submenuWait = 0.15, barStay = 0.8
         static let move = Animation.spring(response: 0.35, dampingFraction: 0.85)

@@ -62,6 +62,7 @@ import SwiftUI
                 let root = URL.applicationSupportDirectory.appending(path: "SingBing", directoryHint: .isDirectory)
                 let storage = try Storage(root: root, neverInside: [])
                 app = try AppModel(storage: storage, folder: MusicFolder(storage: storage), isDemo: false)
+                app?.hints = .standard
             }
         } catch {
             AppModel.log.fault("Start: \(error, privacy: .private)")

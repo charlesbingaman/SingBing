@@ -16,6 +16,7 @@ struct QueueList: View {
     var showsHistory = true
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var allHistory = false
     @State private var selected = Set<Int>()
 
@@ -30,8 +31,9 @@ struct QueueList: View {
                 case .historyHead: header("History", "\(app.player.queue.history.count) played", help: allHistory ? "Show only the last song" : "Show what has played") { allHistory.toggle() }
                 case .past(let item): QueueRow(item: item, state: RowState(isQuiet: state.isQuiet)) { app.change(playing: true) { _ = $0.goBack(to: item.id, position: $1) } }.opacity(0.6)
                 case .upNextHead: header("Up next", app.player.queue.upNext.isEmpty ? "" : "Clear", help: "Take out the songs you added", bringsBack: true) { app.perform(.clearUpNext) }
-                case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing up next. Play an album or drag songs here." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
-                    .opacity(state.isAboveGap ? 0 : 1).animation(DS.Motion.hover, value: state.isAboveGap)
+                case .hint: Text(app.player.queue.rest.isEmpty ? "Nothing queued. Drag songs here, or press ⌥Return on any song." : "Songs from Add to Up Next play here first.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+                    // An empty queue makes room as its rows would. Above other songs the words would be in the way.
+                    .offset(x: state.isAboveGap && app.player.queue.rest.isEmpty && !isStill ? DS.Space.m : 0).opacity(state.isAboveGap && !app.player.queue.rest.isEmpty ? 0 : 1).animation(DS.Motion.carry, value: state.isAboveGap)
                 case .restHead: header(restTitle, "Clear", help: "Take out everything that is left") { app.change { $0.clear(.rest, position: $1) } }
                 case .more: Text("and \((app.player.queue.rest.count - 200).formatted()) more").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                 case .song(let item): song(item, state)
@@ -187,7 +189,7 @@ private struct QueueRow: View {
             }.lineLimit(1).opacity(isMissing ? 0.38 : 1)
             Spacer(minLength: 4)
             if app.player.queue.stopItem == item.id { Image(systemName: "arrow.right.to.line").font(DS.Font.small).foregroundStyle(scheme.accentColor).tip("The music stops after this song") }
-            if track?.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).tip("Apple Music download") }
+            SourceSign(track: track)
             if isLit, state.number != nil { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).tip("Drag to another place") } else {
                 Text(isMissing ? "Missing" : clockText(item.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary)
             }

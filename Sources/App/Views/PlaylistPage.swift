@@ -26,7 +26,7 @@ struct PlaylistOptions: View {
         Button { app.sort(list, by: list.sort, descending: !list.isDescending) } label: {
             Image(systemName: list.isDescending ? "arrow.down" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch)
         }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip("Turn the order around").accessibilityLabel("Turn the order around")
-        ActionButton(title: app.roomWidth < 1300 ? "New" : "New Playlist", symbol: "plus", help: "Make a playlist of your own songs") { app.perform(.newPlaylist) }
+        ActionButton(title: app.roomWidth < 1300 ? "New" : "New playlist", symbol: "plus", help: "Make a playlist of your own songs") { app.perform(.newPlaylist) }
     }
 }
 
@@ -46,7 +46,7 @@ struct NoPlaylists: View {
             Text("No playlists yet").font(DS.Font.titleSmall).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
             Text("Make one from songs you own, or bring in your playlists from Apple Music to sort and play them here.").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
             HStack(spacing: 10) {
-                ActionButton(title: "New Playlist", symbol: "plus", isMain: true) { app.perform(.newPlaylist) }
+                ActionButton(title: "New playlist", symbol: "plus", isMain: true) { app.perform(.newPlaylist) }
                 ActionButton(title: "Import from Apple Music…", symbol: "square.and.arrow.down") { app.perform(.importPlaylists) }
             }
         }
@@ -71,14 +71,14 @@ struct PlaylistPage: View {
             if list.isAppleMusic {
                 HStack(spacing: DS.Space.m) {
                     Text(list.name).font(DS.Font.title).foregroundStyle(DS.Ink.primary).lineLimit(1).accessibilityAddTraits(.isHeader)
-                    Image(systemName: "lock.fill").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).tip("This playlist comes from Apple Music and can't be changed here").accessibilityLabel("Can't be changed here")
+                    Image(systemName: "lock.fill").font(DS.Font.strong).foregroundStyle(DS.Ink.tertiary).tip("From Apple Music. It can't be changed here.").accessibilityLabel("Can't be changed here")
                 }
             } else {
                 Button { app.show(.rename(list)) } label: { Text(list.name).font(DS.Font.title).foregroundStyle(DS.Ink.primary).lineLimit(1) }.buttonStyle(PressStyle(kind: .link)).tip("Rename").accessibilityAddTraits(.isHeader).accessibilityHint("Renames the playlist")
             }
             Actions(songs: songs, source: source)
             if entries.isEmpty {
-                EmptyPage(title: "No songs in it yet", text: list.isAppleMusic ? "Add some in the Music app and update the playlist here." : "Drag songs here or onto this playlist in the side menu, or choose Add to Playlist on any song.")
+                EmptyPage(title: "No songs in it yet", text: list.isAppleMusic ? "Add some in the Music app and update the playlist here." : "Drag songs here, or use Add to Playlist on any song.")
             } else { rows(songs, source) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -118,7 +118,7 @@ struct PlaylistPage: View {
                 PopItem("Add to Queue") { app.playLast(tracks) }
                 if isNow, all.count == 1 { PopItem("Play from the Start") { if let at = entries.firstIndex(where: { $0.id == entry.id }) { app.play(songs, from: source, at: at) } } }
                 PopItem.divider
-                if all.count == 1 { app.places(of: entry.track) } else { PopItem("Add \(all.count) Songs to Playlist…") { app.pickPlaylist(for: tracks.map(\.id)) }; app.favoriteItem(tracks.map(\.id)) }
+                if all.count == 1 { app.places(of: entry.track) } else { PopItem("Add \(all.count) Songs to Playlist…") { app.pickPlaylist(for: tracks.map(\.id)) }; PopItem("New Playlist from Selection…") { app.startPlaylist(with: tracks.map(\.id)) }; app.favoriteItem(tracks.map(\.id)) }
                 if !list.isAppleMusic { PopItem.divider; PopItem(all.count == 1 ? "Remove from Playlist" : "Remove \(all.count) Songs from Playlist") { remove(all) } }
             }
         // Where the list itself moves its rows, it also takes them elsewhere.
@@ -154,8 +154,8 @@ private struct PlaylistRow: View {
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             // What it is sorted by can be seen.
             if let detail { Text(detail).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(maxWidth: 220, alignment: .trailing) }
-            if track.access == .protected { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(DS.Ink.tertiary).tip("An Apple Music song. Apple's own player streams it.") }
-            else if !canPlay { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
+            SourceSign(track: track)
+            if !canPlay, track.access != .protected { Image(systemName: "nosign").foregroundStyle(DS.Ink.tertiary).tip("The Mac can't play this format") }
             if isLit, isMovable { Image(systemName: "line.3.horizontal").font(DS.Font.strong).foregroundStyle(DS.Ink.secondary).tip("Drag to another place") }
             else { Text(clockText(track.seconds)).font(DS.Font.number).foregroundStyle(DS.Ink.tertiary) }
         }

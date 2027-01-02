@@ -270,10 +270,13 @@ struct SliderRow: View {
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>
+    /// Where it clicks: what it is from the start, or its named places.
+    var stops: [Double] = []
+    var hasEnds = true
     let text: (Double) -> String
     var body: some View {
         WindowRow(title: title, isNamedByControl: true) {
-            GlideSlider(title: title, value: $value, in: range).accessibilityValue(text(value)).frame(width: WindowSize.slider)
+            GlideSlider(title: title, value: $value, in: range, stops: stops, hasEnds: hasEnds).accessibilityValue(text(value)).frame(width: WindowSize.slider)
             Text(text(value)).font(DS.Font.number).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(width: WindowSize.value, alignment: .trailing).accessibilityHidden(true)
         }
     }

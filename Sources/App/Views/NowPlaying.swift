@@ -72,6 +72,14 @@ struct NowPlayingPage: View {
 private struct Nothing: View {
     @Environment(AppModel.self) private var app
     var body: some View {
+        if app.hasEnded {
+            VStack(spacing: DS.Space.n) {
+                Text("That's everything.").font(DS.Font.titleCard).foregroundStyle(DS.Ink.primary)
+                ActionButton(title: "Play again", symbol: "arrow.counterclockwise") { app.playAgain() }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).transition(.opacity)
+        } else { start }
+    }
+    private var start: some View {
         VStack(alignment: .leading, spacing: DS.Space.n) {
             Text("Nothing is playing").font(DS.Font.title)
             Text("Pick an album\(app.key(of: .commandSearch).map { ", or search with \($0.symbol)" } ?? "").\(app.key(of: .playPause).map { " \($0.symbol) starts a mix of everything." } ?? "")").font(DS.Font.body).foregroundStyle(DS.Ink.secondary)
@@ -119,7 +127,7 @@ private struct SongTitle: View {
                         Image(systemName: app.now.isFavorite ? "heart.fill" : "heart").font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(app.now.isFavorite ? app.now.scheme.accentColor : DS.Ink.tertiary).frame(width: DS.Size.touch, height: DS.Size.touch)
                             .contentTransition(.symbolEffect(.replace)).symbolEffect(.bounce, value: app.now.isFavorite)
-                    }.buttonStyle(PressStyle(shape: AnyShape(Circle()))).sensoryFeedback(.levelChange, trigger: app.now.isFavorite)
+                    }.buttonStyle(PressStyle(shape: AnyShape(Circle())))
                         .tip(app.now.isFavorite ? "Remove from favorites" : "Add to favorites", shortcut: app.key(of: .favorite)?.symbol).accessibilityLabel(app.now.isFavorite ? "Remove from favorites" : "Add to favorites")
                 }
             }
@@ -282,7 +290,7 @@ struct LyricLine: View {
                 Text(lines[line].text).font(font).foregroundStyle(DS.Ink.primary).lineLimit(2).id(line).transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: line)
+        .animation(DS.Motion.swap, value: line)
         .task(id: Follow(clock: app.player.clock, track: app.now.track?.id, isVisible: app.isVisible, lines: lines.count)) {
             line = app.now.line(at: app.player.position)
             while !Task.isCancelled, app.player.clock.isRunning, app.isVisible, let next = app.now.nextLineStart(after: app.player.position) {

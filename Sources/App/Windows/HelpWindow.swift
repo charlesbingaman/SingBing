@@ -53,13 +53,13 @@ struct HelpWindow: View {
             VStack(spacing: DS.Space.m) {
                 Text("Nothing found for “\(typed)”").font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(2)
                 Text("Try another word, such as “queue” or “volume”.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
-                ActionButton(title: "Clear Search") { text = ""; isTyping = true }.padding(.top, DS.Space.xs)
+                ActionButton(title: "Clear search") { text = ""; isTyping = true }.padding(.top, DS.Space.xs)
             }
             .multilineTextAlignment(.center).padding(DS.Space.xl)
         } else if let topic = topics.first(where: { $0.id == shown }) {
             TopicPage(topic: topic).id(topic.id)
         } else {
-            WindowPage(title: "Keyboard Shortcuts") {
+            WindowPage(title: "Keyboard shortcuts") {
                 ForEach(CommandMenu.allCases, id: \.self) { menu in
                     let here = commands.filter { $0.menu == menu }
                     if !here.isEmpty { WindowCard(title: menu.rawValue) { ForEach(here) { CommandRow(command: $0) } } }

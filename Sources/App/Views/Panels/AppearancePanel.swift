@@ -11,7 +11,6 @@ struct AppearancePanel: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var isStill
     @State private var swatches: [Swatch] = []
-    @State private var wasReset = false
 
     /// What one pairing makes of the playing album. Nil stands for Auto.
     private struct Swatch: Identifiable { let pairing: Pairing?; let scheme: Scheme; var id: String { pairing?.rawValue ?? "auto" } }
@@ -32,13 +31,7 @@ struct AppearancePanel: View {
                 .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.n).padding(.bottom, DS.Space.l)
             }.ownScrollBar()
         }
-        .overlay(alignment: .bottom) { if wasReset, app.canUndoLook { resetNotice } }
-        .animation(DS.Motion.move, value: wasReset)
         .task(id: Sampled(scheme: app.now.scheme, pairing: app.settings.choices.pairing)) { await sample() }
-        .task(id: wasReset) {
-            guard wasReset, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
-            wasReset = false
-        }
     }
 
     // MARK: Head
@@ -48,23 +41,12 @@ struct AppearancePanel: View {
             Image(systemName: "paintbrush.pointed.fill").font(.system(size: 28)).foregroundStyle(DS.Ink.primary)
                 .frame(minHeight: DS.Size.touch).accessibilityLabel("Appearance").accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { app.resetLook(); wasReset = true } label: {
+            Button { app.resetLook(); app.sayWithUndo("Appearance reset") } label: {
                 Text("Reset").font(DS.Font.strong).foregroundStyle(DS.Ink.primary).padding(.horizontal, DS.Space.n).frame(height: DS.Size.touch)
             }
-            .buttonStyle(PressStyle(shape: AnyShape(Capsule()))).disabled(!app.settings.choices.hasOwnLook).tip("Set everything here back to how it came")
+            .buttonStyle(PressStyle(shape: AnyShape(Capsule()))).disabled(!app.settings.choices.hasOwnLook).tip(app.settings.choices.hasOwnLook ? "Set everything here back to how it came" : "Everything here is as it came")
             CloseButton()
         }
-    }
-
-    private var resetNotice: some View {
-        HStack {
-            Text("Appearance reset").font(DS.Font.strong).foregroundStyle(DS.Ink.primary)
-            Spacer()
-            ActionButton(title: "Undo", help: "Undo (⌘Z)") { app.undo(); wasReset = false }
-        }
-        .padding(.leading, DS.Space.l).padding(.trailing, DS.Space.s).padding(.vertical, DS.Space.s)
-        .background(DS.Ink.solid, in: Capsule()).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.edge, lineWidth: 1))
-        .padding(DS.Space.n).transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     // MARK: Visualizer
@@ -201,7 +183,6 @@ private struct ChoiceTile<Picture: View>: View {
             }
         }
         .buttonStyle(PressStyle(depth: 0.96, kind: .bare, outset: 3)).accessibilityLabel(title).accessibilityAddTraits(isOn ? .isSelected : [])
-        .sensoryFeedback(.levelChange, trigger: isOn)
     }
 }
 
@@ -218,7 +199,6 @@ private struct SwatchButton: View {
                 .overlay { Circle().strokeBorder(isOn ? DS.Ink.primary : DS.Ink.edge, lineWidth: isOn ? 3 : 1).padding(isOn ? -4 : 0) }
         }
         .buttonStyle(PressStyle(kind: .bare, shape: AnyShape(Circle()), outset: 4)).tip(name).accessibilityLabel(name).accessibilityAddTraits(isOn ? .isSelected : [])
-        .sensoryFeedback(.levelChange, trigger: isOn)
     }
 }
 
@@ -232,7 +212,7 @@ private struct IntensitySlider: View {
         let energy = settings.choices.energy, run = max(width - 2 * GlideSlider.inset, 1)
         let near = Preset.allCases.min { abs($0.energy - energy) < abs($1.energy - energy) }
         VStack(spacing: 0) {
-            GlideSlider(title: "Intensity", value: $settings.choices.energy, in: 0...1) { value in
+            GlideSlider(title: "Intensity", value: $settings.choices.energy, in: 0...1, stops: Preset.allCases.map(\.energy), hasEnds: false) { value in
                 Preset.allCases.first { abs($0.energy - value) * run <= Self.points }?.energy ?? value
             }
             .accessibilityValue(near?.title ?? "")
@@ -254,7 +234,6 @@ private struct IntensitySlider: View {
                 }
             }.frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading).accessibilityElement(children: .contain)
         }
-        .sensoryFeedback(.levelChange, trigger: near)
     }
 
     private func hasRoom(_ run: Double) -> Bool {
@@ -317,7 +296,7 @@ private struct MoreParts: View {
                 if isOpaque, app.gap == .desktop, !app.isFullScreen { note("Reduce Transparency is on in System Settings, so the space stays black.") }
                 HStack(spacing: DS.Space.m) {
                     Text("Width").font(DS.Font.small).foregroundStyle(DS.Ink.secondary)
-                    GlideSlider(title: "Width", value: $settings.choices.gapWidth, in: 8...24)
+                    GlideSlider(title: "Width", value: $settings.choices.gapWidth, in: 8...24, stops: [Choices().gapWidth])
                     Text("\(Int(choices.gapWidth)) pt").font(DS.Font.number).foregroundStyle(DS.Ink.tertiary).frame(width: 52, alignment: .trailing)
                 }.frame(minHeight: DS.Size.touch)
                 name("Top bar order", "drag to change")
@@ -392,7 +371,7 @@ private struct MoreParts: View {
     private var hasOwnColors: Bool { app.now.track.map { app.settings.choices.albumPairings[$0.albumID.value] != nil } ?? false }
     /// Only a visualizer with no text above it gets brighter than white, and only where the screen can show that.
     private var showsHighlights: Bool {
-        app.settings.choices.visualizer != nil && (app.visualizerIsFull || (app.page == .nowPlaying && app.settings.choices.layout == .party))
+        app.settings.choices.visualizer != nil && (app.showsOnlyVisualizer || (app.page == .nowPlaying && app.settings.choices.layout == .party))
             && NSScreen.screens.contains { $0.maximumPotentialExtendedDynamicRangeColorComponentValue > 1 }
     }
 
@@ -435,7 +414,7 @@ private struct LayoutSketch: View {
 }
 
 /// The three pages of the top bar. Dragged, or moved with VoiceOver's actions.
-private struct PageOrder: View {
+struct PageOrder: View {
     @Environment(AppModel.self) private var app
     @State private var dragged: Page?
     @State private var way = 0.0
@@ -453,6 +432,7 @@ private struct PageOrder: View {
                 .background(Capsule().fill(dragged == page ? DS.Ink.fillStrong : DS.Ink.fill))
                 .contentShape(Capsule()).pointerStyle(dragged == page ? .grabActive : .grabIdle)
                 .onGeometryChange(for: Double.self) { $0.size.width } action: { widths[page] = $0 }
+                .nudged(by: jumps[page, default: 0])
                 .offset(x: dragged == page ? way : 0).zIndex(dragged == page ? 1 : 0)
                 .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { drag(page, $0.translation.width) }.onEnded { _ in
                     withAnimation(DS.Motion.move) { (dragged, way, passed) = (nil, 0, 0) }
@@ -461,10 +441,11 @@ private struct PageOrder: View {
                 .accessibilityAction(named: "Move left") { move(page, -1) }.accessibilityAction(named: "Move right") { move(page, 1) }
             }
         }
-        .sensoryFeedback(.alignment, trigger: pages)
     }
     /// How far the places it already jumped over lie.
     @State private var passed = 0.0
+    /// How often each snapped to a new place, which nudges it.
+    @State private var jumps: [Page: Int] = [:]
     private func drag(_ page: Page, _ distance: Double) {
         dragged = page
         way = distance - passed
@@ -477,6 +458,8 @@ private struct PageOrder: View {
         passed += way > 0 ? step : -step
         way = distance - passed
         move(page, next - at)
+        jumps[page, default: 0] += 1
+        Clicks.shared.click(.stop, "top bar order")
     }
     private func move(_ page: Page, _ by: Int) {
         guard let at = app.settings.choices.pageOrder.firstIndex(of: page), app.settings.choices.pageOrder.indices.contains(at + by) else { return }

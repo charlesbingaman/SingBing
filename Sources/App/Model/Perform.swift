@@ -17,7 +17,7 @@ extension AppModel {
         c.hasPlayable = player.queue.isEmpty ? index.all.values.contains { $0.canPlay && !$0.isStream } : true
         c.hasAppleMusic = index.protected > 0
         let isCovered = visualizerIsFull || page == .nowPlaying || page == .playlists && browser.openPlaylist == nil || panel != nil && panel != .appearance
-        (c.canGoBack, c.canGoForward) = (!isCovered && browser.path.count > 1, !isCovered && !browser.ahead.isEmpty)
+        (c.canGoBack, c.canGoForward) = (songView != nil || !isCovered && browser.path.count > 1, songView == nil && !isCovered && !browser.ahead.isEmpty)
         let level = volume
         (c.canTurnUp, c.canTurnDown) = (level.level < 1 || level.isMuted, level.level > 0)
         (c.hasSleepTimer, c.isLooking) = (player.sleepsAt != nil, isLookingForMusic)
@@ -25,6 +25,12 @@ extension AppModel {
         c.upNextCount = queue.upNext.count
         (c.canUndo, c.canRedo, c.undoName, c.redoName) = (canUndo, canRedo, undoName, redoName)
         func on(_ command: AppCommand) { c.active.insert(command) }
+        c.songViewIsOpen = songView != nil
+        if let songView { on(songView.command) }
+        if equalizerIsOpen {
+            (c.canUndo, c.canRedo, c.undoName, c.redoName) = (equalizer.control.canUndo && !equalizer.isLocked, equalizer.control.canRedo && !equalizer.isLocked, nil, nil)
+        }
+        if equalizer.isMono { on(.equalizerMono) }
         let c1: AppCommand = switch page { case .library: .showLibrary; case .playlists: .showPlaylists; case .nowPlaying: .showNowPlaying }
         on(c1)
         let c2: AppCommand = switch choices.layout { case .reading: .layoutReading; case .stage: .layoutStage; case .party: .layoutParty }
@@ -49,9 +55,11 @@ extension AppModel {
         if level.isMuted { c.active.insert(.mute) }
         if now.isFavorite { c.active.insert(.favorite) }
         switch sleepMinutes { case 15: on(.sleep15); case 30: on(.sleep30); case 60: on(.sleep60); default: break }
-        if visualizerIsFull { c.active.insert(.fullScreenVisualizer) }
+        if showsOnlyVisualizer { c.active.insert(.fullScreenVisualizer) }
         if isFullScreen { c.active.insert(.fullScreen) }
         if isMini { c.active.insert(.miniPlayer) }
+        if choices.trackpadClicks { c.active.insert(.trackpadClicks) }
+        c.canClick = !Clicks.isOffInSystem
         return c
     }
 
@@ -64,6 +72,7 @@ extension AppModel {
         if command.needsMainWindow, showMain(), isShown(command) { return }
         switch command {
         case .settings: openWindow?(.settings)
+        case .trackpadClicks: settings.choices.trackpadClicks.toggle()
         case .chooseFolder: chooseFolder()
         case .rescan: Task { await lookForNewMusic() }
         case .newPlaylist: show(.newPlaylist([]))
@@ -72,13 +81,13 @@ extension AppModel {
         case .showLocalOnly: show(only: .local)
         case .showAppleMusicOnly: show(only: .appleMusic)
         case .commandSearch: if panel == .search { closePanel() } else { show(.search) }
-        case .undoQueue: if !textEditing(Selector(("undo:"))) { undo() }
-        case .redoQueue: if !textEditing(Selector(("redo:"))) { redo() }
+        case .undoQueue: if !textEditing(Selector(("undo:"))) { if equalizerIsOpen { equalizer.undo() } else { undo() } }
+        case .redoQueue: if !textEditing(Selector(("redo:"))) { if equalizerIsOpen { equalizer.redo() } else { redo() } }
         case .clearUpNext: change { $0.clear(.upNext, position: $1) }
         case .showLibrary: show(.library)
         case .showPlaylists: show(.playlists)
         case .showNowPlaying: show(.nowPlaying)
-        case .goBack: goBack()
+        case .goBack: if songView != nil { leaveSongView() } else { goBack() }
         case .goForward: goForward()
         case .toggleQueue:
             withAnimation(DS.Motion.move) {
@@ -86,6 +95,9 @@ extension AppModel {
                 if queueIsFolded { panel = nil; settings.choices.queueShown[page] = true } else { settings.choices.queueShown[page] = !queueIsShown }
             }
         case .toggleAppearance: if panel == .appearance { closePanel() } else { show(.appearance) }
+        case .equalizer: toggle(.equalizer)
+        // It is seen only on the page itself.
+        case .equalizerMono: equalizer.isMono.toggle(); if !equalizerIsOpen { perform(.equalizer) }
         case .layoutReading: use(.reading)
         case .layoutStage: use(.stage)
         case .layoutParty: use(.party)
@@ -96,7 +108,7 @@ extension AppModel {
         case .visualizerStrings: settings.choices.visualizer = .strings
         case .fullScreenVisualizer:
             if settings.choices.visualizer == nil { settings.choices.visualizer = .halftone }
-            withAnimation(DS.Motion.move) { visualizerIsFull.toggle() }
+            withAnimation(DS.Motion.move) { if songView != nil { (songView, visualizerIsFull) = (nil, true) } else { visualizerIsFull.toggle() } }
         case .fullScreen: mainWindow?.toggleFullScreen(nil)
         case .presetCalm: settings.choices.use(.calm)
         case .presetStandard: settings.choices.use(.standard)
@@ -149,6 +161,14 @@ extension AppModel {
         } else { player.togglePlay() }
     }
 
+    /// The last song is over and nothing else has been started or queued.
+    var hasEnded: Bool { player.hasReachedEnd && player.current == nil && player.queue.upNext.isEmpty && player.queue.rest.isEmpty }
+    /// The same songs from the top. Songs that were only added one by one have no top, so then the last one comes back.
+    func playAgain() {
+        player.play()
+        if player.queue.current == nil, let last = player.queue.history.last { player.edit(playing: true) { _ = $0.goBack(to: last.id, position: $1) } }
+    }
+
     func cycleShuffle() { change { $0.setShuffle($0.shuffle == .off ? .songs : .off, position: $1) } }
     func cycleRepeat() {
         player.edit { queue, _ in queue.repeatMode = switch queue.repeatMode { case .off: .all; case .all: .one; case .one: .off } }
@@ -177,7 +197,7 @@ extension AppModel {
 
     // MARK: The main window
 
-    private var mainWindow: NSWindow? { NSApp?.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
+    var mainWindow: NSWindow? { NSApp?.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } }
     /// Opens the main window if it is closed or in the Dock, or brings it to the front.
     /// - Returns: whether it was out of sight.
     @discardableResult func showMain() -> Bool {
@@ -195,7 +215,7 @@ extension AppModel {
         case .toggleAppearance: panel == .appearance
         case .commandSearch: panel == .search
         case .allShortcuts: panel == .shortcuts
-        case .fullScreenVisualizer: visualizerIsFull
+        case .fullScreenVisualizer: showsOnlyVisualizer
         default: false
         }
     }
@@ -309,7 +329,7 @@ extension AppModel {
         case .playlist(let id):
             guard let entries = try? await library.entries(of: id), let list = (try? await library.playlist(id)) ?? nil else { return nil }
             return (entries.map(\.track), QueueSource(kind: .playlist, name: list.name, key: id.value.uuidString))
-        case .section: return nil
+        case .section, .apple: return nil
         }
     }
 

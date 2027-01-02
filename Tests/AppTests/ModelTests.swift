@@ -137,7 +137,7 @@ extension AppTests {
         try await Self.until("the library") { app.index.all.count >= 76 && app.reading == nil }
         try FileManager.default.moveItem(at: music, to: away)
         await app.disksChanged()
-        try await Self.until("the lasting notice") { app.notice?.text.contains("is away") == true && app.notice?.action?.title == "Try Again" }
+        try await Self.until("the lasting notice") { app.notice?.text.contains("is away") == true && app.notice?.action?.title == "Try again" }
         #expect(app.index.all.count >= 76, "The library stays")
         #expect(await app.lookForNewMusic().contains("still away"))
         #expect(app.notice?.isProblem == true && app.reading == nil)
@@ -146,7 +146,7 @@ extension AppTests {
         // Songs fail now. That is one notice in the end, and the music stops.
         app.play(Array(app.index.all.values.filter { $0.canPlay }.prefix(8)), from: QueueSource(kind: .songs, name: "Songs"), at: 0)
         try await Self.until("the music to stop") { app.notice?.text == "The music stopped, because 5 songs in a row couldn't be played. Your music folder is away." }
-        #expect(!app.player.isPlaying && app.notice?.action?.title == "Try Again")
+        #expect(!app.player.isPlaying && app.notice?.action?.title == "Try again")
         try FileManager.default.moveItem(at: away, to: music)
         await app.disksChanged()
         try await Self.until("the folder") { if case .ready = app.folderStatus { app.notice?.text.contains("is away") != true } else { false } }

@@ -25,6 +25,7 @@ import UniformTypeIdentifiers
     let index = TrackIndex()
     let covers: Covers
     let player: Player
+    let equalizer: EqualizerDesk
     let devices: OutputDevices
     let analyzer: SongAnalyzer
     let lookups: Lookups
@@ -33,13 +34,21 @@ import UniformTypeIdentifiers
     let picks = Picks()
     let tiles = Tiles()
     private(set) var now: NowModel!
+    private(set) var apple: AppleMusic!
+    @ObservationIgnored let pictures: CatalogPictures
     @ObservationIgnored private let filler: InfoFiller
     private let streamCovers: StreamCovers
     @ObservationIgnored private var system: SystemControls?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
     // What the window shows
-    var page = Page.library
+    /// Going anywhere leaves a song view, also to the page that is under it.
+    var page = Page.library { didSet { if songView != nil { songView = nil } } }
+    /// What stands in place of the page. The strip stays.
+    var songView: SongView?
+    let stillness = Stillness()
+    /// The edge that the strip would go to if it were let go now, while it is dragged.
+    var stripGoal: Edge?
     var panel: Panel?
     /// The open tab beside the cover in Now Playing, for the next start. Nil lets the song decide.
     var wordsTab: String?
@@ -62,11 +71,13 @@ import UniformTypeIdentifiers
     private var standing: Notice? {
         guard case .away = folderStatus, !index.all.isEmpty, !hidesStanding else { return nil }
         return Notice(id: 0, text: "Your music folder is away. If it is on a disk, connect it.",
-                      action: .init(title: "Try Again") { [weak self] in self?.tryFolderAgain() }, isProblem: true)
+                      action: .init(title: "Try again") { [weak self] in self?.tryFolderAgain() }, isProblem: true)
     }
     private var hidesStanding = false
     @ObservationIgnored private var standingWasRead = false
     @ObservationIgnored private var notices = 0
+    /// Remembers the hints that were given. Nil in tests and demos, which give none.
+    @ObservationIgnored var hints: UserDefaults?
     /// The number of a notice that waits for something, and of one whose button undoes the last change.
     @ObservationIgnored private var waitingNotice: Int?
     @ObservationIgnored private var undoNotice: Int?
@@ -88,18 +99,21 @@ import UniformTypeIdentifiers
     /// The Mac's volume, which the roller turns while an Apple Music song plays. Nil in demos and tests.
     private let macVolume: MacVolume?
 
-    init(storage: Storage, folder: MusicFolder, isDemo: Bool, measurer: SongMeasuring? = nil) throws {
+    init(storage: Storage, folder: MusicFolder, isDemo: Bool, measurer: SongMeasuring? = nil, pretend: (any CatalogSearching & CatalogEngine)? = nil) throws {
         macVolume = isDemo ? nil : MacVolume()
         (self.storage, self.folder, self.isDemo) = (storage, folder, isDemo)
         settings = Settings(storage: storage)
         library = try Library(storage: storage)
         covers = Covers(library.covers)
         let index = index
-        let catalog = isDemo ? nil : AppleCatalog(storage: storage)
-        player = Player(source: folder, storage: storage, protected: catalog.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        let catalog = isDemo ? nil : AppleCatalog(storage: storage), engine: (any CatalogSearching & CatalogEngine)? = pretend ?? catalog
+        let equalizer = EqualizerDesk(storage: storage)
+        self.equalizer = equalizer
+        player = Player(source: folder, storage: storage, files: FilePlayer(equalizer: equalizer.control.core), protected: engine.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
+        pictures = CatalogPictures(lookups)
         let last = storage.load(LastPlace.self, LastPlace.file) ?? LastPlace()
         browser = Browser(library, origin: settings.choices.origin, last: last)
         levels = Levels(player)
@@ -110,6 +124,7 @@ import UniformTypeIdentifiers
         }
         folderStatus = folder.status
         now = NowModel(self)
+        apple = AppleMusic(self, catalog: engine)
         (page, wordsTab) = (settings.choices.start ?? last.page, last.wordsTab)
         player.isLeveling = settings.choices.isLeveling
         player.onHeard = { [library] heard in
@@ -118,7 +133,12 @@ import UniformTypeIdentifiers
             Task { try? await library.recordPlay(heard.track) }
         }
         player.onEdit = { [weak self] in self.map { $0.note(UndoStep(name: $0.queueChangeName, what: .queue)) } }
-        settings.onChange = { [weak self] old, new in self?.noteLook(old, new) }
+        Clicks.shared.isOn = settings.choices.trackpadClicks
+        settings.onChange = { [weak self] old, new in
+            Clicks.shared.isOn = new.trackpadClicks
+            self?.noteLook(old, new)
+        }
+        equalizer.songPlace = { [weak player] in player?.position ?? 0 }
         devices.onRemoval = { [weak player, weak devices] gone in player?.devicesRemoved(gone, standard: devices?.standard) }
         system = SystemControls(player) { [covers] in await covers.artwork($0) }
         start()
@@ -133,6 +153,12 @@ import UniformTypeIdentifiers
         })
         tasks.append(Task { [weak self, player] in
             for await track in Observations({ player.current }) { self?.songChanged(track) }
+        })
+        // A speaker can have a setting of its own.
+        tasks.append(Task { [weak self, player, devices] in
+            for await output in Self.changes({ player.output ?? devices.standard }) {
+                self?.equalizer.control.nowPlaying(album: player.current?.albumID.value, output: output)
+            }
         })
         tasks.append(Task { [weak self, settings] in
             for await _ in Self.changes({ [settings.choices.pairing?.rawValue ?? "", settings.choices.albumPairings.description] }) { await self?.now.compose() }
@@ -164,6 +190,13 @@ import UniformTypeIdentifiers
         })
         tasks.append(Task { [weak self, player] in
             for await problem in Observations({ player.problem }) { if let problem { await self?.tell(problem) } }
+        })
+        tasks.append(Task { [weak self] in
+            // Now Playing says it in the middle of the page.
+            for await hasEnded in Self.changes({ [weak self] in self?.hasEnded == true }) where hasEnded {
+                guard let self, page != .nowPlaying || songView != nil else { continue }
+                say("That's everything.", action: .init(title: "Play again") { [weak self] in self?.playAgain() })
+            }
         })
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             tasks.append(Task { [weak self] in
@@ -246,6 +279,7 @@ import UniformTypeIdentifiers
 
     private func songChanged(_ track: Track?) {
         now.show(track)
+        equalizer.songBegan(isLocked: track?.access == .protected, album: track?.albumID.value, output: player.output ?? devices.standard)
         let next = ([player.queue.current].compactMap { $0 } + player.queue.upNext + player.queue.rest).prefix(5).compactMap { index[$0.track] }
         Task { await analyzer.prefer(Array(next)) }
         for song in next where song.isStream { Task { await lookForCover(of: song) } }
@@ -256,8 +290,8 @@ import UniformTypeIdentifiers
     func chooseFolder() {
         let panel = NSOpenPanel()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection) = (true, false, false)
-        panel.message = "Choose your music folder. SingBing only reads it and never changes a file."
-        panel.prompt = "Use This Folder"
+        panel.message = "Choose your music folder. SingBing only reads it. Nothing in it is changed."
+        panel.prompt = "Use this folder"
         panel.directoryURL = URL.homeDirectory.appending(path: "Music")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         use(folder: url)
@@ -368,19 +402,28 @@ import UniformTypeIdentifiers
     // MARK: Notices
 
     /// - Parameters:
-    ///   - seconds: how long it stays. Nil for 4, 6 with an action, or 8 for a problem.
+    ///   - seconds: how long it stays. Nil for 6.
     ///   - action: a button in the notice.
     func say(_ text: String, isProblem: Bool = false, seconds: Double? = nil, action: Notice.Action? = nil) {
         notices += 1
         passing = Notice(id: notices, text: text, action: action, isProblem: isProblem)
         announce(text)
         noticeTask?.cancel()
-        let seconds = seconds ?? (isProblem ? 8 : action == nil ? 4 : 6)
+        let seconds = seconds ?? 6
         guard seconds.isFinite else { return }
         noticeTask = Task { [weak self] in
             guard (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
             self?.passing = nil
         }
+    }
+    /// What nobody could guess, said the first time it is of use and never again.
+    enum Hint: String { case find = "⌘K finds anything.", inside = "Hold anywhere to go inside the song." }
+    /// Nothing else is being said, or it waits for another time.
+    func hint(_ hint: Hint) {
+        let key = "hint.\(hint)"
+        guard let hints, !hints.bool(forKey: key), notice == nil, panel == nil else { return }
+        hints.set(true, forKey: key)
+        say(hint.rawValue, seconds: 8)
     }
     /// With an Undo button for the change that was just made. Call it after the change.
     func sayWithUndo(_ text: String) {
@@ -407,7 +450,7 @@ import UniformTypeIdentifiers
         let what = problem.hasStopped ? "The music stopped, because \(problem.count) songs in a row couldn't be played."
             : problem.count == 1 ? "\(track?.title ?? "A song") was skipped." : "\(problem.count) songs were skipped."
         say(what + " " + (isAway ? "Your music folder is away." : problem.reason), isProblem: true,
-            action: !problem.hasStopped ? nil : .init(title: "Try Again") { [weak self] in if isAway { self?.tryFolderAgain() } else { self?.player.play() } })
+            action: !problem.hasStopped ? nil : .init(title: "Try again") { [weak self] in if isAway { self?.tryFolderAgain() } else { self?.player.play() } })
     }
 
     // MARK: Volume
@@ -446,8 +489,8 @@ import UniformTypeIdentifiers
             _ = queue.play(tracks, from: source, startingAt: Int.random(in: tracks.indices), shuffle: .songs, position: place)
         }
     }
-    func playNext(_ tracks: [Track]) { queue(tracks, "Up Next") { $0.playNext($1, position: $2) } }
-    func playLast(_ tracks: [Track]) { queue(tracks, "Queue") { $0.playLast($1, position: $2) } }
+    @discardableResult func playNext(_ tracks: [Track]) -> Bool { queue(tracks, "Up Next") { $0.playNext($1, position: $2) } }
+    @discardableResult func playLast(_ tracks: [Track]) -> Bool { queue(tracks, "Queue") { $0.playLast($1, position: $2) } }
     /// - Returns: whether anything was added, for a drop.
     @discardableResult
     func queue(_ tracks: [Track], _ place: String, _ body: (inout PlayQueue, [Track], Double) -> Void) -> Bool {
@@ -727,6 +770,7 @@ import UniformTypeIdentifiers
 
     func quit() {
         player.saveNow()
+        equalizer.control.saveNow()
         savePlace()
         settings.saveNow()
     }

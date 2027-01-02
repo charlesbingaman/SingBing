@@ -19,6 +19,9 @@ enum LibrarySection: String, Codable, CaseIterable, Hashable {
 /// A place in the library. The way back is a list of them.
 enum Place: Hashable, Codable {
     case section(LibrarySection), album(AlbumID), artist(String), genre(String), composer(String), playlist(PlaylistID)
+    /// In Apple's catalog, and not in the library.
+    case apple(ApplePlace)
+    var isApple: Bool { if case .apple = self { true } else { false } }
 }
 
 enum BrowserContent: Equatable {
@@ -30,6 +33,8 @@ enum BrowserContent: Equatable {
     case group(title: String, kind: LibrarySection, albums: [Album], songs: [Track])
     case album(Album, [Track], more: [Album], moreTitle: String)
     case playlist(Playlist, [PlaylistEntry])
+    /// The page asks Apple itself.
+    case apple(ApplePlace)
 }
 
 /// Where the library page is and what it shows.
@@ -81,7 +86,7 @@ enum BrowserContent: Equatable {
     private static func exists(_ place: Place, _ library: Library) async -> Bool {
         func has(_ filter: TrackFilter) async -> Bool { ((try? await library.tracks(filter, limit: 1)) ?? []).isEmpty == false }
         return switch place {
-        case .section: true
+        case .section, .apple: true
         case .album(let id): await has(TrackFilter(album: id))
         case .artist(let name): await has(TrackFilter(artist: name))
         case .genre(let name): await has(TrackFilter(genre: name))
@@ -143,6 +148,7 @@ enum BrowserContent: Equatable {
         case .playlist(let id):
             guard let list = try await library.playlist(id) else { return .empty }
             return .playlist(list, try await library.entries(of: id))
+        case .apple(let place): return .apple(place)
         }
     }
 

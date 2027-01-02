@@ -65,6 +65,8 @@ import Shared
     @ObservationIgnored private var loaded: (item: Int, isProtected: Bool)? {
         didSet { if isWithApple != (loaded?.isProtected == true) { isWithApple.toggle() } }
     }
+    /// The music went on until nothing was left. True until a song is there again.
+    public private(set) var hasReachedEnd = false
     /// Apple's player has the song. It tells the Mac itself what is playing, and media keys go to it.
     public private(set) var isWithApple = false
     /// Orders on their way to the sound side.
@@ -364,6 +366,7 @@ import Shared
     }
 
     private func begin(_ item: QueueItem, at seconds: Double) {
+        hasReachedEnd = false
         do {
             let (sound, isProtected) = try sound(item)
             if let loaded, loaded.isProtected != isProtected { send { await $0.stop() } }
@@ -378,6 +381,7 @@ import Shared
     }
 
     private func wait(_ item: QueueItem, at seconds: Double) {
+        hasReachedEnd = false
         isWaiting = false
         unload()
         clock = SongClock(item: item.id, seconds: seconds)
@@ -467,7 +471,9 @@ import Shared
         case .wait(let item):
             isPlaying = false
             wait(item, at: 0)
-        case .end: fallSilent()
+        case .end:
+            fallSilent()
+            hasReachedEnd = true
         }
     }
 

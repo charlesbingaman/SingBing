@@ -17,6 +17,7 @@ struct VolumeRoller: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var isHovered = false
     @State private var isTurning = false
+    @State private var nudges = 0
 
     var body: some View {
         Canvas(rendersAsynchronously: false) { context, size in
@@ -36,7 +37,9 @@ struct VolumeRoller: View {
         .clipShape(RoundedRectangle(radius))
         .overlay(RoundedRectangle(radius).strokeBorder(.white.opacity(contrast == .increased ? 0.9 : isHovered ? 0.6 : 0.22), lineWidth: isHovered ? 2 : 1.3))
         .brightness(isHovered ? 0.06 : 0)
-        .overlay(RollerTouch(roll: { roll($0 * travel) }, tap: mute))
+        .nudged(by: nudges, grows: false)
+        .onChange(of: volume.level) { _, new in if new <= 0 || new >= 1 { nudges += 1 } }
+        .overlay(RollerTouch(level: volume.level, travel: travel, roll: roll, tap: mute))
         .opacity(volume.isMuted ? 0.55 : 1)
         .overlay { if showsNumber, isTurning { number.transition(.opacity) } }
         .onChange(of: volume) { if showsNumber { withAnimation(DS.Motion.hover) { isTurning = true } } }
@@ -75,27 +78,31 @@ struct LevelLamps: View {
 }
 
 private struct RollerTouch: NSViewRepresentable {
+    let level: Double, travel: Double
     let roll: (Double) -> Void
     let tap: () -> Void
     func makeNSView(context: Context) -> Pad { Pad() }
-    func updateNSView(_ pad: Pad, context: Context) { (pad.roll, pad.tap) = (roll, tap) }
+    func updateNSView(_ pad: Pad, context: Context) { (pad.level, pad.travel, pad.roll, pad.tap) = (level, travel, roll, tap) }
 
     final class Pad: NSView {
+        /// Where the volume is. Counted along, because several movements can come before it is drawn.
+        var level = 0.0, travel = 1.0
         var roll: (Double) -> Void = { _ in }, tap: () -> Void = {}
+        private let feel = Feel()
         /// Points for the whole way from silent to full.
         private let way = 200.0
-        private var last = 0.0, moved = 0.0, speed = 0.0, time = 0.0, ticks = 0.0
+        private var last = 0.0, moved = 0.0, speed = 0.0, time = 0.0
         private var coast: Task<Void, Never>?
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
 
-        private func move(_ points: Double) {
-            roll(points / way)
-            // A soft tick every 5 percent.
-            ticks += points / way
-            if abs(ticks) >= 0.05 { ticks = 0; NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .drawCompleted) }
+        private func move(_ points: Double, isByHand: Bool? = nil) {
+            let part = points / way * travel
+            level = min(max(level + part, 0), 1)
+            roll(part)
+            feel.move(to: level, "volume", isByHand: isByHand)
         }
-        override func mouseDown(with event: NSEvent) { coast?.cancel(); (last, moved, speed, time) = (event.locationInWindow.y, 0, 0, event.timestamp) }
+        override func mouseDown(with event: NSEvent) { coast?.cancel(); (last, moved, speed, time) = (event.locationInWindow.y, 0, 0, event.timestamp); feel.begin(.volume, at: level) }
         override func mouseDragged(with event: NSEvent) {
             let y = event.locationInWindow.y, step = y - last, passed = max(event.timestamp - time, 0.001)
             (last, time) = (y, event.timestamp)
@@ -109,7 +116,7 @@ private struct RollerTouch: NSViewRepresentable {
             // It has weight: a quick flick runs on a little.
             coast = Task { [weak self] in
                 while let self, abs(self.speed) > 20, !Task.isCancelled {
-                    self.move(self.speed * 0.016)
+                    self.move(self.speed * 0.016, isByHand: false)
                     self.speed *= 0.86
                     try? await Task.sleep(for: .milliseconds(16))
                 }
@@ -117,6 +124,7 @@ private struct RollerTouch: NSViewRepresentable {
         }
         override func scrollWheel(with event: NSEvent) {
             let step = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
+            if event.phase == .began { feel.begin(.volume, at: level) }
             // Fingers up is louder, whichever way the Mac scrolls.
             move(event.isDirectionInvertedFromDevice ? -step * 0.6 : step * 0.6)
         }

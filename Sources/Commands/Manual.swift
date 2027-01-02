@@ -84,6 +84,11 @@ public enum Manual {
         Topic(id: "visualizer", title: "Visualizers", paragraphs: [
             "Halftone draws the music as dots, Ribbons as flowing bands, Contour as the lines of a map and Strings as upright strings that a ball sets swinging. Each can fill the whole screen. Visualizers use more battery than a still page.",
         ], commands: [.visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .visualizerOff, .fullScreenVisualizer]),
+        Topic(id: "equalizer", title: "EQ", paragraphs: [
+            "Drag a dot up to make that part of the sound louder, or down to make it quieter. Drag it sideways for another pitch. The mixer below has a fader for each of the eight bands. You can mute a band or listen to it alone.",
+            "The meters show what you hear, while it plays. A and B keep two settings to compare. Presets can be saved, and a setting can be kept for one album or one speaker.",
+            "The symbol at the top switches between color and black and white. Songs from Apple Music play through Apple's own player, so the EQ can't change them.",
+        ], commands: [.equalizer, .equalizerMono]),
         Topic(id: "strip", title: "Where the controls are", paragraphs: [
             "The control strip can sit on any edge of the window. At the left or right it stands upright.",
             "In full screen the space between the parts is black, or frosted glass in the colors of the music. In a window it is frosted glass that lets through what is behind SingBing. You can change both in the Appearance panel.",
@@ -93,6 +98,7 @@ public enum Manual {
         ], commands: [.miniPlayer]),
         Topic(id: "keys", title: "Keyboard and help", paragraphs: [
             "Every command can have a key, and you can change the keys in Settings under Shortcuts. While you type in a field, plain keys such as Space write text and don't control the music.",
-        ], commands: [.allShortcuts, .help]),
+            "On a trackpad you feel a small tap where a control reaches a stop or its end, and one for every five seconds while you move through a song. You can switch the taps off in Settings under General.",
+        ], commands: [.allShortcuts, .help, .trackpadClicks]),
     ]
 }

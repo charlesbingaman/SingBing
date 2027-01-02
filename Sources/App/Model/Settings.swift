@@ -57,6 +57,8 @@ struct Choices: Codable, Equatable {
     var volumeTravel = 1.0
     /// Taller rows for fingers.
     var largeRows = false
+    /// A tap in the trackpad at stops and ends.
+    var trackpadClicks = true
     /// Shortcuts the person changed. Nil means none.
     var keys: [AppCommand: KeyPress?] = [:]
     /// The page the app opens with. Nil goes on where it was left.
@@ -86,7 +88,7 @@ struct Choices: Codable, Equatable {
         take(.pageOrder, \.pageOrder); take(.layout, \.layout); take(.edge, \.edge); take(.fullScreenEdge, \.fullScreenEdge)
         take(.fullScreenGap, \.fullScreenGap); take(.windowGap, \.windowGap); take(.gapWidth, \.gapWidth); take(.queueShown, \.queueShown)
         take(.albumView, \.albumView); take(.tileWidth, \.tileWidth); take(.isLeveling, \.isLeveling); take(.services, \.services); take(.skippedPaths, \.skippedPaths)
-        take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.keys, \.keys); take(.start, \.start); take(.origin, \.origin)
+        take(.volumeTravel, \.volumeTravel); take(.largeRows, \.largeRows); take(.trackpadClicks, \.trackpadClicks); take(.keys, \.keys); take(.start, \.start); take(.origin, \.origin)
         // Once it was always a page, and Library was only what nobody had changed.
         if let old = try? decoder.container(keyedBy: OldKeys.self).decode(Page.self, forKey: .startPage), old != .library { start = old }
         let known = (try? c.decode(Set<WebService>.self, forKey: .knownServices)) ?? [.musicBrainz, .coverArtArchive, .lrclib, .wikipedia]

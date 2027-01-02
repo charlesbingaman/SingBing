@@ -10,7 +10,10 @@ let (cmd, shift, option, control): (CGEventFlags, CGEventFlags, CGEventFlags, CG
 let started = Date()
 /// Parts that begin after this are left out, so that what there is gets written and uploaded.
 let enough = 23 * 60.0
+/// The song views are taken in the other job, after drive.swift, because one job has time for about half of everything.
+let songViews = ["The equalizer"], onlySongViews = ProcessInfo.processInfo.environment["SINGBING_SHEET"] == "views"
 func part(_ name: String, _ body: () -> Void) {
+    guard songViews.contains(name) == onlySongViews else { return }
     guard !app.isTerminated else { return check("\(name): the app still runs", false) }
     guard Date().timeIntervalSince(started) < enough else { return check("\(name): there is time left for it", false) }
     print("PART", name, Int(Date().timeIntervalSince(started)), "s")
@@ -318,6 +321,8 @@ part("Menus") {
         return picture
     }
     var cells: [Cell] = []
+    // The order belongs to a playlist, so one has to be open.
+    key(digits[1], cmd); if tap(list, in: sideBox()) { wait(1) }
     if let order = seek("Sort by", in: mainBox()) {
         cells.append(opened("pop-up, the playlist's order", CGRect(x: order.box.midX - 300, y: order.box.minY - 40, width: 560, height: 440), "Date added") { click(order.middle) })
         if let line = seek("Date added", orWords: true) { mouse(.mouseMoved, line.middle); wait(0.3); cells.append(cell("its line under the pointer", CGRect(x: order.box.midX - 300, y: order.box.minY - 40, width: 560, height: 440)).0) }
@@ -372,7 +377,7 @@ part("Menus") {
     var named = [cell("empty", panel).0]
     type("Rainy Windows"); named.append(cell("with a name", panel).0)
     menus.row("New Playlist panel", named)
-    check("The New Playlist panel is open", find("New Playlist") != nil && find("Create") != nil)
+    check("The New Playlist panel is open", find("New playlist") != nil && find("Create") != nil)
     calm()
 }
 
@@ -383,7 +388,8 @@ part("Menus") {
 func carry(_ paper: Paper, _ name: String, _ from: CGPoint, _ to: CGPoint, _ box: CGRect, zoom: Double = 2, of order: () -> [String] = { queueRows().map(\.name) }, expected: (([String]) -> [String])?) {
     let old = order()
     // Not quite where it will land, so that what is carried is seen apart from the gap.
-    let near = CGPoint(x: to.x - 26, y: to.y + (to.y < from.y ? 20 : -20))
+    let isHere = abs(to.x - from.x) + abs(to.y - from.y) < 12
+    let near = isHere ? CGPoint(x: from.x + 4, y: from.y + 7) : CGPoint(x: to.x - 26, y: to.y + (to.y < from.y ? 20 : -20))
     hold(from, near)
     let held = cell("held: \(name)", box, zoom: zoom).0
     for step in 1...5 { let t = Double(step) / 5; mouse(.leftMouseDragged, CGPoint(x: near.x + (to.x - near.x) * t, y: near.y + (to.y - near.y) * t)); wait(0.03) }
@@ -414,6 +420,7 @@ part("Drags in the queue") {
     let rows = queueRows().map(\.box), box = queueBox().insetBy(dx: -30, dy: 0)
     guard rows.count >= 4 else { return check("The queue shows its songs, and not \(rows.count)", false) }
     func middle(_ n: Int) -> CGPoint { CGPoint(x: rows[n].midX, y: rows[n].midY) }
+    carry(drags, "a queue song that is only lifted", middle(1), middle(1), box, expected: nil)
     carry(drags, "a queue song down", middle(0), middle(2), box, expected: moved([0], before: 2))
     // The gap of Up Next lies above the heading between both, which is 44 points tall.
     let old = queueRows().map(\.name)
@@ -533,6 +540,59 @@ func changedOutside(_ a: Shot?, _ b: Shot?, of window: CGRect, without menus: [C
     }
     return all == 0 ? -1 : Double(different) * 100 / Double(all)
 }
+// MARK: The equalizer
+
+part("The equalizer") {
+    let paper = Paper("sheet-equalizer", "EQ", in: pictures)
+    defer { paper.finish() }
+    place(large)
+    guard start("Brass Weather") else { return }
+    key(14, cmd); park(1)
+    guard let plot = soon("Equalizer curve", whole: false) else { return check("Command E opens the equalizer", false) }
+    check("The strip stays", seek("Next", in: stripBox()) != nil)
+    /// Pulls a dot or a fader, and pictures it while it is held.
+    func pull(_ name: String, _ from: CGPoint, _ to: CGPoint, _ box: CGRect) -> [Cell] {
+        mouse(.mouseMoved, from); wait(0.3)
+        let over = cell("\(name), hovered", box).0
+        mouse(.leftMouseDown, from); wait(0.1)
+        for step in 1...12 { let t = Double(step) / 12; mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)); wait(0.02) }
+        wait(0.4)
+        let held = cell("\(name), held", box).0
+        mouse(.leftMouseUp, to); park(0.6)
+        return [over, held, cell("\(name), after", box).0]
+    }
+    // The curve begins flat, so the third dot is on the line in the middle.
+    let area = plot.box
+    paper.row("Flat, before the music", [cell("large window", windowArea(), zoom: 1.2).0])
+    if let fader = seek("Band 3 level") { paper.row("Fader", pull("fader of band 3", fader.middle, CGPoint(x: fader.middle.x, y: fader.middle.y - 40), fader.box.insetBy(dx: -70, dy: -50))) } else { check("Band 3 has a fader", false) }
+    check("The fader shapes the sound", holds { seek("Undo", in: pageBox())?.isEnabled == true })
+    key(6, cmd); park(0.6)
+    check("Undo takes it back", holds { seek("Undo", in: pageBox())?.isEnabled == false })
+    if tap("Warm", in: pageBox()) { park(0.8) }
+    play(true); wait(3)
+    paper.row("While music plays, in color", [cell("Warm", windowArea(), zoom: 1.2).0])
+    paper.row("The curve", [cell("in color", area, zoom: 1.2).0])
+    key(8, [cmd, option]); park(1.5)
+    paper.row("While music plays, in black and white", [cell("Warm", windowArea(), zoom: 1.2).0])
+    paper.row("The curve", [cell("in black and white", area, zoom: 1.2).0])
+    play(false)
+    for isMono in [true, false] {
+        if !isMono { key(8, [cmd, option]); park(0.8) }
+        let look = isMono ? "black and white" : "color", all = survey(), page = pageBox(), lower = CGRect(x: page.minX, y: page.minY + 100, width: page.width, height: page.height - 100)
+        paper.row("Switch, in \(look)", states("EQ on, \(look)", seek("EQ on", in: lower, all)))
+        paper.row("Mute, in \(look)", states("Mute, \(look)", seek("Mute band 2", in: lower, all)))
+        if let mute = seek("Mute band 2", in: lower, all) { click(mute.middle); paper.row("Muted, in \(look)", states("Muted, \(look)", seek("Mute band 2", in: lower))); click(mute.middle) }
+        paper.row("Presets, in \(look)", states("Preset, \(look)", seek("Bright", in: lower, all)))
+        paper.row("Strip icon, in \(look)", states("Strip icon EQ, \(look)", seek("EQ", in: stripBox(), all)))
+    }
+    for (name, box) in [("middle", middling), ("small", small)] { place(box); park(0.8); paper.row("\(name) window", [cell(name, windowArea(), zoom: 1.05).0]) }
+    place(large)
+    key(53); park(0.8)
+    check("Escape closes the equalizer", holds { seek("Equalizer curve", whole: false) == nil })
+    // It shapes the sound of everything that follows, so it ends as it began.
+    key(14, cmd); _ = tap("Reset", in: pageBox()); key(14, cmd); park()
+}
+
 let settings = Paper("sheet-settings", "Every setting, before and after", in: pictures)
 /// The window before and after one change. While the music plays the colors move anyway, so that share is printed beside it.
 func pair(_ name: String, isMoving: Bool = false, _ act: () -> Bool) {

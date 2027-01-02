@@ -182,6 +182,27 @@ public struct PlayQueue: Codable, Sendable {
         return currentStep
     }
 
+    /// The rest of an album that was still being looked up when one of its songs began. The song plays on, and this is
+    /// part of the step that started it, so there is nothing more to undo.
+    /// - Returns: whether that song was still the only one of its source.
+    @discardableResult
+    public mutating func complete(with tracks: [Track], at place: Int) -> Bool {
+        guard tracks.indices.contains(place), let old = state.current, old.track == tracks[place].id, old.slot == 0, state.whole.count == 1, state.whole[0].track == old.track else { return false }
+        state.whole = tracks.enumerated().map { slot, track in
+            var item = QueueItem(track)
+            item.slot = slot
+            return item
+        }
+        let items = state.whole.map { item in var item = state.number(item); item.pass = old.pass; return item }
+        state.current?.slot = place
+        // What the person added meanwhile stays behind the album.
+        let added = state.rest
+        state.rest = Array(items[(place + 1)...])
+        if state.shuffle != .off { state.shuffleRest(items[..<place]) }
+        state.rest += added
+        return true
+    }
+
     /// At once, before everything else. Both lanes stay as they are.
     @discardableResult
     public mutating func playNow(_ tracks: [Track], position: Double = 0) -> Step {

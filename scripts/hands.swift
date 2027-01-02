@@ -90,6 +90,16 @@ func frame(_ element: AXUIElement) -> CGRect {
     if let s = value(element, "AXSize") { AXValueGetValue(s as! AXValue, .cgSize, &size) }
     return CGRect(origin: place, size: size)
 }
+/// The visible part of the list that something lies in.
+func listAround(_ element: AXUIElement) -> CGRect? {
+    var at: AXUIElement? = element
+    for _ in 0..<40 {
+        guard let here = at, let up = value(here, "AXParent"), CFGetTypeID(up) == AXUIElementGetTypeID() else { return nil }
+        at = (up as! AXUIElement)
+        if let at, value(at, "AXRole") as? String == "AXScrollArea" { return frame(at) }
+    }
+    return nil
+}
 func says(_ label: String) -> String { find(label).flatMap { value($0, "AXValue") ?? value($0, "AXValueDescription") }.map { "\($0)" } ?? "nothing" }
 func windows() -> [String] { (value(root, "AXWindows") as? [AXUIElement] ?? []).map { value($0, "AXTitle") as? String ?? "" } }
 

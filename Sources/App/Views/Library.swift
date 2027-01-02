@@ -25,6 +25,10 @@ struct LibraryPage: View {
             }
         }
         .onAppear { app.picks.followFavorites(in: app.library) }
+        .task(id: app.index.all.isEmpty) {
+            // Once there is something to find, and the page was seen for a moment.
+            if !app.index.all.isEmpty, (try? await Task.sleep(for: .seconds(3))) != nil { app.hint(.find) }
+        }
     }
 }
 
@@ -70,7 +74,9 @@ private struct SideMenu: View {
                 if toReview > 0 { item(LibrarySection.needsReview.title, .section(.needsReview), toReview) }
             }.padding(DS.Space.m)
         }
-        .ownScrollBar().glassPanel()
+        .ownScrollBar()
+        .safeAreaInset(edge: .bottom, spacing: 0) { if let reading = app.reading { ReadingCapsule(done: reading.done, total: reading.total).padding(DS.Space.s).transition(.opacity) } }
+        .animation(DS.Motion.move, value: app.reading == nil).glassPanel()
     }
     private func playlist(_ list: Playlist) -> some View {
         func with(_ use: @escaping ([Track], QueueSource) -> Void) { Task { if let (songs, source) = await app.songs(in: .playlist(list.id)) { use(songs, source) } } }
@@ -93,7 +99,7 @@ private struct SideMenu: View {
     }
     private func item(_ title: String, _ place: Place, _ count: Int? = nil, isTarget: Bool = false) -> some View {
         // The Playlists page without a playlist shows no place of the library.
-        let isOpen = app.browser.path.first == place && !(app.page == .playlists && app.browser.openPlaylist == nil)
+        let isOpen = app.browser.path.first == place && !app.browser.place.isApple && !(app.page == .playlists && app.browser.openPlaylist == nil)
         return Button { app.open(place) } label: {
             HStack {
                 Text(title).font(DS.Font.row).lineLimit(1)
@@ -137,11 +143,16 @@ private struct Crumbs: View {
                 arrow("chevron.left", .goBack, browser.path.count > 1)
                 arrow("chevron.right", .goForward, !browser.ahead.isEmpty)
             }
-            ForEach(Array(browser.path.enumerated()), id: \.offset) { i, place in
+            // In Apple's catalog the way begins there, wherever somebody came from. Back still leads to that place.
+            let start = browser.place.isApple ? (browser.path.lastIndex { !$0.isApple } ?? -1) + 1 : 0
+            if browser.place.isApple { Text("Apple Music").font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(1) }
+            ForEach(Array(browser.path.enumerated().dropFirst(start)), id: \.offset) { i, place in
                 if i > 0 { Text("›").foregroundStyle(DS.Ink.tertiary).accessibilityHidden(true) }
                 let isLast = i == browser.path.count - 1
-                Button { browser.back(to: i) } label: { Text(name(place)).font(isLast ? DS.Font.row : DS.Font.body).foregroundStyle(isLast ? DS.Ink.primary : DS.Ink.secondary).lineLimit(1).frame(minHeight: DS.Size.touch) }
-                    .buttonStyle(PressStyle(kind: .link)).allowsHitTesting(!isLast).accessibilityAddTraits(isLast ? .isHeader : [])
+                // Where one is already leads nowhere, so it is a heading and no button.
+                if isLast { Text(name(place)).font(DS.Font.row).foregroundStyle(DS.Ink.primary).lineLimit(1).frame(minHeight: DS.Size.touch).accessibilityAddTraits(.isHeader) } else {
+                    Button { browser.back(to: i) } label: { Text(name(place)).font(DS.Font.body).foregroundStyle(DS.Ink.secondary).lineLimit(1).frame(minHeight: DS.Size.touch) }.buttonStyle(PressStyle(kind: .link))
+                }
             }
             Spacer()
             options
@@ -154,7 +165,7 @@ private struct Crumbs: View {
     }
     private func arrow(_ symbol: String, _ name: String, shortcut: String? = nil, _ isOn: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 16, weight: .bold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }
-            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).disabled(!isOn).tip(name, shortcut: shortcut).accessibilityLabel(name)
+            .buttonStyle(PressStyle(shape: AnyShape(Circle()))).disabled(!isOn).tip(isOn ? name : name == AppCommand.goBack.title ? "Nothing to go back to" : name == AppCommand.goForward.title ? "Nothing to go forward to" : name, shortcut: isOn ? shortcut : nil).accessibilityLabel(name)
     }
     @ViewBuilder private var options: some View {
         let browser = app.browser
@@ -180,6 +191,7 @@ private struct Crumbs: View {
             let title: String? = if case .album(let album, _, _, _) = app.browser.content, album.id == id { album.title } else { app.picks.titles[id] }
             return title.map { $0.isEmpty ? "No album" : $0 } ?? (app.browser.shown == place ? "Album" : "…")
         case .playlist(let id): return app.browser.playlists.first { $0.id == id }?.name ?? "Playlist"
+        case .apple(let place): return place.name
         }
     }
 }
@@ -197,12 +209,30 @@ private struct ContentView: View {
                 case .group(let title, let kind, let albums, let songs): if songs.isEmpty { Blank() } else { Group_(title: title, kind: kind, albums: albums, songs: songs) }
                 case .album(let album, let songs, let more, let moreTitle): AlbumPage(album: album, songs: songs, more: more, moreTitle: moreTitle)
                 case .playlist(let list, let entries): PlaylistPage(list: list, entries: entries)
+                case .apple(let place): ApplePageView(place: place)
                 }
             }
         }
         // Each place is a page of its own, which begins at its top or where it was left.
         .id(app.browser.shown)
     }
+}
+
+/// How far the music is read, at the foot of the side menu. Meanwhile everything else can be used.
+private struct ReadingCapsule: View {
+    let done: Int, total: Int
+    var body: some View {
+        VStack(spacing: DS.Space.xs) {
+            ViewThatFits(in: .horizontal) {
+                Text("Reading your music. \(numbers)")
+                Text(numbers)
+            }.font(DS.Font.caption).monospacedDigit().foregroundStyle(DS.Ink.primary).lineLimit(1)
+            WorkBar(part: Double(done) / Double(max(total, 1)))
+        }
+        .padding(.horizontal, DS.Space.n).frame(maxWidth: .infinity, minHeight: DS.Size.touch).background(DS.Ink.solid, in: Capsule(style: .circular)).overlay(Capsule(style: .circular).strokeBorder(DS.Ink.line))
+        .accessibilityElement(children: .ignore).accessibilityLabel("Reading your music, \(numbers)")
+    }
+    private var numbers: String { "\(done.formatted()) of \(total.formatted())" }
 }
 
 /// Why there is nothing on the page, and what can be done about it.
@@ -221,11 +251,11 @@ private struct Blank: View {
             EmptyPage(title: "Reading your music…", text: "Songs appear here as soon as SingBing finds them in your music folder.")
         } else if case .section(let section) = browser.place {
             if browser.content == .empty {
-                EmptyPage(title: "This list couldn't be read", text: "Your music files are as they were.", button: "Try Again") { browser.reload() }
+                EmptyPage(title: "This list couldn't be read", text: "Your music files are as they were.", button: "Try again") { browser.reload() }
             } else if app.index.all.isEmpty {
-                EmptyPage(title: "No music yet", text: "SingBing found no songs in your music folder.", button: "Look for New Music") { app.perform(.rescan) }
+                EmptyPage(title: "No music yet", text: "SingBing found no songs in your music folder.", button: "Look for new music") { app.perform(.rescan) }
             } else if browser.origin != .all, section != .appleMusic {
-                EmptyPage(title: browser.origin == .local ? "No local files here" : "No Apple Music downloads here", text: "The side menu shows only a part of your music now.", button: "Show All Music") { app.perform(.showAllMusic) }
+                EmptyPage(title: browser.origin == .local ? "No local files here" : "No Apple Music downloads here", text: "The side menu shows only a part of your music now.", button: "Show all music") { app.perform(.showAllMusic) }
             } else {
                 switch section {
                 case .favorites: EmptyPage(title: "No favorites yet", text: "Press \(app.key(of: .favorite)?.symbol ?? "the heart") while a song plays, or right-click any song to keep it here.")
@@ -236,7 +266,7 @@ private struct Blank: View {
                 }
             }
         } else {
-            EmptyPage(title: "No longer in your library", text: "Its songs may have been moved or deleted.", button: "Show Albums") { app.open(.section(.albums)) }
+            EmptyPage(title: "No longer in your library", text: "Its songs may have been moved or deleted.", button: "Show albums") { app.open(.section(.albums)) }
         }
     }
 }
@@ -466,7 +496,7 @@ private struct AlbumTile: View {
                     }
                     .shadow(color: .black.opacity(isUp ? 0.5 : 0), radius: 14, y: 12)
                     .scaleEffect(isUp && !isStill ? 1.03 : 1)
-                    .animation(.easeOut(duration: 0.18), value: isUp)
+                    .animation(DS.Motion.hover, value: isUp)
                     .padding(.bottom, 5)
                 Text(album.title).font(DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(1)
                 Text(album.artist).font(DS.Font.small).foregroundStyle(DS.Ink.secondary).lineLimit(1)
@@ -611,8 +641,8 @@ struct Actions: View {
                 if isHere { app.player.togglePlay() } else { app.play(songs, from: source) }
             }
             ActionButton(title: "Shuffle", short: isBare ? "" : nil, symbol: "shuffle", isOn: isShuffled, help: "Play in a random order") { app.shuffle(songs, from: source) }
-            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song") { app.playNext(songs) }
-            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else") { app.playLast(songs) }
+            ActionButton(title: "Add to Up Next", short: isBare ? "" : isShort ? "Up Next" : nil, symbol: isBare ? "text.line.first.and.arrowtriangle.forward" : isShort ? "plus" : nil, done: "Added", help: "Plays right after this song", tries: { app.playNext(songs) }) {}
+            ActionButton(title: "Add to Queue", short: isBare ? "" : isShort ? "Queue" : nil, symbol: isBare ? "text.append" : isShort ? "plus" : nil, done: "Added", help: "Plays after everything else", tries: { app.playLast(songs) }) {}
         } }
         // In a small window the words get shorter, then only symbols are left. In the smallest one the row moves sideways.
         return ViewThatFits(in: .horizontal) {
@@ -832,7 +862,7 @@ struct SongRow: View {
             PopItem("Play After This Album") { app.queue(meant(), "play after this album") { $0.playAfterAlbum($1, position: $2) } }
             if isNow { PopItem("Play from the Start") { play() } }
             PopItem.divider
-            if count > 1 { PopItem("Add \(count) Songs to Playlist…") { app.pickPlaylist(for: meant().map(\.id)) }; app.favoriteItem(Array(app.picks.ids)) } else { app.places(of: track) }
+            if count > 1 { PopItem("Add \(count) Songs to Playlist…") { app.pickPlaylist(for: meant().map(\.id)) }; PopItem("New Playlist from Selection…") { app.startPlaylist(with: meant().map(\.id)) }; app.favoriteItem(Array(app.picks.ids)) } else { app.places(of: track) }
             if let remove { PopItem.divider; PopItem("Remove from Playlist") { remove() } }
         }
     }

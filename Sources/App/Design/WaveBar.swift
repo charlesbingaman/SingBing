@@ -33,7 +33,9 @@ final class WaveView: NSView {
     private var now: WaveBar?
     private var drawn: (size: CGSize, wave: [Float], seconds: Double)?
     private var grip: (point: CGPoint, seconds: Double)?
-    private var swipe = 0.0
+    /// Two fingers on the trackpad: where they have brought the song, and how far they went. It follows them once they really move.
+    private var swipe: (seconds: Double, way: Double, isOn: Bool)?
+    private let feel = Feel()
     /// Where a click would go: a thin line and its time, only while the pointer is there.
     private let aim = CALayer(), aimTime = CATextLayer()
 
@@ -197,6 +199,7 @@ final class WaveView: NSView {
         }
     }
 
+    override func isAccessibilityEnabled() -> Bool { now?.clock.item != nil }
     override func accessibilityPerformIncrement() -> Bool { skipBySpeech(10) }
     override func accessibilityPerformDecrement() -> Bool { skipBySpeech(-10) }
     private func skipBySpeech(_ seconds: Double) -> Bool {
@@ -213,6 +216,7 @@ final class WaveView: NSView {
         guard let now, now.clock.item != nil else { return }
         let point = convert(event.locationInWindow, from: nil)
         grip = (point, seconds(point))
+        feel.begin(.song, at: min(max(seconds(point), 0), now.seconds))
         now.scrub(seconds(point))
     }
     override func mouseDragged(with event: NSEvent) {
@@ -225,14 +229,30 @@ final class WaveView: NSView {
         let target = old.seconds + step / max(length, 1) * now.seconds / (1 + away / 40)
         grip = (point, min(max(target, 0), now.seconds))
         now.scrub(target)
+        feel.move(to: min(max(target, 0), now.seconds), "progress")
     }
     override func mouseUp(with event: NSEvent) { if grip != nil { grip = nil; now?.endScrub() } }
     override func scrollWheel(with event: NSEvent) {
+        guard let now, now.clock.item != nil, now.seconds > 0, event.momentumPhase == [] else { return }
+        if event.phase == .began { swipe = (now.clock.seconds(), 0, false) }
+        if event.phase == .ended || event.phase == .cancelled {
+            if swipe?.isOn == true { now.endScrub() }
+            swipe = nil
+            return
+        }
+        guard var swipe, event.phase != [] else { return }
         let delta = isUpright ? event.scrollingDeltaY : event.scrollingDeltaX
-        if event.phase == .began { swipe = 0 }
-        guard event.momentumPhase == [], event.phase != [] else { return }
-        swipe += delta
-        // A swipe of two fingers moves ten seconds.
-        if abs(swipe) > 60 { now?.skip(swipe > 0 ? 10 : -10); swipe = 0 }
+        swipe.way += delta
+        if !swipe.isOn, abs(swipe.way) > 4 {
+            swipe.isOn = true
+            feel.begin(.song, at: swipe.seconds)
+        }
+        if swipe.isOn {
+            // 60 points are ten seconds.
+            swipe.seconds = min(max(swipe.seconds + delta / 6, 0), now.seconds)
+            now.scrub(swipe.seconds)
+            feel.move(to: swipe.seconds, "progress")
+        }
+        self.swipe = swipe
     }
 }

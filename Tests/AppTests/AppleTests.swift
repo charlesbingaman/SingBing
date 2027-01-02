@@ -1,0 +1,290 @@
+import AppKit
+import LivingColor
+import MusicLibrary
+import Playback
+import Shared
+@testable import SingBing
+import SwiftUI
+import Testing
+
+/// Apple's catalog with invented music. It never makes a sound and never uses the internet.
+@MainActor final class PretendApple: CatalogSearching, CatalogEngine {
+    var permission = CatalogPermission.allowed
+    var hasSubscription = true
+    /// What the next answers are instead: an error for each.
+    var faults: [CatalogTrouble] = []
+    var asked: [String] = []
+    var known: [TrackID: CatalogSong] = [:]
+    /// Answers wait while this is set.
+    var isSlow = false
+
+    static let artists = ["Velvet Meridian", "Cinder & Lace", "The Long Weekend", "Ida Quill", "Marble Radio", "North of Nine", "Paper Lanterns"]
+    static func picture(_ n: Int) -> CatalogPicture { CatalogPicture(small: URL(string: "https://pictures.test/\(n)/small")!, large: URL(string: "https://pictures.test/\(n)/large")!) }
+    static func song(_ n: Int, album: Int = 1) -> CatalogTrack {
+        let names = ["Glass Harbor", "Slow Arithmetic", "Copper Wire", "Every Window Lit", "The Tide Table", "Understudy", "Salt and Static", "Second Hand Sun", "A Map of Here", "Low Ceiling"]
+        var song = CatalogTrack(CatalogSong(id: "\(album)-\(n)", title: names[(n + album * 3) % names.count], artist: artists[album % artists.count], album: albumName(album), seconds: 180 + Double(n * 13 % 90)))
+        (song.albumArtist, song.year, song.number, song.disc, song.genre) = (artists[album % artists.count], 2012 + album % 12, n + 1, 1, "Alternative")
+        (song.isExplicit, song.canPlay, song.picture) = (n == 2, n != 4, picture(album))
+        return song
+    }
+    static func albumName(_ n: Int) -> String { ["Night Ferry", "Tall Grass", "Weather Permitting", "Blue Hour Radio", "Small Hours", "Open Water", "Kites at Dusk"][n % 7] + (n > 6 ? " \(n / 7 + 1)" : "") }
+    static func album(_ n: Int) -> CatalogAlbum {
+        var album = CatalogAlbum(id: "\(n)", title: albumName(n), artist: artists[n % artists.count])
+        (album.year, album.count, album.picture, album.isSingle) = (2012 + n % 12, 9, picture(n), false)
+        return album
+    }
+    static func artist(_ n: Int) -> CatalogArtist { var artist = CatalogArtist(id: "\(n)", name: artists[n % artists.count]); artist.picture = picture(n + 20); return artist }
+    static func list(_ n: Int) -> CatalogList {
+        var list = CatalogList(id: "\(n)", name: ["Harbor Lights", "Songs for Rain", "Morning Ferry", "Glass and Wire"][n % 4] + (n > 3 ? " \(n)" : ""))
+        (list.curator, list.picture, list.about) = ("SingBing Test Desk", picture(n + 40), "Invented songs for a quiet evening by the water, in an order that nobody has thought about for very long.")
+        return list
+    }
+
+    func askPermission() async -> CatalogPermission { permission = .allowed; return permission }
+    func canPlay() async throws -> Bool { hasSubscription }
+    private func answer() async throws {
+        while isSlow { try await Task.sleep(for: .milliseconds(10)) }
+        if !faults.isEmpty { throw faults.removeFirst() }
+    }
+    func finds(for words: String, _ kinds: Set<CatalogKind>, from offset: Int, limit: Int) async throws -> CatalogFinds {
+        asked.append(words + (offset > 0 ? " from \(offset)" : ""))
+        try await answer()
+        var finds = CatalogFinds()
+        guard !words.contains("zzz") else { return finds }
+        let range = offset..<min(offset + limit, 40)
+        guard !range.isEmpty else { return finds }
+        if kinds.contains(.songs) { finds.songs = range.map { Self.song($0 % 9, album: $0 / 9 + 1) } }
+        if kinds.contains(.albums) { finds.albums = range.map { Self.album($0 + 1) } }
+        if kinds.contains(.artists) { finds.artists = range.prefix(7).map(Self.artist) }
+        if kinds.contains(.lists) { finds.lists = range.map(Self.list) }
+        if offset == 0 { finds.best = .album(Self.album(1)) }
+        return finds
+    }
+    func page(of album: CatalogAlbum) async throws -> CatalogAlbumPage {
+        asked.append("album \(album.title)")
+        try await answer()
+        let n = Int(album.id.isEmpty ? String(album.song?.split(separator: "-").first ?? "1") : album.id) ?? 1
+        return CatalogAlbumPage(album: Self.album(n), artist: Self.artist(n), songs: (0..<9).map { Self.song($0, album: n) })
+    }
+    func page(of artist: CatalogArtist, whole: Bool) async throws -> CatalogArtistPage {
+        try await answer()
+        var page = CatalogArtistPage(artist: artist, top: (0..<9).map { Self.song($0, album: 2) }, albums: (1...(whole ? 7 : 5)).map(Self.album), singles: (8...10).map(Self.album))
+        page.hasMore = !whole
+        return page
+    }
+    func page(of list: CatalogList) async throws -> CatalogListPage {
+        try await answer()
+        return CatalogListPage(list: list, songs: (0..<20).map { Self.song($0 % 9, album: $0 / 9 + 1) })
+    }
+    func know(_ songs: [TrackID: CatalogSong]) { known.merge(songs) { $1 } }
+
+    // The player's half
+    var onChange: (@MainActor () -> Void)?
+    var heard: String?
+    var seconds = 0.0
+    var isPlaying = false
+    func find(_ track: Track) async throws -> CatalogSong? { known[track.id] }
+    func load(_ song: CatalogSong, at seconds: Double) async throws -> String { (heard, self.seconds) = (song.id, seconds); return song.id }
+    func follow(with song: CatalogSong?) async throws -> String? { song?.id }
+    func play() async throws { isPlaying = true; onChange?() }
+    func pause() { isPlaying = false; onChange?() }
+    func seek(to seconds: Double) { self.seconds = seconds }
+    func stop() { (isPlaying, heard) = (false, nil) }
+
+    /// Generated pictures, in place of Apple's covers.
+    static func paint(_ app: AppModel) {
+        for n in 0..<90 {
+            let side = 240, context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            let hue = Double(n * 47 % 100) / 100
+            context.setFillColor(NSColor(hue: hue, saturation: 0.6, brightness: 0.35, alpha: 1).cgColor); context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            for ring in 0..<5 {
+                context.setFillColor(NSColor(hue: (hue + Double(ring) * 0.09).truncatingRemainder(dividingBy: 1), saturation: 0.7, brightness: 0.45 + Double(ring) * 0.1, alpha: 1).cgColor)
+                let size = Double(side) * (0.95 - Double(ring) * 0.18); context.fillEllipse(in: CGRect(x: Double(n * 31 % 90), y: Double(n * 17 % 70), width: size, height: size))
+            }
+            let image = context.makeImage()!, picture = picture(n)
+            app.pictures.keep(image, for: picture.small); app.pictures.keep(image, for: picture.large)
+        }
+    }
+}
+
+extension OneApp {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(2))) struct AppleTests {
+    private func make() async throws -> (AppModel, PretendApple) {
+        let pretend = PretendApple(), app = try await AppTests.makeApp(pretend: pretend)
+        (app.apple.pause, app.apple.waits) = (.milliseconds(1), [.milliseconds(5), .milliseconds(5)])
+        PretendApple.paint(app)
+        return (app, pretend)
+    }
+    private func until(_ what: String, _ isTrue: () -> Bool) async throws { try await AppTests.until(what, seconds: 10, isTrue) }
+
+    @Test func whatIsAskedFor() {
+        #expect(AppleMusic.words(" harbor ") == "harbor" && AppleMusic.words("Artist Friends") == "Artist Friends")
+        for text in ["", "a", " b ", "> strip left", "artist:quill", "blue Genre:folk"] { #expect(AppleMusic.words(text) == nil, "\(text)") }
+    }
+
+    @Test func searching() async throws {
+        let (app, pretend) = try await make(), apple: AppleMusic = app.apple
+        await apple.look(for: "harbor")
+        #expect(apple.state == .ready && apple.findsFor == "harbor" && apple.finds.songs.count == 25)
+        #expect(apple.brief(besides: []).map(\.kind) == [.albums, .songs, .songs, .songs, .albums, .artists])
+        // A song that stands above isn't shown again.
+        let song = PretendApple.song(0)
+        var own = Track(path: "a.m4a", access: .open, title: song.song.title.uppercased())
+        (own.artist, own.album) = (song.song.artist, song.song.album)
+        #expect(!apple.brief(besides: [own]).contains(.song(song)))
+        // Known words aren't asked for twice, and the last words win.
+        await apple.look(for: "quill"); await apple.look(for: "harbor")
+        #expect(pretend.asked == ["harbor", "quill"] && apple.findsFor == "harbor")
+        pretend.isSlow = true
+        let old = Task { await apple.look(for: "har") }
+        try await until("the question") { pretend.asked.last == "har" }
+        #expect(apple.state == .asking && apple.findsFor == "harbor", "The old rows stay")
+        old.cancel(); pretend.isSlow = false
+        await apple.look(for: "harbor li"); await old.value
+        #expect(apple.findsFor == "harbor li")
+        await apple.look(for: "a")
+        #expect(apple.state == .idle && apple.finds.isEmpty)
+    }
+
+    @Test func whenItCannot() async throws {
+        let (app, pretend) = try await make(), apple: AppleMusic = app.apple
+        pretend.faults = [.noAnswer, .noAnswer]
+        await apple.look(for: "harbor")
+        #expect(apple.state == .ready && pretend.asked.count == 3, "Asked again by itself")
+        pretend.faults = [.noAnswer, .noAnswer, .noAnswer]
+        await apple.look(for: "quill")
+        #expect(apple.state == .failed(isLast: true))
+        pretend.faults = [.offline]
+        await apple.look(for: "tide")
+        #expect(apple.state == .offline && apple.finds.isEmpty)
+        let attempt = apple.attempt
+        apple.netChanged(isOut: true); await apple.look(for: "tides")
+        #expect(pretend.asked.last == "tide", "Without internet it isn't even asked")
+        apple.netChanged(isOut: false)
+        #expect(apple.attempt == attempt + 1)
+        pretend.permission = .notAsked
+        await apple.look(for: "tides")
+        #expect(apple.state == .notAsked)
+        await apple.allow()
+        #expect(apple.attempt == attempt + 2)
+        await apple.look(for: "tides")
+        #expect(apple.state == .ready)
+        // Everything else works as before.
+        #expect(try await app.library.search("a").tracks.isEmpty == false)
+    }
+
+    @Test func aSongPlaysAndItsAlbumFollows() async throws {
+        let (app, pretend) = try await make(), apple: AppleMusic = app.apple, song = PretendApple.song(2)
+        apple.play(song)
+        try await until("the album") { app.player.queue.rest.count == 5 }
+        let now = try #require(app.player.current)
+        #expect(now.title == song.song.title && now.isStream && now.album == "Tall Grass" && apple.isNow(song))
+        // The fifth can't be streamed.
+        #expect(app.player.queue.rest.compactMap { app.index[$0.track]?.number } == [4, 6, 7, 8, 9])
+        #expect(pretend.known[now.id]?.id == song.id)
+        try await until("the sound") { pretend.heard == song.id && pretend.isPlaying && apple.starting == nil }
+        // Songs of the album that come later get the cover that the first one has.
+        let first = PretendApple.song(0, album: 5), rest = (1..<4).map { PretendApple.song($0, album: 5) }, cover = CoverID("pretend")
+        try await app.library.setCovers([#require(await apple.takeIn([first]).first).id: cover])
+        let later = await apple.takeIn(rest).map(\.id)
+        try await until("the covers") { later.allSatisfy { app.index[$0]?.cover == cover } }
+        // It isn't in the library.
+        #expect(try await app.library.tracks().count == 76)
+        #expect(try await app.library.search("Tall Grass").tracks.isEmpty)
+    }
+
+    @Test func queueing() async throws {
+        let (app, _) = try await make(), apple: AppleMusic = app.apple
+        let own = try await app.library.tracks(sort: .title)
+        app.play(Array(own.prefix(3)), from: QueueSource(kind: .songs, name: "Songs")); app.player.pause()
+        apple.use(.song(PretendApple.song(1)), .next)
+        try await until("Up Next") { app.player.queue.upNext.count == 1 }
+        apple.use(.album(PretendApple.album(3)), .last)
+        try await until("the album") { app.player.queue.rest.count == 10 }
+        #expect(app.player.current?.id == own[0].id)
+        // A song that is here already plays from this Mac.
+        var mine = CatalogTrack(CatalogSong(id: "x", title: own[5].title, artist: own[5].artist, album: own[5].album, seconds: own[5].seconds))
+        mine.albumArtist = own[5].shownAlbumArtist
+        #expect(await apple.takeIn([mine]).map(\.id) == [own[5].id])
+        // Without a subscription only that one can be played.
+        let (other, pretend) = try await make()
+        pretend.hasSubscription = false
+        await other.apple.look(for: "harbor")
+        try await until("the answer") { !other.apple.hasSubscription }
+        #expect(!other.apple.canPlay(PretendApple.song(1)) && other.apple.canPlay(mine))
+        other.apple.use(.album(PretendApple.album(3)), .play)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(other.player.queue.current == nil)
+    }
+
+    /// The library fills the panel, and its foot says that there is more below.
+    @Test func theWayDown() async throws {
+        let (app, pretend) = try await make()
+        func shown(_ name: String, _ body: (DragTests.Hand) async throws -> Void) async throws {
+            let hand = DragTests.Hand(ZStack { Color.black; SearchPanel(text: "ma") }.environment(app).environment(\.scheme, app.now.scheme), CGSize(width: 900, height: 900))
+            defer { hand.close() }
+            app.windowSize = CGSize(width: 1728, height: 1080)
+            try await hand.settle(1)
+            try hand.picture("apple-foot-" + name)
+            try await body(hand)
+            try hand.picture("apple-foot-" + name + "-after")
+        }
+        pretend.isSlow = true; try await shown("asking") { _ in }; pretend.isSlow = false
+        func press(_ hand: DragTests.Hand, _ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags) throws -> Bool {
+            hand.window.performKeyEquivalent(with: try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: hand.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
+        }
+        try await shown("click") { hand in
+            // The pill is at the left of the foot, which is the panel's last 46 points.
+            try await hand.click(CGPoint(x: 190, y: 764)); try await hand.settle(0.8)
+            // Return opens what was chosen: the album that Apple puts first.
+            app.panel = .search
+            #expect(try press(hand, 36, "\r", .command))
+            try await until("its album") { app.player.queue.upNext.count == 8 }
+            #expect(app.player.queue.upNext.allSatisfy { app.index[$0.track]?.album == PretendApple.albumName(1) })
+        }
+        try await shown("key") { hand in
+            #expect(try press(hand, 125, "\u{F701}", [.command, .numericPad, .function]))
+            try await hand.settle(0.8)
+        }
+    }
+
+    @Test func places() async throws {
+        let (app, _) = try await make()
+        // An artist's page begins with the first albums, and then has all of them.
+        let artist = ApplePlace.artist(PretendApple.artist(2)), first = try await app.apple.page(artist)
+        guard case .artist(let some) = first, case .artist(let all)? = await app.apple.rest(of: first, at: artist) else { Issue.record("No artist"); return }
+        #expect(some.albums.count == 5 && all.albums.count == 7 && app.apple.ready(artist) == .artist(all))
+        #expect(await app.apple.rest(of: .artist(all), at: artist) == nil)
+        let place = Place.apple(.album(PretendApple.album(2)))
+        #expect(try JSONDecoder().decode(Place.self, from: JSONEncoder().encode(place)) == place)
+        app.open(.section(.albums)); app.open(.apple(.results("harbor"))); app.open(place)
+        #expect(app.browser.place == place)
+        app.goBack(); app.goBack()
+        #expect(app.browser.place == .section(.albums))
+        app.goForward()
+        #expect(app.browser.place == .apple(.results("harbor")))
+    }
+
+    @Test func pictures() async throws {
+        let (app, pretend) = try await make(), big = CGSize(width: 1728, height: 1080), small = CGSize(width: 1080, height: 700)
+        func draw(_ name: String, _ size: CGSize) async throws { app.windowSize = size; try await AppTests.draw(RootView().environment(app), "apple-" + name, size) }
+        func panel(_ text: String, _ name: String) async throws {
+            try await AppTests.draw(ZStack { Color.black; SearchPanel(text: text) }.environment(app).environment(\.scheme, app.now.scheme), "apple-panel-" + name, CGSize(width: 900, height: 900))
+        }
+        app.windowSize = big
+        try await panel("a", "short"); try await panel("ma", "both"); try await panel("harbor", "only"); try await panel("zzz", "nothing"); try await panel("mazzz", "no-apple")
+        pretend.isSlow = true; try await panel("weather", "asking"); pretend.isSlow = false
+        pretend.faults = Array(repeating: .noAnswer, count: 9); try await panel("water", "failed"); pretend.faults = []
+        pretend.faults = [.offline]; try await panel("ferry", "offline"); pretend.faults = []
+        pretend.permission = .notAsked; try await panel("night", "allow"); pretend.permission = .allowed
+        app.open(.section(.albums))
+        app.open(.apple(.results("harbor"))); try await draw("results", big); try await draw("results-small", small)
+        app.open(.apple(.album(PretendApple.album(1)))); try await draw("album", big); try await draw("album-small", small)
+        app.apple.play(PretendApple.song(1)); try await until("it") { app.player.current != nil && app.player.queue.rest.count > 3 }
+        try await draw("album-playing", big)
+        app.open(.apple(.artist(PretendApple.artist(2)))); try await draw("artist", big)
+        app.open(.apple(.list(PretendApple.list(1)))); try await draw("list", big)
+        pretend.isSlow = true; app.open(.apple(.album(PretendApple.album(5)))); try await draw("album-waiting", big); pretend.isSlow = false
+    }
+}
+}

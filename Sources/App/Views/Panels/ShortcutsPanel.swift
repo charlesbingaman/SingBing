@@ -9,7 +9,7 @@ struct ShortcutsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
-            PanelHead(title: "Keyboard Shortcuts")
+            PanelHead(title: "Keyboard shortcuts")
             ScrollView {
                 HStack(alignment: .top, spacing: DS.Space.xl) {
                     ForEach(Self.columns, id: \.self) { menus in
@@ -20,7 +20,7 @@ struct ShortcutsPanel: View {
             HStack {
                 Text("Space and single letters work while no text field is in use.").font(DS.Font.small).foregroundStyle(DS.Ink.tertiary)
                 Spacer()
-                ActionButton(title: "Change in Settings…") { app.closePanel(); app.perform(.settings) }
+                ActionButton(title: "Change in settings…") { app.closePanel(); app.perform(.settings) }
             }
         }
         .padding(DS.Space.l)

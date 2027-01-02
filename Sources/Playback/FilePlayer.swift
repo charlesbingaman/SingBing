@@ -14,6 +14,7 @@ public actor FilePlayer: SongPlayer {
 
     private var engine = AVAudioEngine()
     private var node = AVAudioPlayerNode()
+    private let equalizer: EqualizerCore?
     private var format: AVAudioFormat?
     private var device: String?
     private var gain: Float = 1
@@ -57,7 +58,8 @@ public actor FilePlayer: SongPlayer {
     /// The first piece is short so that it is heard at once.
     static let firstPiece = 0.25, piece = 4.0, ahead = 5.0
 
-    public init() {
+    public init(equalizer: EqualizerCore? = nil) {
+        self.equalizer = equalizer
         (events, report) = AsyncStream.makeStream()
     }
 
@@ -201,6 +203,7 @@ public actor FilePlayer: SongPlayer {
         do {
             node.volume = gain
             if !engine.isRunning { try engine.start() }
+            equalizer?.setLatency(latency)
             try node.playAudio()
             // The hardware needs a moment before it can say where it is. Until then a good guess, then the truth.
             setClock(seconds, running: true, time: CACurrentMediaTime() + lead + latency)
@@ -345,7 +348,13 @@ public actor FilePlayer: SongPlayer {
         guard rate > 0, let stereo = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2) else {
             throw SongStream.Fault(item: current?.item ?? 0, reason: "There is no sound output.")
         }
-        try fresh.connectNode(player, to: fresh.mainMixerNode, format: stereo)
+        if let effect = equalizer?.node(rate: rate) {
+            fresh.attach(effect)
+            try fresh.connectNode(player, to: effect, format: stereo)
+            try fresh.connectNode(effect, to: fresh.mainMixerNode, format: stereo)
+        } else {
+            try fresh.connectNode(player, to: fresh.mainMixerNode, format: stereo)
+        }
         player.volume = gain
         fresh.prepare()
         (engine, node, format) = (fresh, player, stereo)

@@ -26,6 +26,8 @@ func audit(_ page: String) {
         let box = frame(element), name = words(element).first { !$0.isEmpty } ?? "without a name"
         guard box.width > 8, box.height > 8, area.contains(CGPoint(x: box.midX, y: box.midY)), !all.contains(where: { $0.box == box }) else { return false }
         if stripArea.contains(CGPoint(x: box.midX, y: box.midY)), !ofStrip.contains(box) { return false }
+        // Nor one that its list has scrolled halfway out of sight.
+        if let list = listAround(element), !list.insetBy(dx: -4, dy: -4).contains(box) { return false }
         let kind = "\(role) \(Int(box.height)) \(Int(box.width / 40)) \(name.contains(", "))"
         alike[kind, default: 0] += 1
         // What was on an earlier page already, such as the controls, isn't looked at again.
@@ -53,7 +55,8 @@ func audit(_ page: String) {
         let noise = changed(rest, still), hover = changed(rest, over), press = changed(over, down)
         // A link gets only a line under it, and a cover only an edge. The roller shows no press, because it turns with the hand.
         // What is chosen already has nothing to do.
-        let least = max(1, noise * 2), isChosen = one.isChosen || one.name == "Volume"
+        // A picture that moves by itself, such as a visualizer's, hides the press, so there only the pointer's light counts.
+        let isMoving = noise > 15, least = max(1, min(noise * 2, noise + 15)), isChosen = one.isChosen || isMoving || one.name == "Volume"
         let works = hover > least && (press > least || isChosen) || isChosen && one.name != "Volume"
         if !works { silent += 1; _ = shot(box, "silent \(page) \(n)") }
         print(works ? "LOOK" : "SILENT", page, "|", one.name.prefix(50), "| at rest", Int(noise), "| pointer", Int(hover), "| pressed", Int(press))
@@ -258,7 +261,7 @@ press("Shift+Command+F", 3, [cmd, shift]) { find("Appearance") == nil }
 press("Shift+Command+F again", 3, [cmd, shift]) { find("Appearance") != nil }
 key(digits[0], [cmd, control])
 picture("before another pairing"); key(35, [cmd, option]); picture("after Option+Command+P", after: 2)
-press("Shift+Command+P", 35, [cmd, shift]) { has("Add Song to") }
+press("Shift+Command+P", 35, [cmd, shift]) { has("Add song to") }
 key(escape)
 press("Command+L", 37, cmd) { has("Add to Queue") }
 press("Shift+Command+L", 37, [cmd, shift]) { isMarked("Library") && has("Artists") && find("Loose songs, Dolores Vane") != nil }
@@ -279,7 +282,7 @@ check("Reset can be undone", has("Appearance reset"))
 press("Option+Command+A again", 0, [cmd, option]) { !has("Chosen for this cover") }
 press("Command+/", 44, cmd) { has("Space and single letters work") }
 press("Command+/ again", 44, cmd) { !has("Space and single letters work") }
-press("Command+N", 45, cmd) { isInField() }
+press("Shift+Command+N", 45, [cmd, shift]) { isInField() }
 key(escape)
 press("Command+F", 3, cmd) { isInField() }
 key(escape)

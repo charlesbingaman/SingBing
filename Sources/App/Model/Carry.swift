@@ -95,6 +95,7 @@ import SwiftUI
         defer { isIgnored = false }
         guard isUp, let item else { return }
         guard let id = target, let spot = spots[id], spot.accepts else { return flyBack() }
+        Clicks.shared.click(.stop, "songs")
         stop()
         let now = generation
         withAnimation(DS.Motion.land, completionCriteria: .logicallyComplete) { if let point = spot.landing() { place = point }; isUp = false } completion: {
@@ -114,7 +115,7 @@ import SwiftUI
         stop()
         leave()
         let now = generation
-        withAnimation(.easeOut(duration: 0.25), completionCriteria: .logicallyComplete) { place = start; isUp = false } completion: { if self.generation == now { self.end() } }
+        withAnimation(DS.Motion.carry, completionCriteria: .logicallyComplete) { place = start; isUp = false } completion: { if self.generation == now { self.end() } }
     }
     private func stop() {
         began = nil
@@ -143,7 +144,7 @@ import SwiftUI
     func letGo() {
         leave()
         (source, count) = (nil, 0)
-        if list != nil { withAnimation(.easeOut(duration: 0.18)) { list = nil } }
+        if list != nil { withAnimation(DS.Motion.carry) { list = nil } }
     }
 
     private func aim(_ point: CGPoint) {
@@ -151,7 +152,7 @@ import SwiftUI
         let id = spots.filter { $0.value.frame.contains(point) && $0.key != source }.min { $0.value.frame.width * $0.value.frame.height < $1.value.frame.width * $1.value.frame.height }?.key
         if id != target { leave(); target = id }
         let list = id.flatMap { spots[$0] }.flatMap { $0.isList && $0.accepts && $0.frame.width <= 600 ? $0.frame : nil }
-        if list != self.list { withAnimation(.easeOut(duration: 0.18)) { self.list = list } }
+        if list != self.list { withAnimation(DS.Motion.carry) { self.list = list } }
         if let id { spots[id]?.over(point) }
     }
     private func leave() {

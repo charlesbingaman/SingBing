@@ -177,6 +177,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         hand.home = home
         withAnimation(animation(DS.Motion.part)) { hand.lifted = ids; hand.grabbed = row.id; hand.gap = home }
         hand.isFollowing = true
+        hand.feel.begin(.gaps, at: Double(home) + 0.5)
         isByKeys = false
         if tracks != nil { Carry.shared.began = CGPoint(x: start.x + hand.origin.x, y: start.y + hand.origin.y) }
         withAnimation(animation(DS.Motion.lift)) { hand.isUp = true }
@@ -207,6 +208,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
     }
     private func open(_ gap: Int?) {
         guard gap != hand.gap else { return }
+        if let gap { hand.feel.move(to: Double(gap) + 0.5, "songs") }
         withAnimation(animation(DS.Motion.part)) { hand.gap = gap }
     }
 
@@ -224,6 +226,8 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         hand.isIgnored = false
         Carry.shared.stopResting()
         guard hand.isFollowing else { return }
+        // Outside of every list they only go back, and that is no drop.
+        if !hand.isCopy || hand.isAway { Clicks.shared.click(.stop, "songs") }
         if hand.isLeaving, let remove { return takeOut(remove) }
         if hand.isAway, let tracks {
             let songs = tracks(Set(hand.lifted))
@@ -269,7 +273,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         hand.isFollowing = false
         Carry.shared.began = nil
         let ids = Set(hand.lifted)
-        withAnimation(.easeOut(duration: 0.15), completionCriteria: .logicallyComplete) { hand.isGone = true } completion: {
+        withAnimation(DS.Motion.swap, completionCriteria: .logicallyComplete) { hand.isGone = true } completion: {
             remove(ids)
             Carry.shared.letGo()
             hand.letGo()
@@ -291,6 +295,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         if hand.coming == 0 {
             hand.watch(cancel: nil, tick: { scrollAlong() })
             let gap = isMovable ? layout.gap(near: hand.pointer.y + hand.scrolled) : rows.count
+            hand.feel.begin(.gaps, at: Double(gap) + 0.5)
             withAnimation(animation(DS.Motion.part)) { hand.coming = max(Carry.shared.count, 1); hand.gap = gap }
         } else { follow() }
     }
@@ -400,6 +405,7 @@ private extension RowLayout { func isFixed(_ id: ID) -> Bool { rows.prefix(fixed
     var isGone = false
     @ObservationIgnored var isTouch = false
     @ObservationIgnored var isFollowing = false
+    @ObservationIgnored let feel = Feel()
     /// The song is down, and the new order is on its way.
     @ObservationIgnored var isLanding = false
     /// This drag began beside a song, or was given up.
@@ -582,7 +588,7 @@ struct RowLook: ViewModifier {
     }
 }
 
-/// Three bars beside the playing song. They move while it plays, and stand low when it is paused.
+/// Three bars beside the playing song. They move while it plays, and lie flat when it is paused.
 struct NowBars: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
@@ -625,14 +631,28 @@ struct NowBars: View {
         }
         private func move(_ isPlaying: Bool, _ isStill: Bool) {
             for (at, bar) in bars.enumerated() {
-                bar.bounds.size.height = (isPlaying ? [10.0, 17, 12] : [6, 11, 8])[at]
+                // They lie down together and stand up one after another.
+                let old = bar.presentation()?.bounds.height ?? bar.bounds.height, new = isPlaying ? [10.0, 17, 12][at] : 3.5, wait = isPlaying ? Double(at) * 0.12 : 0
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                bar.bounds.size.height = new
+                CATransaction.commit()
                 bar.removeAnimation(forKey: "beat")
-                guard isPlaying, !isStill else { continue }
+                guard !isStill else { continue }
+                if window != nil, old != new {
+                    let move = CABasicAnimation(keyPath: "bounds.size.height")
+                    (move.fromValue, move.toValue, move.duration, move.fillMode) = (old, new, isPlaying ? 0.3 : 0.25, .backwards)
+                    move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    move.beginTime = bar.convertTime(CACurrentMediaTime(), from: nil) + wait
+                    bar.add(move, forKey: "stand")
+                }
+                guard isPlaying else { continue }
                 let beat = CAKeyframeAnimation(keyPath: "bounds.size.height")
                 beat.values = [[10.0, 5, 15, 8, 12, 10], [17.0, 9, 13, 6, 16, 17], [12.0, 16, 6, 11, 5, 12]][at]
                 beat.duration = [1.9, 1.6, 2.1][at]
                 beat.calculationMode = .cubic
                 beat.repeatCount = .infinity
+                beat.beginTime = bar.convertTime(CACurrentMediaTime(), from: nil) + wait + 0.3
                 beat.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 20, preferred: 15)
                 bar.add(beat, forKey: "beat")
             }

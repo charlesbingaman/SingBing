@@ -14,6 +14,9 @@ struct GlideSlider: View {
     let range: ClosedRange<Double>
     /// Where the value goes when the thumb is let go.
     let snap: ((Double) -> Double)?
+    /// Places that click, and whether its ends do.
+    let stops: [Double]
+    let hasEnds: Bool
     @Environment(\.scheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var isStill
@@ -21,9 +24,13 @@ struct GlideSlider: View {
     @State private var isHovered = false
     /// How far beside the thumb's middle it was taken, while it is held.
     @State private var grip: Double?
+    @State private var feel = Feel()
+    @State private var nudges = 0
+    /// How near to a stop is on it, in points.
+    private static let reach = 3.0
 
-    init(title: String, value: Binding<Double>, in range: ClosedRange<Double>, snap: ((Double) -> Double)? = nil) {
-        (self.title, _value, self.range, self.snap) = (title, value, range, snap)
+    init(title: String, value: Binding<Double>, in range: ClosedRange<Double>, stops: [Double] = [], hasEnds: Bool = true, snap: ((Double) -> Double)? = nil) {
+        (self.title, _value, self.range, self.stops, self.hasEnds, self.snap) = (title, value, range, stops, hasEnds, snap)
     }
 
     var body: some View {
@@ -33,7 +40,7 @@ struct GlideSlider: View {
             ZStack(alignment: .leading) {
                 Capsule(style: .circular).fill(DS.Ink.fill).frame(height: DS.Size.track)
                 Capsule(style: .circular).fill(scheme.accentColor).frame(width: x, height: DS.Size.track)
-                Circle().fill(.white).frame(width: knob, height: knob).shadow(color: .black.opacity(0.4), radius: 3, y: 2)
+                Circle().fill(.white).frame(width: knob, height: knob).shadow(color: .black.opacity(0.4), radius: 3, y: 2).nudged(by: nudges)
                     .overlay { if isFocused, Keyboard.shared.isUsed { Circle().stroke(.white, lineWidth: 2).padding(-3) } }
                     .offset(x: x - knob / 2)
             }
@@ -41,8 +48,9 @@ struct GlideSlider: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 // On the thumb it is taken where it is. Beside it, the thumb comes to the pointer.
                 let off = grip ?? (abs(drag.startLocation.x - x) <= DS.Size.knobHeld / 2 ? drag.startLocation.x - x : 0)
-                if grip == nil { grip = off }
+                if grip == nil { grip = off; feel.begin(notches(way), at: value) }
                 set((drag.location.x - off - Self.inset) / way)
+                if feel.move(to: value, title) { nudges += 1 }
             }.onEnded { _ in
                 grip = nil
                 if let snap { withAnimation(isStill ? nil : DS.Motion.release) { value = min(max(snap(value), range.lowerBound), range.upperBound) } }
@@ -52,7 +60,9 @@ struct GlideSlider: View {
         .focusable(isEnabled).focused($isFocused).focusEffectDisabled()
         .onKeyPress(keys: [.leftArrow, .downArrow, .rightArrow, .upArrow], phases: [.down, .repeat]) { press in
             Keyboard.shared.isUsed = true
+            let old = value
             set(part + (press.key == .leftArrow || press.key == .downArrow ? -0.05 : 0.05))
+            if feel.jump(notches(200), from: old, to: value, title) { nudges += 1 }
             return .handled
         }
         .onChange(of: isFocused) { _, isOn in SliderFocus.isOn = isOn }
@@ -64,6 +74,7 @@ struct GlideSlider: View {
         .accessibilityAdjustableAction { set(part + ($0 == .increment ? 0.05 : -0.05)) }
     }
     private var part: Double { (min(max(value, range.lowerBound), range.upperBound) - range.lowerBound) / (range.upperBound - range.lowerBound) }
+    private func notches(_ way: Double) -> Notches { .slider(range, stops: stops, reach: Self.reach / way * (range.upperBound - range.lowerBound), hasEnds: hasEnds) }
     private func set(_ part: Double) {
         let new = range.lowerBound + min(max(part, 0), 1) * (range.upperBound - range.lowerBound)
         if new != value { value = new }

@@ -27,6 +27,7 @@ struct RootView: View {
             .padding(app.isFullScreen ? gap : 0)
             .animation(isStill ? nil : DS.Motion.move, value: edge)
             .covered(isCovered)
+            if let goal = app.stripGoal, goal != app.edge { StripGoal(edge: goal).transition(.opacity) }
             overlays
             NoticeLayer(isOver: isOver)
             CarriedView()
@@ -93,13 +94,24 @@ struct RootView: View {
     private func page(_ edge: Edge) -> some View {
         ZStack {
             PageGround()
-            if !app.visualizerIsFull {
+            // After the last song the color breathes out.
+            Color.black.opacity(app.hasEnded ? 1 : 0).animation(isStill ? DS.Motion.still : app.hasEnded ? DS.Motion.breathOut : DS.Motion.fadeAway, value: app.hasEnded).allowsHitTesting(false)
+            if app.equalizerIsOpen { EqualizerGround(isMono: app.equalizer.isMono).transition(.opacity) }
+            if !app.showsOnlyVisualizer {
                 VStack(spacing: DS.Space.l) {
                     TopBar().padding(.leading, !app.isFullScreen && (edge == .bottom || edge == .right) && !(app.menuIsOpen && app.menuEdge == .left) ? 60 : 0)
+                        .fadesWhenStill()
                     Group {
-                        switch app.page {
-                        case .nowPlaying: NowPlayingPage()
-                        case .library, .playlists: if needsFolder { WelcomeView() } else { LibraryPage() }
+                        switch app.songView {
+                        case .equalizer:
+                            SongViewFrame(view: .equalizer) { EqualizerHead(desk: app.equalizer) } content: {
+                                EqualizerPage(desk: app.equalizer, isPlaying: app.player.isPlaying) { text, undo in app.say(text, action: .init(title: "Undo", run: undo)) }
+                            }.transition(.opacity)
+                        case nil:
+                            switch app.page {
+                            case .nowPlaying: NowPlayingPage()
+                            case .library, .playlists: if needsFolder { WelcomeView() } else { LibraryPage() }
+                            }
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -153,8 +165,8 @@ private struct PageGround: View {
         let input = app.living(reduceMotion: isStill), choices = app.settings.choices
         // The party layout has the visualizer in a card of its own.
         let isCard = app.page == .nowPlaying && choices.layout == .party
-        if app.visualizerIsFull || (choices.visualizer != nil && !isCard) {
-            Visualizer(input, style: choices.visualizer ?? .halftone, isBehindText: !app.visualizerIsFull) { [levels = app.levels] in levels.now() }
+        if app.showsOnlyVisualizer || (choices.visualizer != nil && !isCard) {
+            Visualizer(input, style: choices.visualizer ?? .halftone, isBehindText: !app.showsOnlyVisualizer) { [levels = app.levels] in levels.now() }
         } else { LivingBackground(input) }
     }
 }
@@ -266,10 +278,10 @@ private struct NoticeLayer: View {
     }
 }
 
-/// One notice at a time: what just happened with at most one thing to do about it, or how far the reading is.
+/// One notice at a time: what just happened, with at most one thing to do about it.
 struct NoticeView: View {
     var isSmall = false
-    /// For the small windows: neither how far the reading is, nor the notice that stays while the folder is away.
+    /// For the small windows: without the notice that stays while the folder is away.
     var isPassingOnly = false
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var isStill
@@ -281,11 +293,9 @@ struct NoticeView: View {
                 NoticeLook(text: notice.text, isProblem: notice.isProblem, isSmall: isSmall, action: notice.action.map { action in (action.title, { app.pressNotice() }) },
                            close: notice.isProblem ? { app.dismissNotice() } : nil)
                     .id(notice.id).transition(way)
-            } else if !isPassingOnly, let reading = app.reading {
-                NoticeLook(text: "Reading your music", isSmall: isSmall, progress: (reading.done, reading.total)).transition(way)
             }
         }
-        .animation(move, value: notice).animation(move, value: app.reading == nil)
+        .animation(move, value: notice)
     }
 }
 
@@ -295,7 +305,6 @@ struct NoticeLook: View {
     var isProblem = false, isSmall = false
     var action: (title: String, run: () -> Void)?
     var close: (() -> Void)?
-    var progress: (done: Int, total: Int)?
     @Environment(\.scheme) private var scheme
     var body: some View {
         ViewThatFits(in: .horizontal) { line.fixedSize(); line }.frame(maxWidth: 720).accessibilityElement(children: .contain)
@@ -304,10 +313,6 @@ struct NoticeLook: View {
         HStack(spacing: isSmall ? DS.Space.s : DS.Space.m) {
             if isProblem { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DS.Ink.warn).accessibilityLabel("Problem") }
             Text(text).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(DS.Ink.primary).lineLimit(isSmall ? 2 : 3).padding(.vertical, isSmall ? 4 : 10)
-            if let progress {
-                WorkBar(part: Double(progress.done) / Double(max(progress.total, 1))).frame(width: isSmall ? 60 : 160)
-                Text("\(progress.done.formatted()) of \(progress.total.formatted())").font(DS.Font.number).monospacedDigit().foregroundStyle(DS.Ink.secondary).fixedSize()
-            }
             if let action {
                 Button(action: action.run) { Text(action.title).font(isSmall ? DS.Font.small : DS.Font.strong).foregroundStyle(scheme.accentColor).fixedSize().padding(.horizontal, DS.Space.m).frame(height: height - 8) }
                     .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular)))).padding(.trailing, close == nil ? -DS.Space.m : 0)
@@ -325,6 +330,20 @@ struct NoticeLook: View {
     private var shape: SwiftUI.RoundedRectangle { SwiftUI.RoundedRectangle(cornerRadius: height / 2, style: .circular) }
 }
 
+/// Where the strip will lie when it is let go.
+private struct StripGoal: View {
+    let edge: Edge
+    @Environment(AppModel.self) private var app
+    @Environment(\.scheme) private var scheme
+    var body: some View {
+        let shape = PieceShape(inner: app.isFullScreen ? nil : edge.opposite), gap = app.settings.choices.gapWidth
+        shape.fill(DS.Ink.solid.opacity(0.85)).overlay(shape.fill(scheme.accentColor.opacity(0.14))).overlay(shape.strokeBorder(scheme.accentColor, lineWidth: 3))
+            .frame(width: edge.isUpright ? DS.Size.stripUpright : nil, height: edge.isUpright ? nil : DS.Size.strip)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .top ? .top : edge == .bottom ? .bottom : edge == .left ? .leading : .trailing)
+            .padding(app.isFullScreen ? gap : 0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 private struct TopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
@@ -338,14 +357,14 @@ private struct TopBar: View {
                 }
                 PillButton(symbol: "magnifyingglass") { app.perform(.commandSearch) }.accessibilityLabel("Search").tip("Search and commands", shortcut: app.key(of: .commandSearch)?.symbol)
                 Spacer(minLength: 0)
-                PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown) { app.perform(.toggleQueue) }.accessibilityLabel("Queue").tip(app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
+                PillButton(title: app.pageWidth < 760 ? nil : "Queue", symbol: "list.bullet", isOn: app.queueIsShown && app.songView == nil) { app.perform(.toggleQueue) }.disabled(app.songView != nil).accessibilityLabel("Queue").tip(app.songView != nil ? "The queue shows beside the library and Now Playing" : app.queueIsShown ? "Hide the queue" : "Show the queue", shortcut: app.key(of: .toggleQueue)?.symbol)
                 if app.page == .nowPlaying, app.roomWidth > 1250 {
                     SegmentBar(options: CardLayout.allCases.map { ($0, $0.title) }, selected: app.settings.choices.layout) { new in withAnimation(DS.Motion.move) { app.settings.choices.layout = new } }
-                        .accessibilityLabel("Layout")
+                        .accessibilityLabel("Layout").glassEffectTransition(.identity)
                 } else if let source = app.player.queue.source, let place = app.playingFrom, app.roomWidth > 1250 {
                     // Shortened here, because a limit on the pill itself leaves a place around it that doesn't answer.
                     let name = source.name.count > 30 ? source.name.prefix(28).trimmingCharacters(in: .whitespaces) + "…" : source.name
-                    PillButton(title: "Playing from \(name)") { app.open(place) }.fixedSize().tip("Go to \(source.name)")
+                    PillButton(title: "Playing from \(name)") { app.open(place) }.fixedSize().glassEffectTransition(.identity).tip("Go to \(source.name)")
                 }
                 PillButton(symbol: "paintbrush.pointed.fill", isOn: app.panel == .appearance) { app.perform(.toggleAppearance) }.accessibilityLabel("Appearance").tip("Appearance", shortcut: app.key(of: .toggleAppearance)?.symbol)
             }

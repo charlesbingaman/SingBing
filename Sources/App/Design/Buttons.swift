@@ -44,7 +44,11 @@ struct KeyedButton<Style: ButtonStyle>: View {
         Button(configuration).buttonStyle(style).environment(\.hasKeyboard, hasKeyboard).focused($hasKeyboard).focusEffectDisabled()
     }
 }
-extension EnvironmentValues { @Entry var hasKeyboard = false }
+extension EnvironmentValues {
+    @Entry var hasKeyboard = false
+    /// Off in the equalizer's black and white, where nothing shines.
+    @Entry var glows = true
+}
 
 /// Whether somebody goes through the controls with the keyboard. Only then the white ring is shown: a window that
 /// has just opened puts its first control in focus by itself, and nobody asked for a ring there.
@@ -173,16 +177,45 @@ struct OutlineKey: View {
                     .frame(width: isUpright ? 86 : isTight ? 96 : 128, height: isUpright && !isTight ? 110 : 80)
                     .overlay(RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: 3))
                     .background { if isEnabled || isCovered { RoundedRectangle(DS.Radius.key).strokeBorder(scheme.accentColor, lineWidth: 3).shadow(color: scheme.accentColor.opacity(0.55), radius: 16) } }
+                    .overlay { RunningPoint(starts: kind == .pause) }
             } else {
                 KeySymbol(kind: kind).fill(DS.Ink.primary).frame(width: 36, height: 36).frame(width: isTight && !isUpright ? 56 : 86, height: !isUpright ? 80 : isTight ? 48 : 66)
             }
         }
         .buttonStyle(PressStyle(kind: isMain ? .ring : .quiet, shape: AnyShape(RoundedRectangle(DS.Radius.key))))
         .accessibilityLabel(name)
-        .tip(name)
+        // A control that does nothing says why.
+        .tip(isEnabled || isCovered ? name : isMain ? "No music to play yet" : "Nothing is playing")
     }
     private var isMain: Bool { kind == .play || kind == .pause }
     private var name: String { switch kind { case .previous: "Previous"; case .play: "Play"; case .pause: "Pause"; case .next: "Next" } }
+}
+
+/// When the music starts out of silence, one bright point runs once around the ring.
+private struct RunningPoint: View {
+    let starts: Bool
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    @State private var runs = 0
+    private static var last = Date.distantPast
+    var body: some View {
+        Color.clear.keyframeAnimator(initialValue: 1.0, trigger: runs) { _, part in
+            Around(part: part).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).shadow(color: .white.opacity(0.8), radius: 5)
+                .opacity(part >= 1 ? 0 : min(1, 6 * min(part, 1 - part)))
+        } keyframes: { _ in
+            MoveKeyframe(0)
+            CubicKeyframe(1, duration: DS.Motion.treat)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .onChange(of: starts) {
+            guard starts, !isStill, Date.now.timeIntervalSince(Self.last) > DS.Motion.treatRest else { return }
+            Self.last = .now
+            runs += 1
+        }
+    }
+    private struct Around: Shape {
+        let part: Double
+        func path(in rect: CGRect) -> Path { RoundedRectangle(DS.Radius.key).path(in: rect.insetBy(dx: 1.5, dy: 1.5)).trimmedPath(from: max(0, part - 0.05), to: part) }
+    }
 }
 
 /// The rounded symbols of round three, on a 24 unit square.
@@ -215,14 +248,21 @@ struct ModeKey: View {
     let isOn: Bool
     /// "Albums", if it isn't the ordinary kind.
     var kind: String?
+    /// It doesn't work for what plays.
+    var isCrossed = false
+    var height = 60.0
     let action: () -> Void
     @Environment(\.scheme) private var scheme
+    @Environment(\.glows) private var glows
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isCovered) private var isCovered
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 23, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(isOn ? scheme.accentColor : DS.Ink.primary)
-                .shadow(color: isOn ? scheme.accentColor.opacity(0.55) : .clear, radius: 8)
-                .frame(width: DS.Size.mode, height: 60)
+                .overlay { if isCrossed { Capsule().fill(DS.Ink.primary).frame(width: 2.5, height: 32).rotationEffect(.degrees(45)).shadow(color: .black, radius: 1) } }
+                .shadow(color: isOn && glows ? scheme.accentColor.opacity(0.55) : .clear, radius: 8)
+                .frame(width: DS.Size.mode, height: height)
                 .overlay(alignment: .bottom) {
                     Group {
                         if let kind, isOn { Text(kind).font(DS.Font.tiny).textCase(.uppercase).fixedSize() } else { Circle().frame(width: 5, height: 5).opacity(isOn ? 1 : 0) }
@@ -232,8 +272,7 @@ struct ModeKey: View {
         }
         .buttonStyle(PressStyle(shape: AnyShape(Capsule(style: .circular))))
         .animation(DS.Motion.press, value: isOn)
-        .sensoryFeedback(.levelChange, trigger: value)
-        .tip("\(name): \(value)")
+        .tip(isEnabled || isCovered ? "\(name): \(value)" : "\(name): nothing is playing")
         .accessibilityLabel(name).accessibilityValue(value).accessibilityAddTraits(.isToggle)
     }
 }
@@ -250,7 +289,6 @@ struct LampSwitch: View {
             // Or the capitals would be read out letter by letter.
             .accessibilityLabel(name) }
             .buttonStyle(LampStyle(isOn: isOn, showsName: showsName))
-            .sensoryFeedback(.levelChange, trigger: isOn)
             .accessibilityLabel(name).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
     }
 }
@@ -264,6 +302,7 @@ private struct LampStyle: PrimitiveButtonStyle {
     private struct Lamp: View {
         let configuration: ButtonStyleConfiguration
         let isOn: Bool, showsName: Bool
+        @Environment(\.glows) private var glows
         @Environment(\.scheme) private var scheme
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isCovered) private var isCovered
@@ -274,7 +313,7 @@ private struct LampStyle: PrimitiveButtonStyle {
                     Capsule(style: .circular).fill(.black).overlay(Capsule(style: .circular).strokeBorder(.white.opacity(isHovered && isEnabled ? 0.35 : 0.2), lineWidth: 1))
                         .overlay(alignment: isOn ? .trailing : .leading) {
                             Circle().fill(isOn ? scheme.accentColor : DS.Ink.off).frame(width: 19, height: 19).scaleEffect(isDown ? 0.9 : 1).padding(3.5)
-                                .shadow(color: isOn ? scheme.accentColor.opacity(0.7) : .clear, radius: 6)
+                                .shadow(color: isOn && glows ? scheme.accentColor.opacity(0.7) : .clear, radius: 6)
                         }
                         .frame(width: 50, height: 26).focusRing(AnyShape(Capsule(style: .circular)))
                     if showsName { configuration.label }
@@ -322,6 +361,8 @@ struct ActionButton: View {
     /// "Added", shown in the button for a moment after a click, for what happens elsewhere on the screen.
     var done: String?
     var help: String?
+    /// For what can turn out to be impossible. If so, the button doesn't say that it is done.
+    var tries: (() -> Bool)?
     let action: () -> Void
     @Environment(\.scheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
@@ -331,7 +372,10 @@ struct ActionButton: View {
     /// Switched off it has no color. Below an open panel it keeps it.
     private var isAlive: Bool { isEnabled || isCovered }
     var body: some View {
-        Button { action(); if done != nil { isDone = true; clicks += 1 } } label: {
+        Button {
+            action()
+            if tries?() != false, done != nil { isDone = true; clicks += 1 }
+        } label: {
             ZStack {
                 words(short ?? title, symbol).opacity(isDone ? 0 : 1)
                 // Always there, so that the button keeps its width.
@@ -388,7 +432,6 @@ struct SegmentBar<Value: Hashable>: View {
         }
         .padding(3)
         .animation(isStill ? DS.Motion.still : DS.Motion.move, value: selected)
-        .sensoryFeedback(.levelChange, trigger: selected)
         if isGlass { keys.glassPill() } else { keys.background(Capsule(style: .circular).fill(DS.Ink.fillFaint)) }
     }
 }

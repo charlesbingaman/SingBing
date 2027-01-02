@@ -302,7 +302,7 @@ public actor Library {
     // MARK: Songs without a file
 
     /// Songs of Apple Music playlists that aren't in the music folder. They are in playlists, in search and among the
-    /// favorites, but in no album and no list of the library.
+    /// favorites, but in no album and no list of the library. One that was only played from Apple's catalog isn't even in search.
     public func streams() throws -> [Track] {
         try db.rows("SELECT \(Self.trackColumns) FROM \(Self.trackTables) WHERE f.stream = 1", [], Self.track)
     }
@@ -493,7 +493,8 @@ public actor Library {
         guard let query = Folding.query(text) else { return SearchResults() }
         var results = SearchResults()
         results.tracks = try db.rows("""
-            SELECT \(Self.trackColumns) FROM (SELECT rowid AS hit, bm25(search, 10, 6, 4, 2, 1) AS score FROM search WHERE search MATCH ? ORDER BY score LIMIT ?)
+            SELECT \(Self.trackColumns) FROM (SELECT rowid AS hit, bm25(search, 10, 6, 4, 2, 1) AS score FROM search WHERE search MATCH ?
+                AND rowid NOT IN (SELECT id FROM files WHERE stream = 1 AND id NOT IN (SELECT song FROM playlist_songs) AND id NOT IN (SELECT id FROM listening WHERE favorite = 1)) ORDER BY score LIMIT ?)
             JOIN tracks t ON t.id = hit JOIN files f ON f.id = t.id LEFT JOIN listening l ON l.id = t.id ORDER BY score, t.title_sort
             """, [.text(query), Value(limit)], Self.track)
         results.albums = try db.rows("""

@@ -7,11 +7,11 @@ public enum CommandMenu: String, CaseIterable, Codable, Sendable {
 /// Everything the app can be told to do without naming a song. Menus, keys, Command+K and help all read this one list.
 /// The raw values are stored with changed shortcuts, so they never change.
 public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
-    case settings
+    case settings, trackpadClicks
     case chooseFolder, rescan, newPlaylist, importPlaylists
     case showAllMusic, showLocalOnly, showAppleMusicOnly
     case commandSearch, undoQueue, redoQueue, clearUpNext
-    case showLibrary, showPlaylists, showNowPlaying, goBack, goForward, toggleQueue, toggleAppearance
+    case showLibrary, showPlaylists, showNowPlaying, goBack, goForward, toggleQueue, toggleAppearance, equalizer, equalizerMono
     case layoutReading, layoutStage, layoutParty
     case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, visualizerStrings, fullScreenVisualizer, fullScreen
     case presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
@@ -46,9 +46,10 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     var info: Info {
         switch self {
         case .settings: Info("Settings…", .app, .init(",", .command), "open go preferences options configure", "Opens the settings.")
+        case .trackpadClicks: Info("Turn Trackpad Clicks On", .app, nil, "haptic feedback tap feel vibration off", "Switches the small taps in the trackpad at stops and ends on or off.")
         case .chooseFolder: Info("Choose Music Folder…", .library, .init("o", .command), "open directory location library source", "Picks the folder SingBing plays from, which is only ever read.")
         case .rescan: Info("Look for New Music", .library, .init("r", .command), "rescan refresh reload update scan sync library", "Checks the music folder for new, changed and missing songs.")
-        case .newPlaylist: Info("New Playlist", .library, .init("n", .command), "create make add list", "Makes a playlist for songs you own and lets you name it.")
+        case .newPlaylist: Info("New Playlist", .library, .init("n", [.command, .shift]), "create make add list", "Makes a playlist for songs you own and lets you name it.")
         case .importPlaylists: Info("Import Playlists…", .library, .init("o", [.command, .shift]), "apple music itunes xml m3u file bring add open", "Brings in or updates playlists from a file that the Music app or another player has saved.")
         case .showAllMusic: Info("All Music", .library, nil, "filter show both everything local files apple", "Shows your own files and your Apple Music downloads together in the library.")
         case .showLocalOnly: Info("Local Files Only", .library, nil, "filter show own hide apple music downloads", "Shows only your own files in the library, without Apple Music downloads.")
@@ -67,6 +68,8 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .layoutReading: Info("Reading Layout", .view, .init("1", [.command, .option]), "cards lyrics text arrangement", "Shows the cover, the lyrics with the credits, and the queue in Now Playing.")
         case .layoutStage: Info("Stage Layout", .view, .init("2", [.command, .option]), "cards cover picture arrangement", "Fills Now Playing with the visualizer, with the title and one line of the lyrics.")
         case .layoutParty: Info("Party Layout", .view, .init("3", [.command, .option]), "cards queue friends arrangement", "Shows the cover, a large queue, the visualizer and a clock in Now Playing.")
+        case .equalizer: Info("EQ", .view, .init("e", .command), "equalizer equaliser mixer sound bass treble mids frequency band fader meter spectrum loudness tone", "Opens or closes the page that shapes the sound, with live meters.")
+        case .equalizerMono: Info("EQ in Black and White", .view, .init("c", [.command, .option]), "equalizer mono technical colorless monochrome style color", "Switches the EQ between its colors and black and white.")
         case .visualizerOff: Info("Visualizer Off", .view, .init("0", [.command, .control]), "none hide stop viz effects animation", "Turns the visualizer off, which saves battery.")
         case .visualizerHalftone: Info("Halftone Visualizer", .view, .init("1", [.command, .control]), "dots viz effects animation", "Draws the music as a field of dots that grow and shrink.")
         case .visualizerRibbons: Info("Ribbons Visualizer", .view, .init("2", [.command, .control]), "waves bands viz effects animation", "Draws the music as flowing ribbons.")
@@ -121,12 +124,12 @@ extension AppCommand {
     public var needsMainWindow: Bool {
         switch self {
         case .newPlaylist, .importPlaylists, .showAllMusic, .showLocalOnly, .showAppleMusicOnly, .commandSearch,
-             .showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .toggleQueue, .toggleAppearance,
+             .showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .toggleQueue, .toggleAppearance, .equalizer, .equalizerMono,
              .layoutReading, .layoutStage, .layoutParty,
              .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .fullScreenVisualizer, .fullScreen,
              .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing, .stripBottom, .stripTop, .stripLeft, .stripRight,
              .addToPlaylist, .goToAlbum, .goToArtist, .allShortcuts: true
-        case .settings, .chooseFolder, .rescan, .undoQueue, .redoQueue, .clearUpNext,
+        case .settings, .trackpadClicks, .chooseFolder, .rescan, .undoQueue, .redoQueue, .clearUpNext,
              .playPause, .next, .previous, .back10, .forward10, .playAlbumAgain, .volumeUp, .volumeDown, .mute,
              .shuffleOff, .shuffleSongs, .shuffleAlbums, .shuffleSpaced, .repeatOff, .repeatAll, .repeatOne,
              .stopAfterSong, .stopAfterAlbum, .sleep15, .sleep30, .sleep60, .sleepOff, .favorite, .miniPlayer, .help: false
@@ -151,6 +154,8 @@ public struct CommandContext: Hashable, Sendable {
     /// Not at the end of the roller already.
     public var canTurnUp = true
     public var canTurnDown = true
+    /// The Mac's own setting lets the trackpad click.
+    public var canClick = true
     public var hasSleepTimer = false
     /// The music folder is being looked through because somebody asked for it.
     public var isLooking = false
@@ -159,6 +164,8 @@ public struct CommandContext: Hashable, Sendable {
     public var upNextCount = 0
     public var canUndo = false
     public var canRedo = false
+    /// A song view lies over the page, so nothing of the page can be shown or hidden.
+    public var songViewIsOpen = false
     /// What undo and redo would do, such as "Move 3 Songs".
     public var undoName: String?
     public var redoName: String?
@@ -180,10 +187,12 @@ public struct CommandContext: Hashable, Sendable {
         case .rescan: hasFolder && !isLooking
         // The one that is chosen stays available, or nobody could see that it is.
         case .showLocalOnly, .showAppleMusicOnly: hasAppleMusic || isActive(command)
+        case .toggleQueue: !songViewIsOpen
         case .goBack: canGoBack
         case .goForward: canGoForward
         case .volumeUp: canTurnUp
         case .volumeDown: canTurnDown
+        case .trackpadClicks: canClick
         case .clearUpNext: upNextCount > 0
         case .undoQueue: canUndo
         case .redoQueue: canRedo
@@ -199,7 +208,9 @@ public struct CommandContext: Hashable, Sendable {
         case .redoQueue: redoName.map { "Redo " + $0 } ?? command.title
         case .toggleQueue where isActive(command): "Hide Queue"
         case .toggleAppearance where isActive(command): "Hide Appearance"
+        case .equalizer where isActive(command): "Close EQ"
         case .mute where isActive(command): "Unmute"
+        case .trackpadClicks where isActive(command): "Turn Trackpad Clicks Off"
         case .favorite where isActive(command): "Remove from Favorites"
         case .fullScreenVisualizer where isActive(command): "End Full-Screen Visualizer"
         case .fullScreen where isActive(command): "Exit Full Screen"

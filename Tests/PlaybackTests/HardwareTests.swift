@@ -43,9 +43,9 @@ struct HardwareTests {
         return (nanoseconds / 1e9, info.ri_interrupt_wkups + info.ri_pkg_idle_wkups)
     }
 
-    enum Kind: String, CaseIterable, Sendable { case files }
+    enum Kind: String, CaseIterable, Sendable { case files, equalized }
     func make(_ kind: Kind) async -> any SongPlayer {
-        let player: any SongPlayer = switch kind { case .files: FilePlayer() }
+        let player: any SongPlayer = switch kind { case .files: FilePlayer(); case .equalized: FilePlayer(equalizer: EqualizerCore(Equalizer(gains: [3, -2, 1, 4, -3, 2, 5, -2]))) }
         await player.setGain(0)
         return player
     }
@@ -168,6 +168,51 @@ struct HardwareTests {
             let still = cost()
             print("MEASURE \(kind) paused: \(String(format: "%.3f", (still.seconds - quiet.seconds) / 3 * 100)) % of a core, \(still.wakeups - quiet.wakeups) wake-ups in 3 s")
             await player.stop()
+        }
+    }
+
+    /// The volume comes after the equalizer: the meters show the music, however low it is turned.
+    @Test func theVolumeComesAfterTheEqualizer() async throws {
+        let tone = try CutTone(lengths: [44100 * 6])
+        defer { tone.remove() }
+        let core = EqualizerCore(), player = FilePlayer(equalizer: core)
+        await player.setGain(0)
+        core.watch(true)
+        await player.start(Sound(item: 1, url: tone.files[0]), at: 0, playing: true)
+        try await Task.sleep(for: .seconds(1))
+        print("MEASURE tape: \(core.heard(at: CACurrentMediaTime())) frames")
+        let level = await MainActor.run { () -> String in
+            let scope = EqualizerScope(core)
+            scope.watch(true)
+            var now = CACurrentMediaTime()
+            for _ in 0..<30 { Thread.sleep(forTimeInterval: 1.0 / 60); now = CACurrentMediaTime(); scope.update(.flat, at: now) }
+            return "left \(scope.left.level), bands \(scope.bands.map(\.level)), peak \(String(describing: scope.truePeak))"
+        }
+        print("MEASURE meters at volume zero: \(level)")
+        await player.stop()
+    }
+
+    /// What reaches the output at a volume of a half, without a device.
+    @Test func theVolumeIsObeyed() throws {
+        for gain in [Float(1), 0.5, 0] {
+            let engine = AVAudioEngine(), node = AVAudioPlayerNode(), format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+            let effect = try #require(EqualizerCore().node(rate: 48000))
+            engine.attach(node); engine.attach(effect)
+            try engine.connectNode(node, to: effect, format: format)
+            try engine.connectNode(effect, to: engine.mainMixerNode, format: format)
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+            node.volume = gain
+            let sound = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48000)!
+            sound.frameLength = 48000
+            for channel in 0..<2 { for at in 0..<48000 { sound.floatChannelData![channel][at] = 0.25 * sin(Float(at) * 0.06) } }
+            try engine.start()
+            node.scheduleBuffer(sound, completionHandler: nil)
+            try node.playAudio()
+            let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096)!
+            var most: Float = 0
+            for _ in 0..<8 { _ = try engine.renderOffline(4096, to: out); for at in 0..<Int(out.frameLength) { most = max(most, abs(out.floatChannelData![0][at])) } }
+            print("MEASURE volume \(gain): \(most) of 0.25")
+            #expect(abs(most - 0.25 * gain) < 0.01)
         }
     }
 }

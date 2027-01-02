@@ -17,4 +17,11 @@ if [ "${CI:-}" = true ]; then
   # It makes every surface solid, so that the choice of glass would do nothing.
   defaults write com.apple.universalaccess reduceTransparency -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceTransparency -bool false || true
 fi
-"$work/$1" "$2" "$3"
+"$work/$1" "$2" "$3" || failed=1
+if [ "$1" = drive ]; then
+  # The song views have their sheets here, where there is time left.
+  cp "$here/sheet.swift" "$work/main.swift"
+  swiftc -O -warnings-as-errors "$here/hands.swift" "$here/paper.swift" "$work/main.swift" -o "$work/views"
+  SINGBING_SHEET=views "$work/views" "$2" "$3" || failed=1
+fi
+exit ${failed:-0}

@@ -23,7 +23,8 @@ public struct LibraryList: Sendable {
     private let storage: Storage?
     /// Which catalog song belongs to which of ours, so that each is searched for once.
     private var matches: [String: CatalogSong]
-    private var songs: [String: Song] = [:]
+    /// Everything that Apple has named so far, also by the search.
+    var songs: [String: Song] = [:]
     private var isAllowed = false
     private var isLoaded = false
     /// The names of the song that is heard and the one after it. Apple's player gives its entries new names once it has
@@ -112,14 +113,20 @@ public struct LibraryList: Sendable {
         }
         let best = CatalogMatch.best(offers, for: track)
         if let best { songs[best.id] = found.first { $0.id.rawValue == best.id } }
-        if matches[key] != best {
-            matches[key] = best
-            if let storage {
-                let all = matches
-                Task.detached(priority: .utility) { try? storage.save(all, Self.file) }
-            }
-        }
+        if matches[key] != best { matches[key] = best; keepMatches() }
         return best
+    }
+
+    public func know(_ songs: [TrackID: CatalogSong]) {
+        let old = matches
+        for (track, song) in songs { matches[track.description] = song }
+        if matches != old { keepMatches() }
+    }
+
+    private func keepMatches() {
+        guard let storage else { return }
+        let all = matches
+        Task.detached(priority: .utility) { try? storage.save(all, Self.file) }
     }
 
     public func load(_ song: CatalogSong, at seconds: Double) async throws -> String {
@@ -164,7 +171,7 @@ public struct LibraryList: Sendable {
     public static var isAllowed: Bool { mayAsk && MusicAuthorization.currentStatus == .authorized }
 
     /// Without this text macOS would end the app instead of asking.
-    private static var mayAsk: Bool { Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") != nil }
+    static var mayAsk: Bool { Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") != nil }
 
     private func allow() async throws {
         guard !isAllowed else { return }

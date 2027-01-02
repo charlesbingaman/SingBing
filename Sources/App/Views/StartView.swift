@@ -29,13 +29,13 @@ struct WelcomeView: View {
         if case .away(let place) = app.folderStatus {
             Message(title: "Your music folder is away",
                     text: "It was at \(place.path(percentEncoded: false)). If it is on a disk, connect it and try again.") {
-                ActionButton(title: "Try Again", isMain: true) { app.tryFolderAgain() }.disabled(app.isLookingForMusic)
-                ActionButton(title: "Choose Another Folder…") { app.chooseFolder() }
+                ActionButton(title: "Try again", isMain: true) { app.tryFolderAgain() }.disabled(app.isLookingForMusic)
+                ActionButton(title: "Choose another folder…") { app.chooseFolder() }
             }
         } else {
             Message(title: "Where is your music?",
-                    text: "Choose your music folder, or drop it here. SingBing only reads it and never changes a file.") {
-                ActionButton(title: "Choose Folder…", isMain: true) { app.chooseFolder() }
+                    text: "SingBing only reads it. Nothing in it is changed.") {
+                ActionButton(title: "Choose a folder…", isMain: true) { app.chooseFolder() }
             }
         }
     }
@@ -48,12 +48,12 @@ private struct Message<Buttons: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
             Text(title).font(DS.Font.title).foregroundStyle(DS.Ink.primary).accessibilityAddTraits(.isHeader)
-            Text(text).font(DS.Font.body).foregroundStyle(DS.Ink.secondary).textSelection(.enabled)
             HStack(spacing: DS.Space.m) { buttons }
+            Text(text).font(DS.Font.body).foregroundStyle(DS.Ink.tertiary).textSelection(.enabled)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: 560, alignment: .leading)
-        .padding(DS.Space.xl)
+        .padding(DS.Space.xl).glassPanel()
     }
 }
 
@@ -70,7 +70,7 @@ struct FolderPanel: View {
             HStack {
                 Spacer()
                 ActionButton(title: "Cancel", isQuiet: true) { app.closePanel() }
-                ActionButton(title: "Use This Folder", isMain: true) { app.closePanel(); app.use(folder: url) }.keyboardShortcut(.defaultAction)
+                ActionButton(title: "Use this folder", isMain: true) { app.closePanel(); app.use(folder: url) }.keyboardShortcut(.defaultAction)
             }.padding(.top, DS.Space.s)
         }
         .padding(DS.Space.l).frame(width: PanelSize.name).overlayPanel()

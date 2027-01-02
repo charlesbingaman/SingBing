@@ -10,6 +10,12 @@ import Commands
             MainActor.assumeIsolated { app.map { Self.answer(event, $0) } ?? false } ? nil : event
         }, NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak app] event in
             MainActor.assumeIsolated { app.map { Self.click(event, $0) } ?? false } ? nil : event
+        }, NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak app] event in
+            MainActor.assumeIsolated {
+                guard let app, app.songView != nil, app.panel == nil || app.panel == .appearance, !PopMenu.shared.isOpen, let window = event.window, Self.isMain(window), BackSwipe.took(event, in: window) else { return }
+                app.leaveSongView()
+            }
+            return event
         }].compactMap { $0 }
     }
     isolated deinit { monitors.forEach(NSEvent.removeMonitor) }
@@ -31,6 +37,10 @@ import Commands
         if window.identifier?.rawValue.hasPrefix(Windows.mini.rawValue) == true { return press(event, app, isForMini) }
         guard isMain(window) else { return false }
         let isTyping = window.firstResponder is NSText
+        // A dot or a fader of the equalizer that the keyboard is on.
+        if app.panel == nil, let own = window.firstResponder as? TakesKeys, own.takes(event) { return false }
+        // A number or a name that is being typed there is given up first.
+        if event.keyCode == 53, isTyping, app.equalizerIsOpen, app.panel == nil { return false }
         // The search panel clears its text first.
         if event.keyCode == 53 { return app.panel == .search ? false : app.escape() }
         // A second key for search, unless somebody gave it to a command.
@@ -40,7 +50,7 @@ import Commands
         // The arrow keys belong to the slider the keyboard is on.
         if SliderFocus.isOn, (123...126).contains(event.keyCode) { return false }
         // The queue and the playlists answer the arrow keys, Return and Escape themselves while the keyboard is in them.
-        if !isTyping, app.panel == nil, !app.visualizerIsFull, !ListFocus.shared.isOn, pick(event, app) { return true }
+        if !isTyping, app.panel == nil, !app.visualizerIsFull, app.songView == nil, !ListFocus.shared.isOn, pick(event, app) { return true }
         guard !isTyping, app.panel == nil || app.panel == .appearance || app.panel == .shortcuts else { return false }
         return press(event, app) { _ in true }
     }
@@ -66,6 +76,9 @@ extension Keys {
         case 125 where flags.subtracting(.shift).isEmpty: return picks.step(1, extends: flags == .shift) || flags.isEmpty && tiles.step(.down)
         case 126 where flags.subtracting(.shift).isEmpty: return picks.step(-1, extends: flags == .shift) || flags.isEmpty && tiles.step(.up)
         case 36 where flags.isEmpty && ButtonFocus.count == 0: return picks.play() || tiles.openCursor()
+        case 36 where (flags == .command || flags == .option) && !picks.chosen.isEmpty:
+            if flags == .command { app.playNext(picks.chosen) } else { app.playLast(picks.chosen) }
+            return true
         case 123 where flags.isEmpty: return tiles.step(.left)
         case 124 where flags.isEmpty: return tiles.step(.right)
         case 0 where flags == .command: return picks.selectAll()
@@ -78,12 +91,17 @@ extension Keys {
 typealias KeyPress = Commands.KeyPress
 
 extension AppModel {
-    /// Closes what lies on top, one thing at a time.
+    /// Closes what lies on top, one thing at a time. What is dragged, a menu, and a name that is being typed come before this.
     func escape() -> Bool {
-        if panel != nil { closePanel(); return true }
+        if panel != nil, panel != .appearance { closePanel(); return true }
+        // What is out of sight is left as it is.
+        if songView == nil, !visualizerIsFull {
+            if !picks.ids.isEmpty { picks.clear(); return true }
+            if tiles.cursor != nil { tiles.clear(); return true }
+        }
+        if songView != nil { leaveSongView(); return true }
         if visualizerIsFull { closeVisualizer(); return true }
-        if !picks.ids.isEmpty { picks.clear(); return true }
-        if tiles.cursor != nil { tiles.clear(); return true }
+        if panel != nil { closePanel(); return true }
         return false
     }
 }
