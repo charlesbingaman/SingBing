@@ -71,7 +71,7 @@ import Testing
         let map = PlotMap(size: CGSize(width: 1400, height: 420))
         for hertz in [20.0, 440, 20000] { #expect(abs(map.frequency(map.x(hertz)) - hertz) < 0.01) }
         for gain in [-12.0, 0, 7.5] { #expect(abs(map.gain(map.y(gain)) - gain) < 1e-9) }
-        for gain in [-12.0, 0, 7.5] { #expect(abs(MixerMap.gain(MixerMap.thumb(gain)) - gain) < 1e-9) }
+        for gain in [-12.0, 0, 7.5] { #expect(abs(MixerMap.gain(MixerMap.thumb(gain, 104), 104) - gain) < 1e-9) }
         // Where two ranges meet, the sound belongs to both alike.
         let (band, next, share) = EqualizerPlotView.owners(1.5, [1, 2, 4])
         #expect(band == 0 && next == 1 && abs(share - 0.5) < 1e-6)

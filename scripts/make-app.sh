@@ -20,6 +20,9 @@ cp "$made/Measurer" "$helper/Contents/MacOS/"
 cp Config/Info.plist "$new/Contents/"
 cp Config/Measurer-Info.plist "$helper/Contents/Info.plist"
 [ ! -d Resources ] || rsync -a --exclude .DS_Store Resources/ "$new/Contents/Resources/"
+# What takes songs apart: 250 MB that stay out of git. Without it the app is complete, and says so in Karaoke and Inside the Song.
+parts=InsideTheSong/Model/SongParts.mpsgraphpackage
+if [ -d "$parts" ]; then cp -R "$parts" "$new/Contents/Resources/"; else echo "No $parts: built without what takes songs apart."; fi
 # What the modules bring along themselves.
 find "$made" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$new/Contents/Resources/" \;
 number=$((100 + $(git rev-list --count HEAD)))

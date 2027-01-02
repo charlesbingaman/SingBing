@@ -104,6 +104,7 @@ extension TypedCommand {
         switch self {
         case .app(let command): command.symbol
         case .volume: "speaker.wave.2"
+        case .voice: "music.microphone"
         case .sleep: "moon"
         case .skip: "forward"
         case .play: "play"
@@ -139,6 +140,8 @@ extension AppCommand {
         case .toggleQueue: "list.bullet"
         case .toggleAppearance, .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing: "paintbrush.pointed.fill"
         case .equalizer, .equalizerMono: "slider.vertical.3"
+        case .karaoke: "music.microphone"
+        case .insideTheSong: "circle.grid.cross"
         case .layoutReading, .layoutStage, .layoutParty: "rectangle.3.group"
         case .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings: "waveform"
         case .fullScreenVisualizer, .fullScreen: "arrow.up.left.and.arrow.down.right"

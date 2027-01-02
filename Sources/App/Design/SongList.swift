@@ -229,7 +229,7 @@ struct SongList<Row: Identifiable, Content: View>: View where Row.ID: Hashable &
         Carry.shared.stopResting()
         guard hand.isFollowing else { return }
         // Outside of every list they only go back, and that is no drop.
-        if !hand.isCopy || hand.isAway { Clicks.shared.click(.stop, "songs") }
+        if !hand.isCopy || hand.isAway { Carry.shared.dropped() }
         if hand.isLeaving, let remove { return takeOut(remove) }
         if hand.isAway, let tracks {
             let songs = tracks(Set(hand.lifted))
@@ -488,6 +488,8 @@ private struct Lifted<ID: Hashable & Sendable, Content: View>: View {
                 .padding(.vertical, DS.Size.rowGap / 2)
                 .modifier(Leaving(isLeaving: hand.isLeaving))
                 .liftedLook(isUp: hand.isUp, count: count, isStill: isStill || width > 600)
+                // A wide row would hang over the page, so it only gets brighter.
+                .nudged(by: carry.drops, grows: width <= 600)
                 .opacity(hand.isGone ? 0 : 1)
                 .offset(x: carry.page.isEmpty || least > most ? x : min(max(x, least), most), y: hand.origin.y + hand.place.y)
                 .allowsHitTesting(false).accessibilityHidden(true)

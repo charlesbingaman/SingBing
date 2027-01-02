@@ -29,6 +29,7 @@ struct RootView: View {
             .animation(isStill ? nil : DS.Motion.move, value: edge)
             .covered(isCovered)
             if let goal = app.stripGoal, goal != app.edge { StripGoal(edge: goal).transition(.opacity) }
+            StripLight()
             overlays
             NoticeLayer(isOver: isOver)
             CarriedView()
@@ -94,9 +95,11 @@ struct RootView: View {
 
     private func page(_ edge: Edge) -> some View {
         ZStack {
-            PageGround()
-            // After the last song the color breathes out.
-            Color.black.opacity(app.hasEnded ? 1 : 0).animation(isStill ? DS.Motion.still : app.hasEnded ? DS.Motion.breathOut : DS.Motion.fadeAway, value: app.hasEnded).allowsHitTesting(false)
+            if app.stageIsOpen { StageGround().transition(.opacity) } else {
+                PageGround().transition(.opacity)
+                // After the last song the color breathes out.
+                Color.black.opacity(app.hasEnded ? 1 : 0).animation(isStill ? DS.Motion.still : app.hasEnded ? DS.Motion.breathOut : DS.Motion.fadeAway, value: app.hasEnded).allowsHitTesting(false)
+            }
             if app.equalizerIsOpen { EqualizerGround(isMono: app.equalizer.isMono).transition(.opacity) }
             if !app.showsOnlyVisualizer {
                 VStack(spacing: DS.Space.l) {
@@ -108,6 +111,8 @@ struct RootView: View {
                             SongViewFrame(view: .equalizer) { EqualizerHead(desk: app.equalizer) } content: {
                                 EqualizerPage(desk: app.equalizer, isPlaying: app.player.isPlaying) { text, undo in app.say(text, action: .init(title: "Undo", run: undo)) }
                             }.transition(.opacity)
+                        case .karaoke: SongViewFrame(view: .karaoke) { KaraokePage() }.transition(.opacity)
+                        case .inside: SongViewFrame(view: .inside) { InsidePage() }.transition(.opacity)
                         case nil:
                             switch app.page {
                             case .nowPlaying: NowPlayingPage()
@@ -120,10 +125,11 @@ struct RootView: View {
                 .transition(.opacity)
             } else {
                 // Only here: a double click that is waited for on the whole page makes every button on it answer late.
-                Color.clear.contentShape(Rectangle()).onTapGesture(count: 2) { app.perform(.fullScreenVisualizer) }
+                InsideDoor(fades: true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .coordinateSpace(.named(StageRoom.page))
         .modifier(PageFrame())
         .clipShape(PieceShape(inner: app.isFullScreen ? nil : edge, beside: app.menuIsOpen ? app.menuEdge : nil))
         .overlay {
@@ -334,14 +340,27 @@ struct NoticeLook: View {
 /// Where the strip will lie when it is let go.
 private struct StripGoal: View {
     let edge: Edge
+    /// Only its outline.
+    var isLight = false
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     var body: some View {
         let shape = PieceShape(inner: app.isFullScreen ? nil : edge.opposite), gap = app.settings.choices.gapWidth
-        shape.fill(DS.Ink.solid.opacity(0.85)).overlay(shape.fill(scheme.accentColor.opacity(0.14))).overlay(shape.strokeBorder(scheme.accentColor, lineWidth: 3))
+        shape.fill(DS.Ink.solid.opacity(isLight ? 0 : 0.85)).overlay(shape.fill(scheme.accentColor.opacity(isLight ? 0 : 0.14))).overlay(shape.strokeBorder(scheme.accentColor, lineWidth: 3))
             .frame(width: edge.isUpright ? DS.Size.stripUpright : nil, height: edge.isUpright ? nil : DS.Size.strip)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .top ? .top : edge == .bottom ? .bottom : edge == .left ? .leading : .trailing)
             .padding(app.isFullScreen ? gap : 0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// The strip's outline lights up for a moment where it was put. As wide as the window, it can't grow as smaller pieces do.
+private struct StripLight: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        StripGoal(edge: app.edge, isLight: true).keyframeAnimator(initialValue: 0.0, trigger: app.stripDocks) { $0.opacity($1) } keyframes: { _ in
+            MoveKeyframe(1)
+            CubicKeyframe(0, duration: Nudge.seconds)
+        }
     }
 }
 

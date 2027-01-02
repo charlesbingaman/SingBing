@@ -36,8 +36,29 @@ import Shared
 
     /// For the audio player and the meters.
     @ObservationIgnored public let core: EqualizerCore
-    private var saved: Saved
-    public private(set) var reach = Reach.everything
+    private var saved: Saved { didSet { summarize() } }
+    public private(set) var reach = Reach.everything { didSet { summarize() } }
+
+    /// What the buttons show. While a dot is pulled, `equalizer` changes with every step of the hand and this doesn't,
+    /// so a view that needs no more than this isn't made anew each time.
+    public struct Summary: Equatable, Sendable {
+        /// The preset that the curve is, if it is one.
+        public var preset: String?
+        public var presets: [Preset] = []
+        public var own: Set<String> = []
+        public var side = Side.a
+        public var part = Equalizer.Part.stereo
+        public var isOn = true
+        /// It changes the sound.
+        public var isHeard = false
+    }
+    public private(set) var summary = Summary()
+    private func summarize() {
+        let now = equalizer
+        let isHeard = now.isOn && (now.level != 0 || !now.muted.isEmpty || !now.solo.isEmpty || Equalizer.Part.allCases.contains { now.bands(of: $0).contains { $0.isOn && ($0.gain != 0 || $0.kind.isCut) } })
+        let new = Summary(preset: preset?.name, presets: presets, own: Set(saved.presets.map(\.name)), side: side, part: now.part, isOn: now.isOn, isHeard: isHeard)
+        if new != summary { summary = new }
+    }
     private var album: String?
     private var output: String?
 
@@ -56,6 +77,7 @@ import Shared
         let saved = storage?.load(Saved.self, Self.file) ?? Saved()
         self.saved = saved
         core = EqualizerCore(saved.everything.current)
+        summarize()
     }
     isolated deinit { saver?.cancel() }
 
@@ -97,6 +119,12 @@ import Shared
     }
 
     public func beginDrag() { if held == nil { held = pair } }
+    /// Everything is as it was when the drag began.
+    public func cancelDrag() {
+        guard let old = held else { return }
+        held = nil
+        if old != pair { pair = old }
+    }
     public func endDrag() {
         guard let old = held else { return }
         held = nil
@@ -219,7 +247,7 @@ import Shared
 
     private func settle(from old: Pair) {
         let new: Reach = album.flatMap { saved.albums[$0] } != nil ? .album : output.flatMap { saved.outputs[$0] } != nil ? .output : .everything
-        if new != reach { reach = new }
+        if new != reach { reach = new } else { summarize() }
         guard pair != old else { return }
         (undos, redos) = ([], [])
         core.set(equalizer)

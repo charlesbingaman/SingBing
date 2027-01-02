@@ -3,6 +3,7 @@ import Foundation
 import Playback
 import QuartzCore
 import Shared
+import SwiftUI
 
 /// The equalizer's view model: what is chosen and held, the springs that the dots hang on, and one clock for
 /// everything that moves. The sound follows `control` at once; only the picture swings.
@@ -30,6 +31,11 @@ import Shared
     var isLocked = false { didSet { if isLocked != oldValue { letGo(); wake() } } }
     private(set) var numbers = Numbers()
     private(set) var held: Hold?
+    /// The sheet for a preset's name, while it is open.
+    enum Naming: Equatable { case new, rename(EqualizerControl.Preset) }
+    var naming: Naming?
+    /// Puts the fader in hand back where it was.
+    @ObservationIgnored var giveBack: (() -> Void)?
 
     // For the drawing, which asks every frame.
     @ObservationIgnored var hovered: Hold? { didSet { if hovered != oldValue { wake() } } }
@@ -187,6 +193,17 @@ import Shared
         wake()
     }
 
+    /// Escape closes the sheet or gives up the drag before it leaves the page.
+    func escape() -> Bool {
+        if naming != nil { withAnimation(DS.Motion.move) { naming = nil }; return true }
+        if let giveBack { self.giveBack = nil; giveBack(); return true }
+        guard held != nil else { return false }
+        (held, overPull) = (nil, 0)
+        control.cancelDrag()
+        wake()
+        return true
+    }
+
     /// Wheel, pinch and held keys: what follows closely counts as one step for undo.
     /// - Parameter fader: the fader that does it, if one does.
     func nudge(fader: Int? = nil, _ change: (inout Equalizer) -> Void) {
@@ -262,6 +279,7 @@ import Shared
         link?.invalidate()
         (link, owner) = (nil, nil)
         scope.watch(false)
+        (naming, giveBack) = (nil, nil)
         letGo()
     }
 

@@ -14,8 +14,10 @@ struct OutputMap {
         return CGRect(x: inner.minX, y: diamond.minY - 8 - Self.wordsHeight, width: inner.width, height: Self.wordsHeight)
     }
     var meters: CGRect { isRow ? CGRect(x: inner.minX, y: inner.minY, width: inner.width * 0.3, height: inner.height) : CGRect(x: inner.minX, y: inner.minY, width: inner.width, height: max(40, words.minY - inner.minY - 8)) }
+    /// There is no room for it in a low window. The loudness is needed more.
+    var hasField: Bool { isRow || size.height >= 300 }
     var diamond: CGRect {
-        let side = diamondSide, width = isRow ? inner.width * 0.3 : inner.width
+        let side = hasField ? diamondSide : 0, width = isRow ? inner.width * 0.3 : inner.width
         return CGRect(x: inner.maxX - width, y: inner.maxY - Self.phase - side, width: width, height: side)
     }
     var phase: CGRect { CGRect(x: diamond.minX, y: inner.maxY - 12, width: diamond.width, height: 12) }
@@ -116,17 +118,7 @@ private struct OutputPicture: NSViewRepresentable {
             }
         }
 
-        let field = map.diamond, center = CGPoint(x: field.midX, y: field.midY), reach = min(field.width, field.height) / 2 - 2
-        func point(_ x: Double, _ y: Double) -> SIMD2<Float> { SIMD2(Float(center.x + x), Float(center.y + y)) }
-        pen.line([point(-reach, 0), point(0, -reach), point(reach, 0), point(0, reach), point(-reach, 0)], 1, EqualizerPen.gray(0.14))
-        pen.line([point(0, -reach), point(0, reach)], 1, EqualizerPen.gray(0.14))
-        if !desk.isLocked {
-            for sample in scope.field where sample != .zero {
-                // Together goes up, apart goes sideways. Full scale in one channel touches the edge.
-                let (middle, side) = (Double(sample.x + sample.y) / 2, Double(sample.y - sample.x) / 2)
-                pen.box(center.x + side * reach - 0.7, center.y - middle * reach - 0.7, 1.4, 1.4, EqualizerPen.solid(look.out, 0.8))
-            }
-        }
+        if map.hasField { paintField(&pen, map.diamond, scope, look, isLocked: desk.isLocked) }
         let bar = map.phase, middle = bar.midY
         pen.box(bar.minX, middle - 2, bar.width, 4, radius: 2, EqualizerPen.white(0.14))
         pen.box(bar.midX - 0.5, middle - 5, 1, 10, EqualizerPen.white(0.4))
@@ -134,6 +126,21 @@ private struct OutputPicture: NSViewRepresentable {
             let x = bar.minX + (phase + 1) / 2 * (bar.width - 8), isApart = phase < 0
             pen.box(x, middle - 6, 8, 12, radius: 3, EqualizerPen.gray(0))
             pen.box(x, middle - 6, 8, 12, radius: 3, stroke: isApart && look.isMono ? 1.5 : 0, EqualizerPen.solid(isApart ? look.clip : look.out))
+        }
+    }
+
+    /// The stereo field: every pair of samples as a dot.
+    private static func paintField(_ pen: inout EqualizerPen, _ field: CGRect, _ scope: EqualizerScope, _ look: EqualizerLook, isLocked: Bool) {
+        let center = CGPoint(x: field.midX, y: field.midY), reach = min(field.width, field.height) / 2 - 2
+        func point(_ x: Double, _ y: Double) -> SIMD2<Float> { SIMD2(Float(center.x + x), Float(center.y + y)) }
+        pen.line([point(-reach, 0), point(0, -reach), point(reach, 0), point(0, reach), point(-reach, 0)], 1, EqualizerPen.gray(0.14))
+        pen.line([point(0, -reach), point(0, reach)], 1, EqualizerPen.gray(0.14))
+        if !isLocked {
+            for sample in scope.field where sample != .zero {
+                // Together goes up, apart goes sideways. Full scale in one channel touches the edge.
+                let (middle, side) = (Double(sample.x + sample.y) / 2, Double(sample.y - sample.x) / 2)
+                pen.box(center.x + side * reach - 0.7, center.y - middle * reach - 0.7, 1.4, 1.4, EqualizerPen.solid(look.out, 0.8))
+            }
         }
     }
 }

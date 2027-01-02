@@ -20,6 +20,8 @@ enum DS {
         /// Scroll bars: at rest, under the pointer, from the card's edge, the shortest, and how far the content fades.
         static let bar = 6.0, barWide = 10.0, barEdge = 4.0, barLeast = 36.0, fade = 24.0
         /// The slider: its track, and its thumb at rest, under the pointer and held.
+        /// The voice bar of karaoke is used from across a room: its height, its thumb, and the space around that.
+        static let voiceBar = 72.0, voiceKnob = 56.0, voiceEdge = 8.0
         static let track = 6.0, knob = 22.0, knobHovered = 24.0, knobHeld = 26.0
     }
     enum Font {
@@ -38,6 +40,10 @@ enum DS {
         static let level = SwiftUI.Font.system(size: 36, weight: .semibold, design: .monospaced)
         static let lyric = SwiftUI.Font.system(size: 29, weight: .medium)
         static let lyricNow = SwiftUI.Font.system(size: 43, weight: .bold)
+        /// Karaoke: what is sung grows with the page, and the small words beside it are read from across a room.
+        static func sung(_ size: Double) -> SwiftUI.Font { display(size) }
+        static let far = SwiftUI.Font.system(size: 17, weight: .medium, design: .monospaced)
+        static let untimed = SwiftUI.Font.system(size: 55, weight: .bold)
         static let search = SwiftUI.Font.system(size: 26, weight: .regular)
     }
     enum Ink {

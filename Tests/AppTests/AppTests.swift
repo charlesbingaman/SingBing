@@ -8,6 +8,7 @@ import Playback
 import Shared
 @testable import SingBing
 import SwiftUI
+import SongParts
 import Testing
 
 /// The whole app without its windows: the real model on the demo library, and the pages drawn to images.
@@ -26,7 +27,7 @@ extension OneApp {
         return app
     }
     /// Suites run side by side, so each needs an app of its own.
-    static func makeApp(pretend: (any CatalogSearching & CatalogEngine)? = nil) async throws -> AppModel {
+    static func makeApp(pretend: (any CatalogSearching & CatalogEngine)? = nil, splitting: (@Sendable () throws -> any PartsSplitting)? = nil) async throws -> AppModel {
         _ = NSApplication.shared
         let base = FileManager.default.temporaryDirectory.appending(path: "SingBing app test " + UUID().uuidString, directoryHint: .isDirectory)
         let music = base.appending(path: "Music", directoryHint: .isDirectory)
@@ -35,7 +36,7 @@ extension OneApp {
         let storage = try Storage(root: base.appending(path: "App", directoryHint: .isDirectory), neverInside: [music])
         let folder = MusicFolder(storage: storage, bookmarks: DemoBookmarks())
         try folder.choose(music)
-        let app = try AppModel(storage: storage, folder: folder, isDemo: true, measurer: { try await measureSong(at: $0) }, pretend: pretend)
+        let app = try AppModel(storage: storage, folder: folder, isDemo: true, measurer: { try await measureSong(at: $0) }, pretend: pretend, splitting: splitting)
         // No sound comes out of this Mac during tests.
         app.player.volume.isMuted = true
         try await until("the library") { app.index.all.count >= 76 }

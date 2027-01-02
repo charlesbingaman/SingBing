@@ -10,6 +10,7 @@ import Playback
 import QuartzCore
 import Shared
 import SongInfo
+import SongParts
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -48,10 +49,15 @@ import UniformTypeIdentifiers
         set { browser.page = newValue; if songView != nil { songView = nil } }
     }
     /// What stands in place of the page. The strip stays.
-    var songView: SongView?
+    var songView: SongView? { didSet { if songView != oldValue { stage.show(songView); lookAround() } } }
+    /// Karaoke and Inside the Song.
+    let stage: SongStage
+    let sung = SungText()
     let stillness = Stillness()
     /// The edge that the strip would go to if it were let go now, while it is dragged.
     var stripGoal: Edge?
+    /// How often it was put at another edge, which lights it up there.
+    var stripDocks = 0
     var panel: Panel?
     /// The open tab beside the cover in Now Playing, for the next start. Nil lets the song decide.
     var wordsTab: String?
@@ -102,7 +108,7 @@ import UniformTypeIdentifiers
     /// The Mac's volume, which the roller turns while an Apple Music song plays. Nil in demos and tests.
     private let macVolume: MacVolume?
 
-    init(storage: Storage, folder: MusicFolder, isDemo: Bool, measurer: SongMeasuring? = nil, pretend: (any CatalogSearching & CatalogEngine)? = nil) throws {
+    init(storage: Storage, folder: MusicFolder, isDemo: Bool, measurer: SongMeasuring? = nil, pretend: (any CatalogSearching & CatalogEngine)? = nil, splitting: (@Sendable () throws -> any PartsSplitting)? = nil) throws {
         macVolume = isDemo ? nil : MacVolume()
         (self.storage, self.folder, self.isDemo) = (storage, folder, isDemo)
         settings = Settings(storage: storage)
@@ -112,7 +118,14 @@ import UniformTypeIdentifiers
         let catalog = isDemo ? nil : AppleCatalog(storage: storage), engine: (any CatalogSearching & CatalogEngine)? = pretend ?? catalog
         let equalizer = EqualizerDesk(storage: storage)
         self.equalizer = equalizer
-        player = Player(source: folder, storage: storage, files: FilePlayer(equalizer: equalizer.control.core), protected: engine.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
+        let shop = PartsShop { [folder] in try folder.address(of: $0) } make: {
+            if let splitting { return try splitting() }
+            // The model lies inside the app. A copy that was built without it says so.
+            guard let package = Bundle.main.url(forResource: "SongParts", withExtension: "mpsgraphpackage") else { throw PartsTrouble.noModel }
+            return try Splitter(package: package)
+        }
+        stage = SongStage(shop: shop, storage: storage)
+        player = Player(source: folder, storage: storage, files: FilePlayer(parts: shop.core, equalizer: equalizer.control.core), protected: engine.map { CatalogPlayer(engine: $0) { $0.track } }, restoresNow: false) { id in MainActor.assumeIsolated { index[id] } }
         devices = OutputDevices()
         analyzer = SongAnalyzer(storage: storage, source: folder, measurer: measurer ?? { [client = MeasurerClient()] in try await client.measure($0) })
         lookups = Lookups(web: NetworkGate(), storage: storage, services: isDemo ? [] : settings.choices.services)
@@ -142,6 +155,9 @@ import UniformTypeIdentifiers
             self?.noteLook(old, new)
         }
         equalizer.songPlace = { [weak player] in player?.position ?? 0 }
+        stage.clock = { [weak player] in player?.clock ?? SongClock() }
+        shop.place = { [weak player] in player?.position ?? 0 }
+        stage.open = { [weak self] new in withAnimation(DS.Motion.move) { self?.songView = new } }
         devices.onRemoval = { [weak player, weak devices] gone in player?.devicesRemoved(gone, standard: devices?.standard) }
         system = SystemControls(player) { [covers] in await covers.artwork($0) }
         start()
@@ -161,7 +177,12 @@ import UniformTypeIdentifiers
         tasks.append(Task { [weak self, player, devices] in
             for await output in Self.changes({ player.output ?? devices.standard }) {
                 self?.equalizer.control.nowPlaying(album: player.current?.albumID.value, output: output)
+                self?.stage.shop.core.headphones = devices.isOnEars(output)
             }
+        })
+        tasks.append(Task { [weak self] in for await _ in Self.changes({ [weak self] in self?.around }) { self?.lookAround() } })
+        tasks.append(Task { [weak self, now, stage] in
+            for await scheme in Observations({ now?.scheme ?? .resting }) { stage.colors = PartColors(scheme); _ = self }
         })
         tasks.append(Task { [weak self, settings] in
             for await _ in Self.changes({ [settings.choices.pairing?.rawValue ?? "", settings.choices.albumPairings.description] }) { await self?.now.compose() }
@@ -278,6 +299,23 @@ import UniformTypeIdentifiers
         }
         (nextRefresh, lastRefresh) = (task, task)
         await task.value
+    }
+
+    /// What karaoke and Inside the Song have to know about the music.
+    private struct Around: Equatable { var now: Track?, next: Track?, view: SongView?, isPlaying: Bool, lyrics: Lyrics?, isReady: Bool }
+    private var around: Around {
+        let queue = player.queue
+        return Around(now: player.current, next: (queue.upNext + queue.rest).lazy.compactMap { [index] in index[$0.track] }.first, view: songView, isPlaying: player.isPlaying,
+                      lyrics: now?.track?.id == player.current?.id ? now?.lyrics : nil, isReady: stage.shop.state == .ready)
+    }
+    private func lookAround() {
+        let around = around
+        stage.isPlaying = around.isPlaying
+        stage.length = around.now?.seconds ?? 0
+        stage.shop.look(around.now, next: around.next, isWanted: stageIsOpen)
+        guard songView == .karaoke else { return sung.stop() }
+        sung.show(around.now?.id, around.lyrics, length: around.now?.seconds ?? 0)
+        if stage.shop.state == .ready, let song = stage.shop.song, let id = around.now?.id { sung.listen(to: song, of: id) }
     }
 
     private func songChanged(_ track: Track?) {

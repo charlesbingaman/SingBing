@@ -11,11 +11,11 @@ struct PresetBar: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
-        let chosen = control.preset?.name
+        let now = control.summary, chosen = now.preset
         HStack(spacing: 0) {
-            ForEach(control.presets) { preset in
+            ForEach(now.presets) { preset in
                 let segment = segment(preset.name, isOn: preset.name == chosen) { control.use(preset) }
-                if control.isOwn(preset) {
+                if now.own.contains(preset.name) {
                     segment.popMenu(light: 15) {
                         PopItem("Rename…") { rename(preset) }
                         PopItem("Delete", isDestructive: true) { delete(preset) }

@@ -14,6 +14,7 @@ public actor FilePlayer: SongPlayer {
 
     private var engine = AVAudioEngine()
     private var node = AVAudioPlayerNode()
+    private let parts: PartsCore?
     private let equalizer: EqualizerCore?
     private var format: AVAudioFormat?
     private var device: String?
@@ -58,8 +59,8 @@ public actor FilePlayer: SongPlayer {
     /// The first piece is short so that it is heard at once.
     static let firstPiece = 0.25, piece = 4.0, ahead = 5.0
 
-    public init(equalizer: EqualizerCore? = nil) {
-        self.equalizer = equalizer
+    public init(parts: PartsCore? = nil, equalizer: EqualizerCore? = nil) {
+        (self.parts, self.equalizer) = (parts, equalizer)
         (events, report) = AsyncStream.makeStream()
     }
 
@@ -238,11 +239,13 @@ public actor FilePlayer: SongPlayer {
 
     private func schedule(_ pieces: [SongStream.Piece]) {
         for piece in pieces {
-            let length = Int64(piece.buffer.frameLength)
-            scheduled.append(Scheduled(item: piece.item, number: piece.number, seconds: piece.seconds, start: end, length: length, buffer: piece.buffer))
+            // With its place in the song beside the sound, for `PartsCore`.
+            guard let buffer = parts == nil ? piece.buffer : parts?.mark(piece.buffer, url: piece.url, seconds: piece.exact, gain: piece.gain, fade: piece.fade) else { continue }
+            let length = Int64(buffer.frameLength)
+            scheduled.append(Scheduled(item: piece.item, number: piece.number, seconds: piece.seconds, start: end, length: length, buffer: buffer))
             end += length
             let mine = run
-            node.scheduleBuffer(piece.buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                 guard let self else { return }
                 Task { await self.heard(mine) }
             }
@@ -348,13 +351,20 @@ public actor FilePlayer: SongPlayer {
         guard rate > 0, let stereo = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2) else {
             throw SongStream.Fault(item: current?.item ?? 0, reason: "There is no sound output.")
         }
+        // The parts of the song first, then the equalizer. The volume comes after both.
+        var last: AVAudioNode = player
+        if let parts {
+            guard let marked = PartsCore.marked(rate), let mix = parts.node(rate: rate) else { throw SongStream.Fault(item: current?.item ?? 0, reason: "The sound can't be set up.") }
+            fresh.attach(mix)
+            try fresh.connectNode(player, to: mix, format: marked)
+            last = mix
+        }
         if let effect = equalizer?.node(rate: rate) {
             fresh.attach(effect)
-            try fresh.connectNode(player, to: effect, format: stereo)
-            try fresh.connectNode(effect, to: fresh.mainMixerNode, format: stereo)
-        } else {
-            try fresh.connectNode(player, to: fresh.mainMixerNode, format: stereo)
+            try fresh.connectNode(last, to: effect, format: stereo)
+            last = effect
         }
+        try fresh.connectNode(last, to: fresh.mainMixerNode, format: stereo)
         player.volume = gain
         fresh.prepare()
         (engine, node, format) = (fresh, player, stereo)

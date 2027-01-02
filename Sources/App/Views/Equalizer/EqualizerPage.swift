@@ -7,8 +7,8 @@ struct EqualizerHead: View {
     let desk: EqualizerDesk
     var body: some View {
         StyleToggle(isMono: desk.isMono) { desk.isMono.toggle() }
-        LampSwitch(name: "EQ on", isOn: desk.control.equalizer.isOn) { desk.change { $0.isOn.toggle() } }.disabled(desk.isLocked)
-            .tip(desk.isLocked ? "Not for Apple Music songs" : desk.control.equalizer.isOn ? "Hear it without the EQ" : "Switch the EQ on").equalizerStyle(desk)
+        LampSwitch(name: "EQ on", isOn: desk.control.summary.isOn) { desk.change { $0.isOn.toggle() } }.disabled(desk.isLocked)
+            .tip(desk.isLocked ? "Not for Apple Music songs" : desk.control.summary.isOn ? "Hear it without the EQ" : "Switch the EQ on").equalizerStyle(desk)
     }
 }
 private struct EqualizerStyle: ViewModifier {
@@ -28,7 +28,6 @@ struct EqualizerPage: View {
     /// What happened, for the app's one notice, and the way back.
     var notify: (String, @escaping @MainActor () -> Void) -> Void = { _, _ in }
     @Environment(\.accessibilityReduceMotion) private var isStill
-    @State private var sheet: NameSheet.Kind?
     @State private var reachFrame = CGRect.zero
     @State private var reachMenu = UUID()
 
@@ -38,8 +37,8 @@ struct EqualizerPage: View {
             // Tools, band row and three gaps.
             let rows = DS.Size.field + BandRow.height(isNarrow) + 3 * EQSize.gap + (isNarrow ? EQSize.outputRow + EQSize.gap : 0)
             // Too narrow for the compact channels, which are wider: then the page scrolls.
-            let isLow = !isNarrow && space.size.height < max(EQSize.tall, rows + MixerMap.height(false) + EQSize.plotLeast)
-            let plot = max(EQSize.plotLeast, space.size.height - rows - MixerMap.height(isLow))
+            let room = isNarrow ? .full : MixerMap.Room.best(for: space.size.height - rows)
+            let plot = max(room.plot, space.size.height - rows - MixerMap.height(room))
             ScrollView(space.size.width < EQSize.least ? [.vertical, .horizontal] : .vertical) {
                 VStack(spacing: EQSize.gap) {
                     tools
@@ -53,17 +52,17 @@ struct EqualizerPage: View {
                     if isNarrow { EqualizerOutput(desk: desk, isRow: true).frame(height: EQSize.outputRow) }
                     Group {
                         BandRow(desk: desk, isNarrow: isNarrow)
-                        EqualizerMixer(desk: desk, isLow: isLow)
+                        EqualizerMixer(desk: desk, room: room)
                     }.disabled(desk.isLocked)
                 }.frame(width: width)
             }
             .pageScrollBar().scrollBounceBehavior(.basedOnSize)
         }
-        .overlay { if let sheet { NameSheet(control: desk.control, kind: sheet) { withAnimation(DS.Motion.move) { self.sheet = nil } } } }
+        .overlay { if let naming = desk.naming { NameSheet(control: desk.control, kind: naming) { withAnimation(DS.Motion.move) { desk.naming = nil } } } }
         .equalizerStyle(desk)
         .onChange(of: isStill, initial: true) { desk.isStill = isStill }
         // Whoever changes the sound or starts it, the picture follows.
-        .onChange(of: desk.control.equalizer) { desk.wake() }
+        .background(Follower(desk: desk))
         .onChange(of: isPlaying, initial: true) { desk.isPlaying = isPlaying }
         .accessibilityElement(children: .contain)
     }
@@ -82,7 +81,7 @@ struct EqualizerPage: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
                     Text("Preset").labelStyle().fixedSize()
-                    PresetBar(control: control, save: { withAnimation(DS.Motion.move) { sheet = .new } }, rename: { preset in withAnimation(DS.Motion.move) { sheet = .rename(preset) } },
+                    PresetBar(control: control, save: { withAnimation(DS.Motion.move) { desk.naming = .new } }, rename: { preset in withAnimation(DS.Motion.move) { desk.naming = .rename(preset) } },
                               delete: { preset in control.delete(preset); notify("Deleted “\(preset.name)”") { desk.undo() } })
                 }
             }.scrollIndicators(.never).scrollBounceBehavior(.basedOnSize, axes: .horizontal).modifier(FadingEnds())
@@ -92,10 +91,10 @@ struct EqualizerPage: View {
                 symbol("arrow.uturn.forward", "Redo", why("Redo (⇧⌘Z)", unless: control.canRedo ? nil : "Nothing to redo")) { desk.redo() }.disabled(!control.canRedo)
                 symbol("arrow.counterclockwise", "Reset", why("Reset every band, mute, solo and the output")) { control.reset(); notify("EQ reset") { desk.undo() } }
             }
-            SegmentBar(options: [(EqualizerControl.Side.a, "A"), (.b, "B")], selected: control.side, isGlass: false, isSmall: true, explain: { $0 == .a ? "Setting A" : "Setting B" }) { control.choose($0) }
-                .popMenu(light: nil) { PopItem(control.side == .a ? "Copy to B" : "Copy to A") { control.copyToOther() } }
+            SegmentBar(options: [(EqualizerControl.Side.a, "A"), (.b, "B")], selected: control.summary.side, isGlass: false, isSmall: true, explain: { $0 == .a ? "Setting A" : "Setting B" }) { control.choose($0) }
+                .popMenu(light: nil) { PopItem(control.summary.side == .a ? "Copy to B" : "Copy to A") { control.copyToOther() } }
             Text("Acts on").labelStyle().fixedSize()
-            SegmentBar(options: [(Equalizer.Part.stereo, "Stereo"), (.mid, "Mid"), (.side, "Side")], selected: control.equalizer.part, isGlass: false, isSmall: true,
+            SegmentBar(options: [(Equalizer.Part.stereo, "Stereo"), (.mid, "Mid"), (.side, "Side")], selected: control.summary.part, isGlass: false, isSmall: true,
                        explain: { switch $0 { case .stereo: "The curve for everything"; case .mid: "The curve for what left and right share"; case .side: "The curve for what left and right don't share" } }) { part in control.edit { $0.part = part } }
             reach
         }
@@ -127,6 +126,12 @@ struct EqualizerPage: View {
         }.multilineTextAlignment(.center).fixedSize().padding(DS.Space.l)
         .background(.black.opacity(0.8), in: RoundedRectangle(EQSize.channel)).accessibilityElement(children: .combine)
     }
+}
+
+/// Sees every step of a change, so that the page itself doesn't have to.
+private struct Follower: View {
+    let desk: EqualizerDesk
+    var body: some View { Color.clear.onChange(of: desk.control.equalizer) { desk.wake() } }
 }
 
 /// Where a row goes on beyond its edge, it fades instead of being cut.
@@ -248,9 +253,8 @@ private struct NumberField: View {
 // MARK: Names of presets
 
 private struct NameSheet: View {
-    enum Kind: Equatable { case new, rename(EqualizerControl.Preset) }
     let control: EqualizerControl
-    let kind: Kind
+    let kind: EqualizerDesk.Naming
     let close: () -> Void
     @State private var name = ""
     @FocusState private var isFocused: Bool

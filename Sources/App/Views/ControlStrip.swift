@@ -138,8 +138,7 @@ private struct EqualizerKey: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scheme) private var scheme
     var body: some View {
-        let desk = app.equalizer, now = desk.control.equalizer
-        let isLit = now.isOn && !desk.isLocked && (now.level != 0 || !now.muted.isEmpty || !now.solo.isEmpty || Equalizer.Part.allCases.flatMap(now.bands(of:)).contains { $0.isOn && ($0.gain != 0 || $0.kind.isCut) })
+        let desk = app.equalizer, now = desk.control.summary, isLit = now.isHeard && !desk.isLocked
         ModeKey(name: "EQ", value: desk.isLocked ? "Not for Apple Music songs" : !now.isOn ? "Off" : isLit ? "On" : "Flat", symbol: "slider.vertical.3", isOn: isLit, isCrossed: desk.isLocked, height: height, shortcut: app.key(of: .equalizer)?.symbol) { app.perform(.equalizer) }
             .environment(\.scheme, desk.isMono ? scheme.withoutColor : scheme).environment(\.glows, !desk.isMono)
             .popMenu { app.popItems([[.equalizer, .equalizerMono]]) }
@@ -158,6 +157,7 @@ extension AppModel {
         withAnimation(DS.Motion.hover) { stripGoal = nil }
         guard let goal = edge(at: point), goal != edge else { return }
         dock(goal)
+        stripDocks += 1
         Clicks.shared.click(.stop, "strip")
     }
 }

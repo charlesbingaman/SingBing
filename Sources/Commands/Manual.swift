@@ -84,6 +84,17 @@ public enum Manual {
         Topic(id: "visualizer", title: "Visualizers", paragraphs: [
             "Halftone draws the music as dots, Ribbons as flowing bands, Contour as the lines of a map and Strings as upright strings that a ball sets swinging. Each can fill the whole screen. Visualizers use more battery than a still page.",
         ], commands: [.visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .visualizerOff, .fullScreenVisualizer]),
+        Topic(id: "karaoke", title: "Karaoke", paragraphs: [
+            "Karaoke shows the words in large letters and lets you turn the singer down by any amount. Drag the bar at the bottom, or press one of the three words below it: Gone, Guide or Full. Guide leaves enough of the singer to follow.",
+            "The ring at the right moves with the singer, also when you can't hear them. It shows when to come in. Minus and equals change the voice, and 0 takes it away and brings it back.",
+            "SingBing takes the song apart on this Mac, while Karaoke is open. Nothing is sent anywhere, and the song's file isn't changed. This doesn't work with songs from Apple Music, because Apple gives no sound data for them.",
+        ], commands: [.karaoke]),
+        Topic(id: "inside", title: "Inside the Song", paragraphs: [
+            "The song comes apart into the voice, the drums, the bass and the rest. You are the dot in the middle. Drag one closer to hear it louder, or to another side to hear it from there. Flick it off the stage to remove it, and press its spark at the edge to bring it back. Hold one still to hear it alone.",
+            "Press the black to put the song together again. You can also hold anywhere on a large visualizer to go inside.",
+            "With the keyboard, 1 to 4 pick a part, and the arrow keys move it. Plus and minus bring it nearer or farther, M removes it or brings it back, S plays it alone while you hold it, and R puts all four back in their places.",
+            "Songs from Apple Music can't be taken apart.",
+        ], commands: [.insideTheSong]),
         Topic(id: "equalizer", title: "EQ", paragraphs: [
             "Drag a dot up to make that part of the sound louder, or down to make it quieter. Drag it sideways for another pitch. The mixer below has a fader for each of the eight bands. You can mute a band or listen to it alone.",
             "The meters show what you hear, while it plays. A and B keep two settings to compare. Presets can be saved, and a setting can be kept for one album or one speaker.",

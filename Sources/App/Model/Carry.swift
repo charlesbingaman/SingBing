@@ -95,7 +95,7 @@ import SwiftUI
         defer { isIgnored = false }
         guard isUp, let item else { return }
         guard let id = target, let spot = spots[id], spot.accepts else { return flyBack() }
-        Clicks.shared.click(.stop, "songs")
+        dropped()
         stop()
         let now = generation
         withAnimation(isStill ? DS.Motion.still : DS.Motion.land, completionCriteria: .logicallyComplete) { if !isStill, let point = spot.landing() { place = point }; isUp = false } completion: {
@@ -142,6 +142,13 @@ import SwiftUI
     func drop(_ songs: [Track]) {
         if let target, let spot = spots[target], spot.accepts { spot.drop(songs) }
         letGo()
+    }
+    /// How often songs were put down, which nudges what was carried.
+    private(set) var drops = 0
+    /// Felt and seen in the same moment.
+    func dropped() {
+        drops += 1
+        Clicks.shared.click(.stop, "songs")
     }
     func letGo() {
         leave()
@@ -258,6 +265,7 @@ struct CarriedSong: View {
         // As wide as a row it must not grow, or it would hang over the card's edge.
         .padding(.horizontal, 10).frame(width: Carry.shared.list?.width ?? Carry.width, height: 60)
         .liftedLook(isUp: isUp, count: count, isStill: isStill || Carry.shared.list != nil)
+        .nudged(by: Carry.shared.drops, grows: Carry.shared.list == nil)
     }
 }
 /// Near the pointer, and whole at the window's edge. Over a narrow list it lies exactly in the column of its rows.

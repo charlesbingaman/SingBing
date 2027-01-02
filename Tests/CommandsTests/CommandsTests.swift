@@ -81,7 +81,7 @@ private func first(_ text: String) -> TypedCommand? { search.results(for: text).
 
 @Suite struct Typed {
     @Test(arguments: [
-        ("volume 40", TypedCommand.volume(40)), ("Vol 40%", .volume(40)), ("set volume to 400", .volume(100)), ("volume 0", .volume(0)),
+        ("volume 40", TypedCommand.volume(40)), ("voice 30", .voice(30)), ("voice to 30%", .voice(30)), ("singer off", .voice(0)), ("voice 400", .voice(100)), ("Vol 40%", .volume(40)), ("set volume to 400", .volume(100)), ("volume 0", .volume(0)),
         ("sleep 30", .sleep(minutes: 30)), ("sleep in 20 min", .sleep(minutes: 20)), ("sleep 45min", .sleep(minutes: 45)),
         ("sleep in 2 hours", .sleep(minutes: 120)), ("sleep 1:30", .sleep(minutes: 90)), ("sleep in an hour", .sleep(minutes: 60)),
         ("skip to 1:30", .skip(to: 90)), ("go to 1:02:03", .skip(to: 3723)), ("jump to 45", .skip(to: 45)), ("skip to 2 min", .skip(to: 120)),

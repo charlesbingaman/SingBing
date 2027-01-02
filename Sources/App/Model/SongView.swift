@@ -5,15 +5,24 @@ import SwiftUI
 /// A way of being with the playing song. It stands in place of the page, over the place that it was opened from, and
 /// leads back there. It is no place itself: it has no entry in the top bar and none in the way back.
 enum SongView: String, CaseIterable {
-    case equalizer
+    case equalizer, karaoke, inside
 
-    var title: String { switch self { case .equalizer: "EQ" } }
-    var command: AppCommand { switch self { case .equalizer: .equalizer } }
+    var title: String { switch self { case .equalizer: "EQ"; case .karaoke: "Karaoke"; case .inside: "Inside the Song" } }
+    var command: AppCommand { switch self { case .equalizer: .equalizer; case .karaoke: .karaoke; case .inside: .insideTheSong } }
     /// In full screen the top bar and the head go out after a while, because this is looked at from across the room.
-    var hidesHead: Bool { switch self { case .equalizer: false } }
+    var hidesHead: Bool { switch self { case .equalizer: false; case .karaoke, .inside: true } }
+    /// Karaoke and Inside the Song stand on the same black stage, which stays when one leads to the other.
+    var isOnStage: Bool { self != .equalizer }
 }
 
 extension AppModel {
+    /// Apple gives no sound data for its songs, so those can't be taken apart.
+    var canGoInside: Bool { player.current.map { $0.access == .open && !$0.isStream } ?? false }
+    func toggleInside() {
+        if songView != .inside, player.current != nil, !canGoInside { return say("Apple Music songs can't be opened. Songs on this Mac can.") }
+        toggle(.inside)
+    }
+    var stageIsOpen: Bool { songView?.isOnStage == true }
     var equalizerIsOpen: Bool { songView == .equalizer }
     /// The button or the key that opens it closes it too. From one to another goes straight, and back goes to the place.
     func toggle(_ view: SongView) { withAnimation(DS.Motion.move) { songView = songView == view ? nil : view } }

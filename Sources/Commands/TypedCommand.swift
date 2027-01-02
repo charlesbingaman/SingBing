@@ -18,6 +18,10 @@ extension TypedCommand {
             guard low[0] != "set" || low[1] == "volume", let last = low.last, low.dropFirst().dropLast().allSatisfy({ ["to", "at", "volume"].contains($0) }),
                   let number = wholeNumber(last.hasSuffix("%") ? String(last.dropLast()) : last) else { return [] }
             return [.volume(min(number, 100))]
+        case "voice", "singer", "vocals":
+            guard let last = low.last, low.dropFirst().dropLast().allSatisfy({ ["to", "at"].contains($0) }) else { return [] }
+            if ["off", "gone", "out"].contains(last) { return [.voice(0)] }
+            return wholeNumber(last.hasSuffix("%") ? String(last.dropLast()) : last).map { [.voice(min($0, 100))] } ?? []
         case "sleep":
             let skipped = low.dropFirst().drop { ["in", "after", "for", "timer"].contains($0) }
             return minutes(Array(skipped)).map { [.sleep(minutes: $0)] } ?? []

@@ -96,6 +96,8 @@ extension AppModel {
             }
         case .toggleAppearance: if panel == .appearance { closePanel() } else { show(.appearance) }
         case .equalizer: toggle(.equalizer)
+        case .karaoke: toggle(.karaoke)
+        case .insideTheSong: toggleInside()
         // It is seen only on the page itself.
         case .equalizerMono: equalizer.isMono.toggle(); if !equalizerIsOpen { perform(.equalizer) }
         case .layoutReading: use(.reading)
@@ -269,6 +271,9 @@ extension AppModel {
     func perform(_ command: TypedCommand) {
         switch command {
         case .app(let command): perform(command)
+        case .voice(let percent):
+            if songView != .karaoke { perform(.karaoke) }
+            stage.jumpAmount(to: Double(percent) / 100)
         case .volume(let percent): turnVolume { $0.set(Double(percent) / 100); $0.isMuted = percent == 0 && $0.isMuted }
         case .sleep(let minutes): sleep(minutes)
         case .skip(let seconds): player.seek(to: seconds)

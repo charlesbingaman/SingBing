@@ -111,6 +111,8 @@ private extension Manual.Topic {
         case "layouts": "rectangle.3.group"
         case "color": "paintbrush.pointed"
         case "visualizer": "waveform"
+        case "karaoke": "music.microphone"
+        case "inside": "circle.grid.cross"
         case "strip": "rectangle.bottomthird.inset.filled"
         case "window": "pip"
         case "keys": "keyboard"

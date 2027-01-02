@@ -1,0 +1,59 @@
+import AVFoundation
+import Foundation
+import Speech
+
+/// Apple's speech recognition on this Mac. Nothing leaves it.
+public enum SongListener {
+    public enum Trouble: Error { case notHere }
+    /// Whether the system already has what it needs for a language. If not, macOS itself would have to download it.
+    public static func isInstalled(_ locale: Locale) async -> Bool {
+        guard let it = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return false }
+        return await AssetInventory.status(forModules: [ear(it)]) == .installed
+    }
+
+    /// Has macOS fetch Apple's free speech model for a language, if it isn't there yet.
+    public static func install(_ locale: Locale = Locale(identifier: "en-US")) async throws {
+        guard let it = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw Trouble.notHere }
+        try await AssetInventory.assetInstallationRequest(supporting: [ear(it)])?.downloadAndInstall()
+    }
+    private static func ear(_ it: Locale) -> SpeechTranscriber { SpeechTranscriber(locale: it, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange, .transcriptionConfidence]) }
+
+    /// `sound` is one channel at 44.1 kHz.
+    public static func hear(_ sound: [Float], locale: Locale = Locale(identifier: "en-US")) async throws -> [SungWords.Word] {
+        guard await isInstalled(locale), let it = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw Trouble.notHere }
+        let ear = ear(it)
+        guard let goal = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [ear]),
+              let from = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1), let converter = AVAudioConverter(from: from, to: goal) else { throw Trouble.notHere }
+        let analyzer = SpeechAnalyzer(modules: [ear])
+        let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
+        let collect = Task {
+            var words: [SungWords.Word] = []
+            for try await result in ear.results where !result.text.characters.isEmpty {
+                for run in result.text.runs {
+                    guard let range = run.audioTimeRange else { continue }
+                    let text = String(result.text[run.range].characters).trimmingCharacters(in: .whitespaces)
+                    if !text.isEmpty { words.append(.init(text: text, start: range.start.seconds, end: range.end.seconds, sure: run.transcriptionConfidence ?? 0)) }
+                }
+            }
+            return words
+        }
+        try await analyzer.start(inputSequence: stream)
+        let size = 44100
+        for start in stride(from: 0, to: sound.count, by: size) {
+            let n = min(size, sound.count - start)
+            guard let a = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: AVAudioFrameCount(n)), let b = AVAudioPCMBuffer(pcmFormat: goal, frameCapacity: AVAudioFrameCount(Double(n) * goal.sampleRate / 44100) + 64) else { continue }
+            a.frameLength = AVAudioFrameCount(n)
+            sound.withUnsafeBufferPointer { a.floatChannelData![0].update(from: $0.baseAddress! + start, count: n) }
+            nonisolated(unsafe) var given = false
+            nonisolated(unsafe) let piece = a
+            converter.convert(to: b, error: nil) { _, status in
+                if given { status.pointee = .noDataNow; return nil }
+                given = true; status.pointee = .haveData; return piece
+            }
+            if b.frameLength > 0 { feed.yield(AnalyzerInput(buffer: b)) }
+        }
+        feed.finish()
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
+        return try await collect.value
+    }
+}

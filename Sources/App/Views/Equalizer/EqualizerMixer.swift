@@ -4,59 +4,86 @@ import SwiftUI
 
 /// Where everything lies in the row of channels. The words and keys are SwiftUI's, what moves is drawn on one canvas above all nine.
 struct MixerMap {
+    /// How much height there is. Below full, mute and solo stand beside the fader instead of under it.
+    enum Room {
+        case full, low, tight
+        var isLow: Bool { self != .full }
+        var wave: Double { self == .tight ? 34 : 54 }
+        var fader: Double { self == .tight ? 104 : 132 }
+        /// The least height of the plot above it.
+        var plot: Double { switch self { case .full: 360; case .low: 300; case .tight: 240 } }
+        /// For the plot and the channels together.
+        static func best(for height: Double) -> Room { [.full, .low].first { height >= $0.plot + MixerMap.height($0) } ?? .tight }
+    }
     var width: Double
-    /// Mute and solo stand beside the fader instead of under it.
-    var isLow: Bool
+    var room: Room
+    private var isLow: Bool { room.isLow }
     static let count = Equalizer.bandCount + 1, pad = 10.0
     var channel: Double { max(1, (width - EQSize.gap * Double(Self.count - 1)) / Double(Self.count)) }
     func x(_ place: Int) -> Double { Double(place) * (channel + EQSize.gap) }
-    static let words = pad + EQSize.wave + 8
+    static func words(_ room: Room) -> Double { pad + room.wave + 8 }
     static func wordsHeight(_ isLow: Bool) -> Double { isLow ? EQSize.frequencyLine : EQSize.frequencyLine + 4 + EQSize.gainLine }
-    static func faderTop(_ isLow: Bool) -> Double { words + wordsHeight(isLow) + 8 }
-    static func height(_ isLow: Bool) -> Double { faderTop(isLow) + EQSize.fader.height + (isLow ? 0 : 8 + EQSize.key.height) + pad }
+    static func faderTop(_ room: Room) -> Double { words(room) + wordsHeight(room.isLow) + 8 }
+    static func height(_ room: Room) -> Double { faderTop(room) + room.fader + (room.isLow ? 0 : 8 + EQSize.key.height) + pad }
     /// The fader, the meter and, if they are beside them, the keys, as one group in the middle of the channel.
-    private var group: Double { EQSize.fader.width + 8 + EQSize.meter + (isLow ? 12 + EQSize.key.width : 0) }
-    func fader(_ place: Int) -> CGRect { CGRect(origin: CGPoint(x: x(place) + (channel - group) / 2, y: Self.faderTop(isLow)), size: EQSize.fader) }
+    private var group: Double { EQSize.faderWidth + 8 + EQSize.meter + (isLow ? 12 + EQSize.key.width : 0) }
+    func fader(_ place: Int) -> CGRect { CGRect(origin: CGPoint(x: x(place) + (channel - group) / 2, y: Self.faderTop(room)), size: CGSize(width: EQSize.faderWidth, height: room.fader)) }
     func meter(_ place: Int) -> CGRect { let fader = fader(place); return CGRect(x: fader.maxX + 8, y: fader.minY, width: EQSize.meter, height: fader.height) }
-    func wave(_ place: Int) -> CGRect { CGRect(x: x(place) + 8, y: Self.pad, width: max(1, channel - 16), height: EQSize.wave) }
-    /// The middle of the thumb, from the fader's top.
-    static func thumb(_ gain: Double) -> Double { EQSize.thumb.height / 2 + (0.5 - gain / 24) * (EQSize.fader.height - EQSize.thumb.height) }
-    static func gain(_ y: Double) -> Double { (0.5 - (y - EQSize.thumb.height / 2) / (EQSize.fader.height - EQSize.thumb.height)) * 24 }
+    func wave(_ place: Int) -> CGRect { CGRect(x: x(place) + 8, y: Self.pad, width: max(1, channel - 16), height: room.wave) }
+    /// The middle of the thumb, from the top of a fader of this height.
+    static func thumb(_ gain: Double, _ height: Double) -> Double { EQSize.thumb.height / 2 + (0.5 - gain / 24) * (height - EQSize.thumb.height) }
+    static func gain(_ y: Double, _ height: Double) -> Double { (0.5 - (y - EQSize.thumb.height / 2) / (height - EQSize.thumb.height)) * 24 }
 }
 
 struct EqualizerMixer: View {
     let desk: EqualizerDesk
-    let isLow: Bool
+    let room: MixerMap.Room
 
     var body: some View {
         let equalizer = desk.control.equalizer
         HStack(spacing: EQSize.gap) {
             ForEach(0..<MixerMap.count, id: \.self) { place in
-                channel(place, equalizer).frame(maxWidth: .infinity).frame(height: MixerMap.height(isLow), alignment: .top).opacity(desk.isLocked ? EQSize.locked : 1)
-                    .background(.black, in: RoundedRectangle(EQSize.channel))
-                    .overlay(edge(place).allowsHitTesting(false))
-                    .contentShape(RoundedRectangle(EQSize.channel))
-                    .simultaneousGesture(TapGesture().onEnded { if place < EqualizerDesk.output { desk.selected = place } })
+                let isBand = place < EqualizerDesk.output
+                Channel(desk: desk, place: place, room: room, name: isBand ? EqualizerDesk.hertz(equalizer.bands[place].frequency) : "OUT",
+                        value: isBand && equalizer.bands[place].kind.isCut ? equalizer.bands[place].kind.title : EqualizerDesk.signed(desk.gain(place)) + " dB",
+                        isMuted: equalizer.muted.contains(place), isSolo: equalizer.solo.contains(place))
             }
         }
-        .overlay(MixerPicture(desk: desk, isLow: isLow).allowsHitTesting(false))
+        .overlay(MixerPicture(desk: desk, room: room).allowsHitTesting(false))
         .overlay { faders }
         .animation(DS.Motion.swap, value: desk.isMono)
     }
 
-    @ViewBuilder private func edge(_ place: Int) -> some View {
-        if place == desk.selected { RoundedRectangle(EQSize.channel).strokeBorder(mark(place).opacity(desk.isLocked ? EQSize.locked : 1), lineWidth: 2) } else { RoundedRectangle(EQSize.channel).strokeBorder(DS.Ink.line, lineWidth: 1) }
+    private var faders: some View {
+        GeometryReader { space in
+            let map = MixerMap(width: space.size.width, room: room)
+            ForEach(0..<MixerMap.count, id: \.self) { place in
+                let frame = map.fader(place)
+                Fader(desk: desk, place: place, gain: desk.gain(place), isOff: desk.isLocked || (place < EqualizerDesk.output && desk.control.equalizer.bands[place].kind.isCut))
+                    .frame(width: frame.width, height: frame.height).offset(x: frame.minX, y: frame.minY)
+                    .pointerStyle(.rowResize)
+            }
+        }
     }
-    private func mark(_ place: Int) -> Color { (desk.isMono ? EqualizerLook.mono : .color).mark(place) }
+}
 
-    private func channel(_ place: Int, _ equalizer: Equalizer) -> some View {
-        let isBand = place < EqualizerDesk.output, isClipping = desk.isMono && desk.numbers.clipping.contains(place)
-        let name = isBand ? EqualizerDesk.hertz(equalizer.bands[place].frequency) : "OUT"
-        let value = isBand && equalizer.bands[place].kind.isCut ? equalizer.bands[place].kind.title : EqualizerDesk.signed(desk.gain(place)) + " dB"
+/// One band's strip, or the output's. It gets its words as they are to be read, so that only the one in hand is made anew.
+private struct Channel: View {
+    let desk: EqualizerDesk
+    let place: Int
+    let room: MixerMap.Room
+    let name: String, value: String
+    let isMuted: Bool, isSolo: Bool
+    private var isLow: Bool { room.isLow }
+    private var isBand: Bool { place < EqualizerDesk.output }
+    private var mark: Color { (desk.isMono ? EqualizerLook.mono : .color).mark(place) }
+
+    var body: some View {
+        let isSelected = desk.selected == place, isClipping = desk.isMono && desk.numbers.clipping.contains(place), light = desk.isLocked ? EQSize.locked : 1
         let words = isLow ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
-        return VStack(spacing: 8) {
-            Color.clear.frame(height: EQSize.wave)
-                .overlay(alignment: .topLeading) { if desk.isMono, isBand { Badge(number: place + 1, isInverted: desk.selected == place) } }
+        VStack(spacing: 8) {
+            Color.clear.frame(height: room.wave)
+                .overlay(alignment: .topLeading) { if desk.isMono, isBand { Badge(number: place + 1, isInverted: isSelected) } }
                 .padding(.horizontal, 3)
             words {
                 Text(name).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(DS.Ink.primary).frame(height: EQSize.frequencyLine)
@@ -65,33 +92,26 @@ struct EqualizerMixer: View {
                 if isLow, isClipping { ClipWord().fixedSize() }
             }.lineLimit(1).minimumScaleFactor(0.7)
             HStack(spacing: 0) {
-                Color.clear.frame(width: EQSize.fader.width + 8 + EQSize.meter, height: EQSize.fader.height)
-                if isLow { keys(place, equalizer, AnyLayout(VStackLayout(spacing: 8))).frame(width: EQSize.key.width).padding(.leading, 12) }
+                Color.clear.frame(width: EQSize.faderWidth + 8 + EQSize.meter, height: room.fader)
+                if isLow { keys(AnyLayout(VStackLayout(spacing: 8))).frame(width: EQSize.key.width).padding(.leading, 12) }
             }
-            if !isLow { keys(place, equalizer, AnyLayout(HStackLayout(spacing: 6))).frame(height: EQSize.key.height) }
+            if !isLow { keys(AnyLayout(HStackLayout(spacing: 6))).frame(height: EQSize.key.height) }
         }
         .padding(.horizontal, 5).padding(.top, MixerMap.pad)
+        .frame(maxWidth: .infinity).frame(height: MixerMap.height(room), alignment: .top).opacity(light)
+        .background(.black, in: RoundedRectangle(EQSize.channel))
+        .overlay(RoundedRectangle(EQSize.channel).strokeBorder(isSelected ? mark.opacity(light) : DS.Ink.line, lineWidth: isSelected ? 2 : 1).allowsHitTesting(false))
+        .contentShape(RoundedRectangle(EQSize.channel))
+        .simultaneousGesture(TapGesture().onEnded { if isBand { desk.selected = place } })
     }
 
-    @ViewBuilder private func keys(_ place: Int, _ equalizer: Equalizer, _ layout: AnyLayout) -> some View {
-        if place < EqualizerDesk.output {
+    @ViewBuilder private func keys(_ layout: AnyLayout) -> some View {
+        if isBand {
             layout {
-                MixKey(letter: "M", name: "Mute band \(place + 1)", isOn: equalizer.muted.contains(place), mark: mark(place), isMono: desk.isMono) { desk.change { $0.muted.formSymmetricDifference([place]) } }
-                MixKey(letter: "S", name: "Solo band \(place + 1)", isOn: equalizer.solo.contains(place), mark: mark(place), isMono: desk.isMono) { desk.change { $0.solo.formSymmetricDifference([place]) } }
+                MixKey(letter: "M", name: "Mute band \(place + 1)", isOn: isMuted, mark: mark, isMono: desk.isMono) { desk.change { $0.muted.formSymmetricDifference([place]) } }
+                MixKey(letter: "S", name: "Solo band \(place + 1)", isOn: isSolo, mark: mark, isMono: desk.isMono) { desk.change { $0.solo.formSymmetricDifference([place]) } }
             }
         } else { Text(isLow ? "" : "Output").labelStyle() }
-    }
-
-    private var faders: some View {
-        GeometryReader { space in
-            let map = MixerMap(width: space.size.width, isLow: isLow)
-            ForEach(0..<MixerMap.count, id: \.self) { place in
-                let frame = map.fader(place)
-                Fader(desk: desk, place: place, gain: desk.gain(place), isOff: desk.isLocked || (place < EqualizerDesk.output && desk.control.equalizer.bands[place].kind.isCut))
-                    .frame(width: frame.width, height: frame.height).offset(x: frame.minX, y: frame.minY)
-                    .pointerStyle(.rowResize)
-            }
-        }
     }
 }
 
@@ -105,7 +125,7 @@ private struct Badge: View {
 }
 /// The sound is too loud, said in words where there is no color for it.
 struct ClipWord: View {
-    var body: some View { Text("CLIP").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(.black).padding(.horizontal, 5).padding(.vertical, 2).background(.white, in: SwiftUI.RoundedRectangle(cornerRadius: 4)) }
+    var body: some View { Text("CLIP").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(.black).padding(.horizontal, 5).padding(.vertical, 2).background(.white, in: RoundedRectangle(DS.Radius.item)) }
 }
 
 /// Mute or solo.
@@ -142,7 +162,7 @@ private struct MixKey: View {
 
 private struct MixerPicture: NSViewRepresentable {
     let desk: EqualizerDesk
-    let isLow: Bool
+    let room: MixerMap.Room
     func makeNSView(context: Context) -> EqualizerCanvas {
         let canvas = EqualizerCanvas()
         canvas.onReady = { [weak desk] in desk?.wake() }
@@ -150,7 +170,7 @@ private struct MixerPicture: NSViewRepresentable {
         return canvas
     }
     func updateNSView(_ canvas: EqualizerCanvas, context: Context) {
-        canvas.paint = { [weak desk, isLow] pen, size in if let desk { MixerPainter.paint(&pen, MixerMap(width: size.width, isLow: isLow), desk) } }
+        canvas.paint = { [weak desk, room] pen, size in if let desk { MixerPainter.paint(&pen, MixerMap(width: size.width, room: room), desk) } }
         desk.wake()
     }
 }
@@ -207,7 +227,7 @@ private struct MixerPicture: NSViewRepresentable {
         pen.box(frame.midX - 3, frame.minY + 6, 6, frame.height - 12, radius: 3, EqualizerPen.white(0.14))
         pen.box(frame.minX + 8, frame.midY.rounded(), frame.width - 16, 1, EqualizerPen.white(0.3))
         guard !isOff else { return }
-        let grown = isStill ? 1 : 1 + (Nudge.size - 1) * nudge, size = CGSize(width: EQSize.thumb.width * grown, height: EQSize.thumb.height * grown), y = frame.minY + MixerMap.thumb(gain)
+        let grown = isStill ? 1 : 1 + (Nudge.size - 1) * nudge, size = CGSize(width: EQSize.thumb.width * grown, height: EQSize.thumb.height * grown), y = frame.minY + MixerMap.thumb(gain, frame.height)
         pen.box(frame.midX - size.width / 2, y - size.height / 2, size.width, size.height, radius: 8, EqualizerPen.lit(EqualizerLook.color.out, isStill ? nudge : 0))
         pen.box(frame.midX - size.width / 2 + 6, y - 1, size.width - 12, 2, radius: 1, EqualizerPen.solid(look.isMono ? .zero : mark))
     }
@@ -290,17 +310,18 @@ private final class FaderView: NSView, TakesKeys {
         ring.isHidden = true
         if place < EqualizerDesk.output { desk.selected = place }
         if event.clickCount == 2 { return set(0) }
-        let y = convert(event.locationInWindow, from: nil).y
+        let y = convert(event.locationInWindow, from: nil).y, before = desk.gain(place)
+        desk.giveBack = { [weak self] in self?.grab = nil; self?.set(before) }
         // Beside the thumb, it comes to the finger.
-        if abs(y - MixerMap.thumb(desk.gain(place))) > EQSize.thumb.height / 2 + 2 { set(MixerMap.gain(y)) }
+        if abs(y - MixerMap.thumb(desk.gain(place), bounds.height)) > EQSize.thumb.height / 2 + 2 { set(MixerMap.gain(y, bounds.height)) }
         grab = (y, desk.gain(place))
     }
     override func mouseDragged(with event: NSEvent) {
         guard let grab else { return }
         let way = convert(event.locationInWindow, from: nil).y - grab.y
-        set(grab.gain - way * 24 / (EQSize.fader.height - EQSize.thumb.height))
+        set(grab.gain - way * 24 / max(1, bounds.height - EQSize.thumb.height))
     }
-    override func mouseUp(with event: NSEvent) { grab = nil }
+    override func mouseUp(with event: NSEvent) { (grab, desk.giveBack) = (nil, nil) }
     override func scrollWheel(with event: NSEvent) {
         // Sideways is the way back out of the page.
         guard !isOff, abs(event.scrollingDeltaX) <= abs(event.scrollingDeltaY) else { return super.scrollWheel(with: event) }

@@ -5,7 +5,7 @@ import SwiftUI
 enum EQSize {
     /// The light of what can't be used during an Apple Music song. The cards behind it keep their black.
     static let locked = 0.38
-    static let gap = 10.0, output = 212.0, outputRow = 168.0, wide = 1280.0, least = 1016.0, plotLeast = 300.0, tall = 900.0
+    static let gap = 10.0, output = 212.0, outputRow = 168.0, wide = 1280.0, least = 1016.0
     static let left = 46.0, right = 14.0, top = 14.0, bottom = 30.0
     static let bar = 3.0, pitch = 5.0, cap = 1.5
     static let dot = 9.0, dotHovered = 11.0, dotHeld = 13.0, dotRing = 3.0, reach = 22.0
@@ -13,7 +13,7 @@ enum EQSize {
     /// Seconds from one style to the other.
     static let swap = 0.16
     static let channel = DS.Radius.panel, field = CGSize(width: 76, height: 40)
-    static let wave = 54.0, fader = CGSize(width: 44, height: 132), thumb = CGSize(width: 36, height: 20), meter = 10.0
+    static let faderWidth = 44.0, thumb = CGSize(width: 36, height: 20), meter = 10.0
     static let key = CGSize(width: 44, height: 36), keyRadius = DS.Radius.row
     static let frequencyLine = 18.0, gainLine = 16.0
     static let diamond = 120.0, badge = 20.0

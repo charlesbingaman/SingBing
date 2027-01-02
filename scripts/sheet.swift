@@ -11,7 +11,7 @@ let started = Date()
 /// Parts that begin after this are left out, so that what there is gets written and uploaded.
 let enough = 23 * 60.0
 /// The song views are taken in the other job, after drive.swift, because one job has time for about half of everything.
-let songViews = ["The equalizer"], onlySongViews = ProcessInfo.processInfo.environment["SINGBING_SHEET"] == "views"
+let songViews = ["The equalizer", "Karaoke", "Inside the Song"], onlySongViews = ProcessInfo.processInfo.environment["SINGBING_SHEET"] == "views"
 func part(_ name: String, _ body: () -> Void) {
     guard songViews.contains(name) == onlySongViews else { return }
     guard !app.isTerminated else { return check("\(name): the app still runs", false) }
@@ -592,6 +592,48 @@ part("The equalizer") {
     check("Escape closes the equalizer", holds { seek("Equalizer curve", whole: false) == nil })
     // It shapes the sound of everything that follows, so it ends as it began.
     key(14, cmd); _ = tap("Reset", in: pageBox()); key(14, cmd); park()
+}
+
+// GitHub's Macs have no model that takes songs apart. There both views have to say so, and everything else has to work.
+part("Karaoke") {
+    let paper = Paper("sheet-karaoke", "Karaoke", in: pictures)
+    defer { paper.finish() }
+    place(large)
+    guard start("Brass Weather") else { return }
+    key(40, [cmd, shift]); park(1.5)
+    guard let bar = soon("Voice") else { return check("Shift Command K opens karaoke", false) }
+    check("The strip stays in karaoke", seek("Next", in: stripBox()) != nil)
+    play(true); wait(6)
+    paper.row("While a song plays", [cell("large window", windowArea(), zoom: 1.2).0])
+    paper.row("The voice", [cell("bar", bar.box.insetBy(dx: -20, dy: -60), zoom: 1.2).0])
+    let guide = seek("Guide", in: pageBox())
+    check("The three words are under the bar", guide != nil && seek("Gone", in: pageBox()) != nil && seek("Full", in: pageBox()) != nil)
+    // With the model the bar can be used, and without it the page says why it can't.
+    if guide?.isEnabled == true {
+        for name in ["Guide", "Gone", "Full"] where tap(name, in: pageBox()) { park(0.6); paper.row(name, [cell(name, windowArea(), zoom: 1.05).0]) }
+    } else { check("It says what is missing", soon("without the part", in: pageBox(), whole: false, orWords: true) != nil) }
+    for (name, box) in [("middle", middling), ("small", small)] { place(box); park(0.8); paper.row("\(name) window", [cell(name, windowArea(), zoom: 1.05).0]) }
+    place(large)
+    play(false)
+    key(53); park(0.8)
+    check("Escape leaves karaoke", holds { seek("Voice") == nil })
+}
+
+part("Inside the Song") {
+    let paper = Paper("sheet-inside", "Inside the Song", in: pictures)
+    defer { paper.finish() }
+    place(large)
+    guard start("Brass Weather") else { return }
+    play(true)
+    key(34, cmd); park(3)
+    check("Command I goes inside the song", soon("Inside the Song", in: pageBox(), orWords: true) != nil)
+    check("The strip stays inside the song", seek("Next", in: stripBox()) != nil)
+    paper.row("While a song plays", [cell("large window", windowArea(), zoom: 1.2).0])
+    for (name, box) in [("middle", middling), ("small", small)] { place(box); park(0.8); paper.row("\(name) window", [cell(name, windowArea(), zoom: 1.05).0]) }
+    place(large)
+    play(false)
+    key(53); park(0.8)
+    check("Escape puts the song together", holds { seek("Inside the Song", in: pageBox(), orWords: true) == nil })
 }
 
 let settings = Paper("sheet-settings", "Every setting, before and after", in: pictures)

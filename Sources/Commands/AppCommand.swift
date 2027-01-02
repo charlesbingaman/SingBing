@@ -11,7 +11,7 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
     case chooseFolder, rescan, newPlaylist, importPlaylists
     case showAllMusic, showLocalOnly, showAppleMusicOnly
     case commandSearch, undoQueue, redoQueue, clearUpNext
-    case showLibrary, showPlaylists, showNowPlaying, goBack, goForward, toggleQueue, toggleAppearance, equalizer, equalizerMono
+    case showLibrary, showPlaylists, showNowPlaying, goBack, goForward, toggleQueue, toggleAppearance, karaoke, insideTheSong, equalizer, equalizerMono
     case layoutReading, layoutStage, layoutParty
     case visualizerOff, visualizerHalftone, visualizerRibbons, visualizerContour, visualizerStrings, fullScreenVisualizer, fullScreen
     case presetCalm, presetStandard, presetVivid, presetStill, anotherPairing
@@ -68,6 +68,8 @@ public enum AppCommand: String, CaseIterable, Codable, Sendable, Identifiable {
         case .layoutReading: Info("Reading Layout", .view, .init("1", [.command, .option]), "cards lyrics text arrangement", "Shows the cover, the lyrics with the credits, and the queue in Now Playing.")
         case .layoutStage: Info("Stage Layout", .view, .init("2", [.command, .option]), "cards cover picture arrangement", "Fills Now Playing with the visualizer, with the title and one line of the lyrics.")
         case .layoutParty: Info("Party Layout", .view, .init("3", [.command, .option]), "cards queue friends arrangement", "Shows the cover, a large queue, the visualizer and a clock in Now Playing.")
+        case .karaoke: Info("Karaoke", .view, .init("k", [.command, .shift]), "sing along singer voice vocals lyrics words microphone instrumental quiet remove", "Turns the singer down by any amount, and shows the words in large letters.")
+        case .insideTheSong: Info("Inside the Song", .view, .init("i", .command), "parts stems split apart voice drums bass instruments mix separate isolate solo", "Takes the song apart into voice, drums, bass and the rest, to move each of them.")
         case .equalizer: Info("EQ", .view, .init("e", .command), "equalizer equaliser mixer sound bass treble mids frequency band fader meter spectrum loudness tone", "Opens or closes the page that shapes the sound, with live meters.")
         case .equalizerMono: Info("EQ in Black and White", .view, .init("c", [.command, .option]), "equalizer mono technical colorless monochrome style color", "Switches the EQ between its colors and black and white.")
         case .visualizerOff: Info("Visualizer Off", .view, .init("0", [.command, .control]), "none hide stop viz effects animation", "Turns the visualizer off, which saves battery.")
@@ -124,7 +126,7 @@ extension AppCommand {
     public var needsMainWindow: Bool {
         switch self {
         case .newPlaylist, .importPlaylists, .showAllMusic, .showLocalOnly, .showAppleMusicOnly, .commandSearch,
-             .showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .toggleQueue, .toggleAppearance, .equalizer, .equalizerMono,
+             .showLibrary, .showPlaylists, .showNowPlaying, .goBack, .goForward, .toggleQueue, .toggleAppearance, .karaoke, .insideTheSong, .equalizer, .equalizerMono,
              .layoutReading, .layoutStage, .layoutParty,
              .visualizerOff, .visualizerHalftone, .visualizerRibbons, .visualizerContour, .visualizerStrings, .fullScreenVisualizer, .fullScreen,
              .presetCalm, .presetStandard, .presetVivid, .presetStill, .anotherPairing, .stripBottom, .stripTop, .stripLeft, .stripRight,
@@ -188,6 +190,7 @@ public struct CommandContext: Hashable, Sendable {
         // The one that is chosen stays available, or nobody could see that it is.
         case .showLocalOnly, .showAppleMusicOnly: hasAppleMusic || isActive(command)
         case .toggleQueue: !songViewIsOpen
+        case .karaoke, .insideTheSong: hasSong || isActive(command)
         case .goBack: canGoBack
         case .goForward: canGoForward
         case .volumeUp: canTurnUp
@@ -209,6 +212,8 @@ public struct CommandContext: Hashable, Sendable {
         case .toggleQueue where isActive(command): "Hide Queue"
         case .toggleAppearance where isActive(command): "Hide Appearance"
         case .equalizer where isActive(command): "Close EQ"
+        case .karaoke where isActive(command): "Close Karaoke"
+        case .insideTheSong where isActive(command): "Close Inside the Song"
         case .mute where isActive(command): "Unmute"
         case .trackpadClicks where isActive(command): "Turn Trackpad Clicks Off"
         case .favorite where isActive(command): "Remove from Favorites"

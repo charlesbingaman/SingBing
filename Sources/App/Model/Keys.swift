@@ -16,6 +16,9 @@ import Commands
                 app.leaveSongView()
             }
             return event
+        }, NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak app] event in
+            MainActor.assumeIsolated { if let app, app.songView == .inside { app.stage.letGo(event) } }
+            return event
         }].compactMap { $0 }
     }
     isolated deinit { monitors.forEach(NSEvent.removeMonitor) }
@@ -47,6 +50,8 @@ import Commands
         if KeyPress(event) == KeyPress("f", .command), !AppCommand.allCases.contains(where: { app.key(of: $0) == KeyPress("f", .command) }) { app.perform(.commandSearch); return true }
         // The menu's own item for this has another key, so this one is answered here, also while somebody types.
         if let press = KeyPress(event), press == app.key(of: .fullScreen), !press.yieldsToTyping { app.perform(.fullScreen); return true }
+        // Minus, equals and 0 in karaoke, and the keys that move the parts of a song.
+        if !isTyping, app.panel == nil, app.stageIsOpen, ButtonFocus.count == 0, !SliderFocus.isOn, app.stage.takes(event) { return true }
         // The arrow keys belong to the slider the keyboard is on.
         if SliderFocus.isOn, (123...126).contains(event.keyCode) { return false }
         // The queue and the playlists answer the arrow keys, Return and Escape themselves while the keyboard is in them.
@@ -99,6 +104,7 @@ extension AppModel {
             if !picks.ids.isEmpty { picks.clear(); return true }
             if tiles.cursor != nil { tiles.clear(); return true }
         }
+        if songView == .equalizer, equalizer.escape() { return true }
         if songView != nil { leaveSongView(); return true }
         if visualizerIsFull { closeVisualizer(); return true }
         if panel != nil { closePanel(); return true }

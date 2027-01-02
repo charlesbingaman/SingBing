@@ -62,6 +62,7 @@ public struct CommandSearch: Sendable {
         let (title, detail, available): (String, String, Bool) = switch typed {
         case .app(let command): (context.title(of: command), command.explanation, context.isAvailable(command))
         case .volume(let value): ("Set Volume to \(value)", "From 0 to 100.", true)
+        case .voice(let value): (value == 0 ? "Take the Voice Out" : "Turn the Voice to \(value)", "In Karaoke, from 0 to 100.", context.hasSong)
         case .sleep(let minutes): ("Sleep in \(Self.spoken(minutes: minutes))", "Stops the music then.", context.hasSong)
         case .skip(let seconds): ("Skip to \(Self.clock(seconds))", "In the playing song.", context.hasSong)
         case .play(let name): ("Play “\(name)”", "Plays the best match in your library.", context.hasFolder)

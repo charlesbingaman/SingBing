@@ -40,11 +40,12 @@ struct NowPlayingPage: View {
         HStack(alignment: .bottom, spacing: DS.Space.l) {
             VStack(alignment: .leading, spacing: DS.Space.n) {
                 Spacer()
-                LyricLine().frame(maxWidth: size.width * 0.6, alignment: .leading)
+                LyricLine().frame(maxWidth: size.width * 0.6, alignment: .leading).allowsHitTesting(false)
                 SongTitle(font: DS.Font.stage)
             }
             .shadow(color: .black.opacity(0.6), radius: 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(DS.Space.s)
+            .background { InsideDoor() }
             if app.queueIsShown { QueueList().queueCard().focusSection().frame(width: max(340, size.width * 0.27)) }
         }
     }
@@ -177,7 +178,12 @@ private struct WordsCard: View {
         // A song without words opens on its album.
         let tab = app.wordsTab.flatMap(Tab.init) ?? (hasWords || app.now.isLookingForLyrics ? .lyrics : .album)
         VStack(alignment: .leading, spacing: DS.Space.l) {
-            SegmentBar(options: Tab.allCases.map { ($0, $0.title) }, selected: tab, isGlass: false, isSmall: isSmall) { app.wordsTab = $0.rawValue }
+            HStack(spacing: DS.Space.m) {
+                SegmentBar(options: Tab.allCases.map { ($0, $0.title) }, selected: tab, isGlass: false, isSmall: isSmall) { app.wordsTab = $0.rawValue }
+                Spacer(minLength: 0)
+                Button { app.perform(.karaoke) } label: { Image(systemName: "music.microphone").font(.system(size: 20, weight: .semibold)).foregroundStyle(DS.Ink.primary).frame(width: DS.Size.touch, height: DS.Size.touch) }
+                    .buttonStyle(PressStyle(shape: AnyShape(Circle()))).tip("Karaoke", shortcut: app.key(of: .karaoke)?.symbol).accessibilityLabel("Karaoke")
+            }
             switch tab {
             case .lyrics: if hasWords { LyricsView() } else { empty(whyNoWords) }
             case .album: albumList
@@ -338,6 +344,6 @@ private struct VisualizerCard: View {
             else { LivingBackground(input) }
         }
             .clipShape(RoundedRectangle(DS.Radius.panel)).overlay(RoundedRectangle(DS.Radius.panel).strokeBorder(DS.Ink.edge, lineWidth: 1))
-            .onTapGesture(count: 2) { app.perform(.fullScreenVisualizer) }
+            .overlay { InsideDoor() }
     }
 }
