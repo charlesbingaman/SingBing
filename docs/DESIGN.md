@@ -42,20 +42,20 @@ Roles are fixed. Four of them are composed per album: `scheme-deep`, `scheme-fie
 | Ember | hue 265°, C 0.035 | accent hue − 20°, L 0.28, C 0.08 | by tempo: ≥ 140 BPM 35°, 100 to 139 75°, under 100 or unknown 200° |
 | Lift | `h1`, C 0.13 | `h2` or `h1` + 50°, C 0.11 | `h1` + 180° ± 20°, away from `h2` |
 | Mediate | hue of the largest neon, L 0.36, C 0.14 | second neon, L 0.30, C 0.09 | the largest neon, L 0.78, C 0.19. Third neon only as visualizer sparks |
-| Shade | faint tint hue (230° if none), L 0.44, C 0.09 | that hue + 35°, L 0.36, C 0.09 | same hue, L 0.92, C 0.05 |
+| Shade | faint tint hue (230° if none), L 0.44, C 0.09 | that hue + 35°, L 0.36, C 0.09 | same hue, L 0.86, C 0.13 |
 | Anchor | largest cluster by area, C 0.13 | second by area, C 0.11 | most chromatic remaining cluster |
 | Invent | hue = hash of artist name mod 360, C 0.11 | that hue + 40°, C 0.09 | that hue + 180° |
 
 `scheme-deep` is always OKLCH(0.13, min(0.04, C of field-1), hue of field-1). Key (major or minor) shifts field hues by +6° warm or −6° cool.
 
-5. Guard: raise accent L until it reaches 7:1 on `scheme-deep`. Cap field L at 0.46. Text only ever sits on `glass-fill`, the strip, or black, never on the bare field.
+5. Guard: raise accent L until it reaches 7:1 on `scheme-deep`. Cap field L at 0.46. Text only ever sits on `glass-fill`, the strip, or black, never on the bare field. An accent never has less than C 0.11 or more than L 0.86, so it can't look white beside white text.
 6. The user may pick another pairing for an album. Store the choice per album.
 
 A change of scheme crossfades all four roles over 600 ms, ease in-out.
 
 ### Missing covers
 
-Protected downloads and 122 other songs carry no cover, and online covers can take about 20 seconds an album. Until one arrives draw a generated cover: the Invent scheme, field-1 to field-2 diagonal gradient, the album's initials in `title-card` at `ink` 90%, and a Halftone dot corner in accent at 40%. No spinner. When the real cover arrives crossfade in 400 ms and recompose the scheme.
+Protected downloads and some other songs carry no cover, and online covers can take about 20 seconds an album. Until one arrives draw a generated cover: the Invent scheme, field-1 to field-2 diagonal gradient, the album's initials in `title-card` at `ink` 90%, and a Halftone dot corner in accent at 40%. No spinner. When the real cover arrives crossfade in 400 ms and recompose the scheme.
 
 ## Type
 
@@ -118,7 +118,7 @@ Every control, row and tile has exactly one shape behind it. The pointer, a pres
 | Selected | 22% | 26% | 30% |
 | Selected while the window is behind | 14% | 18% | 22% |
 
-A selected title stays white. In a segmented bar one thumb lies under the chosen word and slides to the next. A tile with a picture is never lit from behind: it lifts, and a chosen one wears a 2 pt accent edge.
+A selected title stays white. Text under 20 pt in the accent uses a second step of the same color that reaches 4.5:1 on the ground it stands on (`Scheme.accentTextColor(on:)`), and frosted cards have black 35% under the glass for it. In a segmented bar one thumb lies under the chosen word and slides to the next. A tile with a picture is never lit from behind: it lifts, and a chosen one wears a 2 pt accent edge.
 
 ### Dragging songs
 
